@@ -91,3 +91,14 @@ Activar (una vez):
 3. OpsBoss → Settings → **AI assistant** → actívalo (owner/admin/finance).
 
 No se envían teléfonos, correos, direcciones, notas de acceso, fotos, firmas ni tarifas/comisiones individuales. Cada uso queda en el Automation log (máx. 40 por persona por hora). Prueba: `node opsboss/tests/ai.js`.
+
+## Importación desde HubSpot
+
+Los 8 pipelines de deals de HubSpot (todos menos Recruiting) están copiados en OpsBoss con sus mismas etapas (Pipelines → pestañas; los de más de 13 etapas se muestran en dos filas).
+
+Para traer los deals:
+1. HubSpot → Settings → Integrations → **Private Apps** → Create. Scopes de **lectura**: contacts, companies, deals, owners, notes y tasks. Copia el token.
+2. Supabase → Edge Functions → Secrets → agrega `HUBSPOT_TOKEN` con ese token.
+3. OpsBoss → Settings → **HubSpot import** → “Import from HubSpot” (owner/admin).
+
+Cada deal entra como lead en su pipeline y etapa, con su contacto (o empresa) como cliente sin duplicar, sus notas en el historial y sus tareas abiertas. Repetir la importación actualiza los mismos registros; si alguien movió un lead en OpsBoss, se respeta su etapa. No escribe nada en HubSpot. Función: `supabase/functions/opsboss-hubspot`.

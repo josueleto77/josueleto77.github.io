@@ -170,6 +170,8 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--brand-soft);bord
 .kanban.fit .kcard .m span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kanban.fit .kcard .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kanban.fit .kcard .m{flex-wrap:wrap;gap:2px 6px;font-size:11px}
+/* Long pipelines (more than 13 stages) wrap into two rows */
+.kanban.fit.two .kcol{min-height:220px}
 @media (max-width:900px){.kanban.fit{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(210px,1fr);overflow-x:auto}}
 
 /* Dispatch board */
