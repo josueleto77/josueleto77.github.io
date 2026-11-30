@@ -2407,7 +2407,7 @@ const LEAD_SOURCE_DEFAULTS = [
   { key: 'web', label: 'Website', sources: 'website, web form, web, organic, nexispower.com', division: 'auto', pipeline: 'marketing' },
   { key: 'meta', label: 'Meta (Facebook / Instagram)', sources: 'facebook, instagram, meta, fb, ig, paid social', division: 'auto', pipeline: 'marketing' },
   { key: 'hvac_forms', label: 'HVAC forms', formNames: 'hvac, heat pump', division: 'hvac', pipeline: 'marketing' },
-  { key: 'solar_cal', label: 'Solar calendar', calendarNames: 'solar', division: 'solar', pipeline: 'sales' },
+  { key: 'solar_cal', label: 'Solar calendar', calendarNames: 'solar', division: 'solar', pipeline: 'marketing' },
   { key: 'lef2026v2', label: 'Last English Form 2026 (v2)', formNames: 'last english form 2026 (v2), last english form 2026 v2', division: 'auto', pipeline: 'marketing', lang: 'en' },
 ];
 const ALERT_DEFAULTS = { taskEscalateDays: 2, blockedDays: 3, permitDays: 21, interconnectDays: 30, leadHours: 4, doneNotInvoicedDays: 2, poPendingDays: 1, dayCapacity: 10, escalateTo: '' };
