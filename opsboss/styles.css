@@ -157,6 +157,20 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--brand-soft);bord
 .kcard:active{cursor:grabbing}
 .kcard .t{font-weight:600;margin-bottom:4px}
 .kcard .m{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px}
+/* Fit every stage on screen (no horizontal scroll) */
+#view:has(.kanban.fit){max-width:none}
+.kanban.fit{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:6px;overflow-x:visible}
+.kanban.fit .kcol{min-width:0;border-radius:10px}
+.kanban.fit .kcol-h{flex-direction:column;align-items:flex-start;gap:2px;padding:8px;font-size:12px;line-height:1.25}
+.kanban.fit .kcol-h .kl{overflow-wrap:break-word;hyphens:auto}
+.kanban.fit .kcol-h .sum{font-size:11px}
+.kanban.fit .kcol-b{padding:5px;gap:5px}
+.kanban.fit .kcard{padding:7px 8px;font-size:12px;min-width:0;overflow:hidden}
+.kanban.fit .kcard .t{overflow-wrap:break-word;hyphens:auto;font-size:12.5px}
+.kanban.fit .kcard .m span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kanban.fit .kcard .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kanban.fit .kcard .m{flex-wrap:wrap;gap:2px 6px;font-size:11px}
+@media (max-width:900px){.kanban.fit{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(210px,1fr);overflow-x:auto}}
 
 /* Dispatch board */
 .board{display:grid;border:1px solid var(--border);border-radius:12px;overflow:auto;background:var(--panel)}
