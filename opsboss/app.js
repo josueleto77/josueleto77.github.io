@@ -219,7 +219,7 @@ function seed() {
 }
 
 function normalize(d) {
-  ['customers', 'leads', 'estimates', 'jobs', 'invoices', 'plans', 'permits', 'pricebook', 'techs', 'activity', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'comp'].forEach(k => d[k] = d[k] || []);
+  ['customers', 'leads', 'estimates', 'jobs', 'invoices', 'plans', 'permits', 'pricebook', 'techs', 'activity', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'comp', 'enrollments'].forEach(k => d[k] = d[k] || []);
   migrateComp(d);
   if (!d.workflows) d.workflows = wfTemplates().slice(0, 6).map(t => wfFromTemplate(t));
   if (d.settings && migrateEn(d)) d._migrated = true;
@@ -277,7 +277,7 @@ function migrateEn(d) {
 
 /* ───────────── Nube (Supabase) ───────────── */
 const CFG = window.OPSBOSS_CONFIG || {};
-const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties'];
+const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'enrollments'];
 const TABLE = 'opsboss_records';
 const ROLE_LABEL = { owner: 'Owner', admin: 'Admin (direction)', sales: 'Sales', ops: 'Operations', purchasing: 'Purchasing', finance: 'Finance', office: 'Office', tech: 'Field technician', sub: 'Subcontractor' };
 const cloud = { on: false, sb: null, user: null, role: null, shadow: new Map(), timer: null, busy: false, again: false, pendingRender: false };
@@ -480,7 +480,7 @@ const NAV = [
 ];
 function renderNav() {
   const route = (location.hash.slice(2).split('?')[0] || 'mywork').split('/')[0];
-  const parentOf = { pipelinesEdit: 'pipeline', sheet: 'jobs', customer: 'customers', estimate: 'estimates', job: 'jobs', invoice: 'invoices', photos: 'field', wo: 'field', ticket: 'service', duplicates: 'customers' };
+  const parentOf = { workflow: 'workflows', pipelinesEdit: 'pipeline', sheet: 'jobs', customer: 'customers', estimate: 'estimates', job: 'jobs', invoice: 'invoices', photos: 'field', wo: 'field', ticket: 'service', duplicates: 'customers' };
   let exN = 0; try { exN = isFin() ? exceptionsOpen().length : 0; } catch (e) { exN = 0; }
   const active = parentOf[route] || route;
   const badges = { service: (db.tickets || []).filter(t => t.status === 'new').length, tasks: (db.tasks || []).filter(t => !t.done && t.due <= ymd(new Date())).length, schedule: db.jobs.filter(j => j.status === 'unscheduled').length, invoices: db.invoices.filter(i => invStatus(i) === 'overdue').length, pipeline: db.leads.filter(l => l.stage === 'new' || l.stage === 'warm').length, permits: db.permits.filter(p => ['todo', 'rejected'].includes(p.status)).length, exceptions: exN, runs: (db.runs || []).filter(r => r.status === 'error').length };
@@ -1812,9 +1812,10 @@ function wfMatches(wf, kind, rec, extra) {
   return true;
 }
 let wfDepth = 0;
-function wfRun(wf, kind, rec, runKey) {
+// Ejecuta una acción de workflow sobre un registro (la usa el motor de inscripciones).
+function wfAction(a, wf, kind, rec) {
   const now = new Date(), c = wfInfo(kind, rec).c, link = { kind, id: rec.id };
-  for (const a of wf.actions) {
+  {
     if (a.type === 'task') db.tasks.unshift({ id: uid(), title: wfFill(a.title, kind, rec), due: ymd(addDays(now, num(a.days))), assignee: a.tech || (kind === 'job' ? rec.techIds[0] || '' : ''), done: false, customerId: c.id, link, wf: wf.name, createdAt: iso(now) });
     if (a.type === 'message') {
       const t = { id: uid(), type: 'message', channel: a.channel || 'sms', body: wfFill(a.body, kind, rec), title: `${a.channel === 'email' ? 'Send email' : 'Send SMS'} to ${c.name}`, due: ymd(addDays(now, num(a.days))), assignee: '', done: false, customerId: c.id, link, wf: wf.name, createdAt: iso(now) };
@@ -1837,17 +1838,14 @@ function wfRun(wf, kind, rec, runKey) {
     if (a.type === 'note') log(wfFill(a.text, kind, rec));
     if (a.type === 'notify') toast('⚡ ' + wfFill(a.text, kind, rec));
   }
-  wf.runs = (wf.runs || 0) + 1; wf.lastRun = iso(now);
-  runLog('workflow', `⚡ ${wf.name} — ${c.name || ''} (${wf.actions.length} action${wf.actions.length === 1 ? '' : 's'})`, { key: runKey });
-  log(`⚡ Workflow "${wf.name}" — ${c.name || ''}`);
 }
 // Dispara los workflows de un evento. Devuelve cuántos se ejecutaron.
 function emit(event, kind, rec, extra = {}) {
   if (!db.workflows || wfDepth > 3) return 0;
   let n = 0; wfDepth++;
-  try { for (const wf of db.workflows) if (wf.active && wf.trigger.type === event && wfMatches(wf, kind, rec, extra)) { const key = `wf:${wf.id}:${event}:${rec.id}:${extra.to || ''}`; if (recentRun(key)) continue; wfRun(wf, kind, rec, key); n++; } } catch (e) { console.error('workflow', e); }
+  try { for (const wf of db.workflows) if (wf.active && wf.trigger.type === event && wfMatches(wf, kind, rec, extra) && wfFiltersOk(wf, kind, rec)) { const key = `wf:${wf.id}:${event}:${rec.id}:${extra.to || ''}`; if (recentRun(key)) continue; if (wfEnroll(wf, kind, rec, key)) n++; } } catch (e) { console.error('workflow', e); }
   finally { wfDepth--; }
-  if (n && wfDepth === 0) { save(); toast(`⚡ ${n} workflow${n > 1 ? 's' : ''} ran`); }
+  if (n && wfDepth === 0) { save(); toast(`⚡ ${n} workflow${n > 1 ? 's' : ''} started`); }
   return n;
 }
 // Disparadores por tiempo: se revisan al abrir la app y cada 5 minutos.
@@ -1855,7 +1853,7 @@ function wfTimers() {
   if (!db || !db.workflows) return;
   const now = Date.now(); let n = 0;
   for (const wf of db.workflows) {
-    const T = WF_TRIGGERS[wf.trigger.type]; if (!wf.active || !T || !T.timer) continue;
+    const T = WF_TRIGGERS[wf.trigger.type]; if (!wf.active || !T || !T.timer || T.criteria) continue;
     const days = num(wf.trigger.days) * DAY, since = new Date(wf.activatedAt || wf.createdAt).getTime() - DAY;
     let cands = [];
     if (wf.trigger.type === 'time.estimate_no_reply') cands = db.estimates.filter(e => e.status === 'sent').map(e => [e, new Date(e.sentAt || e.createdAt).getTime() + days, 'x']);
@@ -1867,11 +1865,13 @@ function wfTimers() {
       if (at > now || at < since) continue;
       const key = wf.id + ':' + ver; rec._wf = rec._wf || {};
       if (rec._wf[key]) continue;
-      if (!wfMatches(wf, T.kind, rec, {})) continue;
-      rec._wf[key] = iso(new Date()); wfRun(wf, T.kind, rec, 'wf:' + key + ':' + rec.id); n++;
+      if (!wfMatches(wf, T.kind, rec, {}) || !wfFiltersOk(wf, T.kind, rec)) continue;
+      rec._wf[key] = iso(new Date()); if (wfEnroll(wf, T.kind, rec, 'wf:' + key + ':' + rec.id)) n++;
     }
   }
-  if (n) { save(); toast(`⚡ ${n} scheduled automation${n > 1 ? 's' : ''} ran`); if (!$('#modalRoot').children.length) render(); }
+  n += wfCriteriaScan();
+  if (n) { save(); toast(`⚡ ${n} scheduled automation${n > 1 ? 's' : ''} started`); if (!$('#modalRoot').children.length) render(); }
+  wfTick();
 }
 function invoiceFromJob(j) {
   const est = j.estimateId && byId('estimates', j.estimateId);
@@ -1883,7 +1883,7 @@ function invoiceFromJob(j) {
 }
 const wfTriggerText = t => { const T = WF_TRIGGERS[t.type]; if (!T) return t.type; let s = T.label.replace('N days', `${num(t.days)} day${num(t.days) === 1 ? '' : 's'}`); if (t.stage && t.stage !== 'any') s += ` → ${stageName(t.stage)}`; if (t.status && t.status !== 'any') s += ` → ${JOB_ST[t.status]?.[0]}`; return s; };
 const wfCondText = k => { const p = []; if (k.division && k.division !== 'any') p.push('Division ' + DIV[k.division].name); if (num(k.minValue)) p.push('Amount ≥ ' + money(k.minValue)); if (k.source && k.source !== 'any') p.push('Source ' + srcEN(k.source)); return p.join(' · ') || 'Always'; };
-const wfActionText = a => a.type === 'task' ? `Task: "${a.title}"${num(a.days) ? ` (due in ${a.days} d)` : ''}` : a.type === 'message' ? `${a.channel === 'email' ? 'Email' : 'SMS'}: "${String(a.body || '').slice(0, 70)}${String(a.body || '').length > 70 ? '…' : ''}"` : a.type === 'move_lead' ? `Move lead to ${stageName(a.stage) || '—'}` : a.type === 'assign_tech' ? `Assign to ${tech(a.tech)?.name || '—'}` : a.type === 'tag' ? `Tag "${a.tag}"` : a.type === 'note' || a.type === 'notify' ? `${WF_ACTIONS[a.type]}: "${a.text}"` : WF_ACTIONS[a.type];
+const wfActionText = a => a.type === 'task' ? `Task: "${a.title}"${num(a.days) ? ` (due in ${a.days} d)` : ''}` : a.type === 'message' ? `${a.channel === 'email' ? 'Email' : 'SMS'}: "${String(a.body || '').slice(0, 70)}${String(a.body || '').length > 70 ? '…' : ''}"` : a.type === 'move_lead' ? `Move lead to ${stageName(a.stage) || '—'}` : a.type === 'assign_tech' ? `Assign to ${tech(a.tech)?.name || '—'}` : a.type === 'tag' ? `Tag "${a.tag}"` : a.type === 'note' || a.type === 'notify' ? `${WF_ACTIONS[a.type]}: "${a.text}"` : a.type === 'set_field' ? `Set ${a.field || 'field'} = ${a.field === 'lead.stage' ? stageName(a.value) : a.value ?? ''}` : a.type === 'rotate_owner' ? `Rotate owner between ${(a.people || []).map(id => (tech(id) || {}).name).filter(Boolean).join(', ') || '(pick people)'}` : a.type === 'create_lead' ? `Create deal in ${(PIPELINES[a.pipeline] || {}).name || 'pipeline'}: "${a.title || ''}"` : a.type === 'webhook' ? `Webhook → ${a.url || '(no URL)'}` : WF_ACTIONS[a.type] || a.type;
 
 ROUTES.workflows = () => {
   const list = db.workflows || [];
@@ -2301,7 +2301,7 @@ function renderUserBox() {
   else if (CFG.url) b.innerHTML = `<div>Local demo mode · <button data-act="exitDemo">Sign in</button></div>`;
   else b.innerHTML = '';
 }
-function start() { p3Init(); p4Init(); if (cloud.on) { setTimeout(() => { uqRefresh(); uqFlush(); }, 2500); if (!window.__uqTimer) window.__uqTimer = setInterval(() => uqFlush(), 120000); } if (cloud.on) cloud.sb.from('opsboss_members').select('name,email').then(({ data }) => { cloud.members = data || []; }); setTimeout(alertScan, 4000); if (!window.__alTimer) window.__alTimer = setInterval(alertScan, 30 * 60 * 1000); renderUserBox(); renderInstall(); render(); setTimeout(processPortal, 1200); setTimeout(processGhlLeads, 1400); setTimeout(wfTimers, 1500); if (!window.__wfTimer) window.__wfTimer = setInterval(wfTimers, 5 * 60 * 1000); }
+function start() { p3Init(); p4Init(); if (cloud.on) { setTimeout(() => { uqRefresh(); uqFlush(); }, 2500); if (!window.__uqTimer) window.__uqTimer = setInterval(() => uqFlush(), 120000); } if (cloud.on) cloud.sb.from('opsboss_members').select('name,email').then(({ data }) => { cloud.members = data || []; }); setTimeout(alertScan, 4000); if (!window.__alTimer) window.__alTimer = setInterval(alertScan, 30 * 60 * 1000); renderUserBox(); renderInstall(); render(); setTimeout(processPortal, 1200); setTimeout(processGhlLeads, 1400); setTimeout(wfTimers, 1500); if (!window.__wfTimer) window.__wfTimer = setInterval(wfTimers, 60 * 1000); }
 function authScreen(mode = 'login', msg = '', kind = 'bad') {
   const el = $('#auth'); el.hidden = false;
   const logo = '<div class="logo" style="width:44px;height:44px;font-size:22px">O<span></span></div>';
@@ -3709,6 +3709,352 @@ ROUTES.sheet = id => {
 };
 
 Object.assign(ACT, { scopeAdd: el => { const j = byId('jobs', el.dataset.id); bookPicker(j.division, it => { it.group = el.dataset.g; j.items.push(it); projInit(j); hist(j, `Scope: added ${it.name}`); }, el.dataset.g); } });
+
+
+/* ═════════════ WORKFLOWS v2 — HubSpot-style: enrollment, filters, delays, branches, goals ═════════════ */
+// Cada registro que cumple el disparador se "inscribe" (coll enrollments) y avanza paso a paso:
+// acciones, esperas (delay), ramas Sí/No (if/then) y una meta que lo saca del workflow al cumplirse.
+const REC_COLL = { lead: 'leads', job: 'jobs', estimate: 'estimates', invoice: 'invoices', customer: 'customers', plan: 'plans', ticket: 'tickets' };
+const recOf = (kind, id) => (db[REC_COLL[kind]] || []).find(x => x.id === id);
+const recLabel = (kind, r) => r ? `${r.number ? r.number + ' · ' : ''}${r.title || r.name || ''}${kind !== 'customer' && r.customerId ? ' — ' + cust(r.customerId).name : ''}` : '(deleted)';
+Object.assign(WF_TRIGGERS, {
+  'criteria.lead': { label: 'A lead meets the criteria', kind: 'lead', group: 'When a record meets criteria', timer: true, criteria: true },
+  'criteria.job': { label: 'A project meets the criteria', kind: 'job', group: 'When a record meets criteria', timer: true, criteria: true },
+  'criteria.estimate': { label: 'An estimate meets the criteria', kind: 'estimate', group: 'When a record meets criteria', timer: true, criteria: true },
+  'criteria.invoice': { label: 'An invoice meets the criteria', kind: 'invoice', group: 'When a record meets criteria', timer: true, criteria: true },
+  'criteria.customer': { label: 'A customer meets the criteria', kind: 'customer', group: 'When a record meets criteria', timer: true, criteria: true },
+});
+Object.assign(WF_ACTIONS, { set_field: 'Update a field', rotate_owner: 'Rotate owner (round robin)', create_lead: 'Create a deal / lead in a pipeline', notify: 'Internal notification', webhook: 'Send a webhook' });
+const techOptsW = () => db.techs.map(t => [t.id, t.name]);
+// Campos que se pueden usar en filtros, ramas y metas.
+const WF_FIELDS = {
+  lead: [['stage', 'Stage', 'select', () => STAGES], ['pipeline', 'Pipeline', 'select', () => Object.entries(PIPELINES).map(([k, v]) => [k, v.name])], ['division', 'Service', 'select', divOptions], ['source', 'Lead source', 'select', () => SOURCES.map(x => [x, x])], ['value', 'Estimated value ($)', 'number'], ['owner', 'Owner', 'select', techOptsW], ['daysInStage', 'Days in current stage', 'number'], ['daysOld', 'Days since created', 'number']],
+  job: [['status', 'Status', 'select', () => Object.entries(JOB_ST).map(([k, v]) => [k, v[0]])], ['division', 'Service', 'select', divOptions], ['opsStage', 'Operations stage', 'text'], ['value', 'Contract value ($)', 'number'], ['balance', 'Balance due ($)', 'number'], ['blocked', 'Is blocked', 'bool'], ['owner', 'Owner', 'text'], ['daysOld', 'Days since created', 'number']],
+  estimate: [['status', 'Status', 'select', () => Object.entries(EST_ST).map(([k, v]) => [k, v[0]])], ['division', 'Service', 'select', divOptions], ['value', 'Amount ($)', 'number'], ['daysSinceSent', 'Days since sent', 'number']],
+  invoice: [['status', 'Status', 'select', () => Object.entries(INV_ST).map(([k, v]) => [k, v[0]])], ['division', 'Service', 'select', divOptions], ['balance', 'Balance ($)', 'number'], ['daysOverdue', 'Days overdue', 'number'], ['disputed', 'Disputed', 'bool']],
+  customer: [['source', 'Source', 'select', () => SOURCES.map(x => [x, x])], ['city', 'City', 'text'], ['tags', 'Tags', 'text'], ['lang', 'Language', 'text'], ['smsOk', 'SMS allowed', 'bool'], ['emailOk', 'Email allowed', 'bool'], ['ltv', 'Lifetime paid ($)', 'number']],
+  plan: [['status', 'Status', 'text'], ['price', 'Price ($)', 'number']],
+};
+const WF_CUST_FIELDS = [['customer.tags', 'Customer tags', 'text'], ['customer.city', 'Customer city', 'text'], ['customer.lang', 'Customer language', 'text'], ['customer.smsOk', 'Customer allows SMS', 'bool']];
+const wfFieldsFor = kind => [...(WF_FIELDS[kind] || []), ...(kind !== 'customer' ? WF_CUST_FIELDS : [])];
+function wfFieldValue(kind, r, key) {
+  if (key.startsWith('customer.')) return wfFieldValue('customer', kind === 'customer' ? r : cust(r.customerId), key.slice(9));
+  const d = x => x ? Math.floor((Date.now() - new Date(x)) / DAY) : 0;
+  switch (key) {
+    case 'value': return kind === 'job' ? subtotal(r.items) : wfInfo(kind, r).value;
+    case 'balance': return kind === 'invoice' ? invBal(r) : kind === 'job' ? (canMoney() ? finOf(r).ar : 0) : 0;
+    case 'daysInStage': return d(r.stageAt || r.createdAt);
+    case 'daysOld': return d(r.createdAt);
+    case 'daysSinceSent': return r.sentAt ? d(r.sentAt) : -1;
+    case 'daysOverdue': return invStatus(r) === 'overdue' ? Math.floor((Date.now() - parseLocal(r.due)) / DAY) : 0;
+    case 'status': return kind === 'invoice' ? invStatus(r) : r.status;
+    case 'opsStage': return r.ops ? stageLabel(r) : '';
+    case 'blocked': return kind === 'job' ? blockersOf(r).length > 0 : false;
+    case 'owner': return kind === 'job' ? ownerName(r) : r.owner || '';
+    case 'pipeline': return leadPipe(r);
+    case 'source': return srcEN(r.source || '');
+    case 'tags': return (r.tags || []).join(', ');
+    case 'smsOk': return !(r.consent && r.consent.sms === false);
+    case 'emailOk': return !(r.consent && r.consent.email === false);
+    case 'ltv': return custLTV(r.id);
+    default: return r[key];
+  }
+}
+const WF_OPS = { is: 'is', is_not: 'is not', gt: 'is greater than', lt: 'is less than', contains: 'contains', empty: 'is empty', not_empty: 'is not empty', is_true: 'is true', is_false: 'is false' };
+function wfCond(kind, r, c) {
+  const v = wfFieldValue(kind, r, c.field), x = c.value;
+  switch (c.op) {
+    case 'is': return String(v ?? '').toLowerCase() === String(x ?? '').toLowerCase();
+    case 'is_not': return String(v ?? '').toLowerCase() !== String(x ?? '').toLowerCase();
+    case 'gt': return num(v) > num(x);
+    case 'lt': return num(v) < num(x);
+    case 'contains': return String(v ?? '').toLowerCase().includes(String(x ?? '').toLowerCase());
+    case 'empty': return v == null || v === '' || (Array.isArray(v) && !v.length);
+    case 'not_empty': return !(v == null || v === '' || (Array.isArray(v) && !v.length));
+    case 'is_true': return !!v;
+    case 'is_false': return !v;
+    default: return true;
+  }
+}
+// Grupos: OR entre grupos, AND dentro de cada grupo (igual que HubSpot). Sin grupos = siempre.
+const wfGroupsOk = (groups, kind, r) => !groups || !groups.length || groups.some(g => !g.length || g.every(c => wfCond(kind, r, c)));
+const wfFiltersOk = (wf, kind, r) => !!r && wfGroupsOk(wf.filters, kind, r);
+function wfSteps(wf) { if (!wf.steps) wf.steps = (wf.actions || []).map(a => ({ id: uid(), type: 'action', action: a })); return wf.steps; }
+// Ruta de un paso: [i, 'yes'|'no', j, ...]
+function wfLists(steps, path) { const L = [steps]; for (let k = 1; 2 * k - 1 < path.length; k++) { const st = L[k - 1][path[2 * k - 2]]; L.push(((st && st.branch) || {})[path[2 * k - 1]] || []); } return L; }
+function wfStepAt(steps, path) { const L = wfLists(steps, path); return L[L.length - 1][path[path.length - 1]]; }
+function wfNext(steps, path) { const L = wfLists(steps, path), d = L.length - 1, idx = path[path.length - 1] + 1; if (idx < L[d].length) return [...path.slice(0, -1), idx]; if (d === 0) return null; return wfNext(steps, path.slice(0, -2)); }
+const wfEnter = (steps, path, key) => { const st = wfStepAt(steps, path); return st.branch && (st.branch[key] || []).length ? [...path, key, 0] : wfNext(steps, path); };
+function wfDelayUntil(dl) {
+  const ms = { minutes: 6e4, hours: 36e5, days: DAY, weeks: 7 * DAY }[dl.unit || 'days'] || DAY;
+  let t = new Date(Date.now() + num(dl.amount) * ms);
+  if (dl.weekday !== undefined && dl.weekday !== '') { while (t.getDay() !== +dl.weekday) t = addDays(t, 1); }
+  if (dl.time) { const [h, m] = dl.time.split(':').map(Number); const t2 = new Date(t); t2.setHours(h || 0, m || 0, 0, 0); if (t2 < t && (dl.weekday === undefined || dl.weekday === '')) t = addDays(t2, 1); else t = t2; }
+  return t;
+}
+const wfDelayText = dl => `Wait ${num(dl.amount)} ${dl.unit || 'days'}${dl.weekday !== undefined && dl.weekday !== '' ? ', then until the next ' + ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][+dl.weekday] : ''}${dl.time ? ' at ' + dl.time : ''}`;
+function enLog(en, text) { (en.log = en.log || []).push({ ts: iso(new Date()), text }); if (en.log.length > 60) en.log = en.log.slice(-60); en.updatedAt = iso(new Date()); }
+// Inscribe un registro. Respeta la re-inscripción (si está apagada, un registro entra una sola vez).
+function wfEnroll(wf, kind, rec, key) {
+  db.enrollments = db.enrollments || [];
+  if (!wf.reenroll && db.enrollments.some(e => e.wfId === wf.id && e.recId === rec.id)) return false;
+  if (db.enrollments.some(e => e.wfId === wf.id && e.recId === rec.id && ['active', 'waiting'].includes(e.status))) return false;
+  const steps = wfSteps(wf);
+  const en = { id: 'en' + uid(), wfId: wf.id, wfName: wf.name, kind, recId: rec.id, recLabel: recLabel(kind, rec), status: 'active', path: steps.length ? [0] : null, enrolledAt: iso(new Date()), log: [] };
+  enLog(en, `Enrolled (${(WF_TRIGGERS[wf.trigger.type] || {}).label || wf.trigger.type})`);
+  db.enrollments.unshift(en);
+  wf.runs = (wf.runs || 0) + 1; wf.lastRun = iso(new Date());
+  runLog('workflow', `⚡ ${wf.name} — enrolled ${en.recLabel}`, { key });
+  wfAdvance(en);
+  return true;
+}
+// Avanza una inscripción hasta un delay, el final o la meta.
+function wfAdvance(en) {
+  const wf = (db.workflows || []).find(w => w.id === en.wfId);
+  if (!wf) { en.status = 'error'; enLog(en, 'Workflow deleted'); return; }
+  const steps = wfSteps(wf);
+  for (let n = 0; n < 60; n++) {
+    const rec = recOf(en.kind, en.recId);
+    if (!rec) { en.status = 'error'; enLog(en, 'Record no longer exists'); return; }
+    if (wf.goal && wf.goal.length && wfGroupsOk(wf.goal, en.kind, rec)) { en.status = 'goal'; en.path = null; enLog(en, '🎯 Goal met — unenrolled'); return; }
+    if (!en.path) { en.status = 'done'; enLog(en, 'Completed'); return; }
+    const st = wfStepAt(steps, en.path);
+    if (!st) { en.status = 'done'; en.path = null; enLog(en, 'Completed'); return; }
+    const pk = en.path.join('.');
+    if (st.type === 'delay') {
+      if (en.waitKey !== pk) { en.waitKey = pk; en.waitUntil = iso(wfDelayUntil(st.delay || {})); en.status = 'waiting'; enLog(en, `${wfDelayText(st.delay || {})} → ${new Date(en.waitUntil).toLocaleString('en-US')}`); return; }
+      if (Date.now() < new Date(en.waitUntil).getTime()) { en.status = 'waiting'; return; }
+      en.waitKey = null; en.waitUntil = null; en.status = 'active'; en.path = wfNext(steps, en.path); continue;
+    }
+    if (st.type === 'branch') { const yes = wfGroupsOk((st.branch || {}).groups, en.kind, rec); enLog(en, `If/then “${st.branch.label || 'branch'}” → ${yes ? 'YES' : 'NO'}`); en.path = wfEnter(steps, en.path, yes ? 'yes' : 'no'); continue; }
+    try { wfAction2(st.action || {}, wf, en.kind, rec); enLog(en, '✓ ' + wfActionText(st.action || {})); }
+    catch (e) { enLog(en, '✕ ' + wfActionText(st.action || {}) + ': ' + e.message); }
+    en.path = wfNext(steps, en.path);
+  }
+  enLog(en, 'Stopped: too many steps in one run');
+}
+function wfAction2(a, wf, kind, rec) {
+  const c = wfInfo(kind, rec).c;
+  if (a.type === 'set_field') {
+    const t = a.field || ''; const [k, f] = t.split('.');
+    const target = k === 'customer' ? c : rec;
+    if (!target || (k !== 'customer' && k !== kind)) return;
+    let v = a.value;
+    if (f === 'next' || f === 'nextDue') v = ymd(addDays(new Date(), num(a.value)));
+    if (f === 'value') v = num(a.value);
+    if (f === 'stage' && kind === 'lead') { if (rec.stage !== v) { rec.stage = v; rec.stageAt = iso(new Date()); emit('lead.stage', 'lead', rec, { to: v }); } return; }
+    if (f === 'tag') { target.tags = target.tags || []; if (!target.tags.includes(v)) target.tags.push(v); return; }
+    target[f] = v; if (kind === 'job' && target === rec) { projInit(rec); hist(rec, `Workflow “${wf.name}” set ${f} = ${v}`); }
+    return;
+  }
+  if (a.type === 'rotate_owner') {
+    const people = (a.people || []).filter(id => tech(id)); if (!people.length) return;
+    wf.rr = ((wf.rr || 0) + 1) % people.length; const who = people[wf.rr];
+    if (kind === 'job') { rec.owner = tech(who).name; projInit(rec); hist(rec, `Owner set to ${tech(who).name} (workflow round robin)`); } else rec.owner = who;
+    return;
+  }
+  if (a.type === 'create_lead') {
+    const P = PIPELINES[a.pipeline] || PIPELINES.solar;
+    const l = { id: uid(), customerId: c.id, title: wfFill(a.title || '{{title}}', kind, rec), division: P.division || rec.division || 'solar', pipeline: P.marketing ? '' : (a.pipeline || ''), stage: a.stage || P.entry, stageAt: iso(new Date()), value: num(a.value), source: srcEN(rec.source || c.source || 'Repeat customer'), createdAt: iso(new Date()), next: ymd(addDays(new Date(), 1)), notes: `Created by workflow “${wf.name}”` };
+    db.leads.unshift(l); emit('lead.created', 'lead', l); return;
+  }
+  if (a.type === 'notify') {
+    const text = wfFill(a.text, kind, rec); toast('⚡ ' + text);
+    (db.alerts = db.alerts || []).push({ id: uid(), kind: 'wf.notice', sev: 'info', ts: iso(new Date()), title: text, text: `Workflow “${wf.name}”${a.to ? ' · for ' + ((tech(a.to) || {}).name || '') : ''}`, link: { kind: kind === 'lead' ? 'lead' : kind === 'job' ? 'job' : kind === 'invoice' ? 'invoice' : 'lead', id: rec.id }, readBy: [] });
+    if (a.to) db.tasks.unshift({ id: uid(), title: text, due: ymd(new Date()), assignee: a.to, done: false, customerId: c.id, link: { kind, id: rec.id }, wf: wf.name, createdAt: iso(new Date()) });
+    return;
+  }
+  if (a.type === 'webhook') {
+    if (!/^https:\/\//.test(a.url || '')) throw new Error('webhook URL must start with https://');
+    const body = { workflow: wf.name, event: kind, record: { id: rec.id, number: rec.number || '', title: rec.title || rec.name || '', stage: rec.stage || rec.status || '', division: rec.division || '', value: wfInfo(kind, rec).value }, customer: { name: c.name, phone: c.phone, email: c.email, city: c.city }, sentAt: iso(new Date()) };
+    if (!db.settings.outboundLive) { runLog('wf.webhook', `${wf.name}: webhook to ${a.url} prepared (test mode — not sent)`, { status: 'test' }); return; }
+    const r = runLog('wf.webhook', `${wf.name}: webhook to ${a.url}`, { system: 'Webhook' });
+    fetch(a.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => { if (!x.ok) throw new Error('HTTP ' + x.status); }).catch(e => { r.status = 'error'; r.detail += ' · ' + e.message; save(); });
+    return;
+  }
+  wfAction(a, wf, kind, rec);
+}
+// Disparador "cuando un registro cumple los criterios": revisado cada minuto.
+function wfCriteriaScan() {
+  let n = 0;
+  for (const wf of db.workflows || []) {
+    const T = WF_TRIGGERS[wf.trigger.type]; if (!wf.active || !T || !T.criteria) continue;
+    if (!wf.filters || !wf.filters.some(g => g.length)) continue;
+    const since = new Date(wf.activatedAt || wf.createdAt).getTime() - (wf.includeExisting ? 1e13 : 0);
+    for (const r of db[REC_COLL[T.kind]] || []) {
+      if (!wf.includeExisting && new Date(r.createdAt || 0).getTime() < since && !(r.stageAt && new Date(r.stageAt).getTime() >= since)) continue;
+      if (!wfFiltersOk(wf, T.kind, r)) continue;
+      if (wfEnroll(wf, T.kind, r, `wf:${wf.id}:criteria:${r.id}`)) n++;
+    }
+  }
+  return n;
+}
+// Reanuda inscripciones cuyo delay venció (con candado en la nube para no duplicar).
+let wfTicking = false;
+async function wfTick() {
+  if (wfTicking || !db || !db.enrollments) return; wfTicking = true; let n = 0;
+  try {
+    for (const en of db.enrollments.filter(e => e.status === 'waiting' && e.waitUntil && new Date(e.waitUntil).getTime() <= Date.now())) {
+      if (cloud.on) { try { const { data: mine } = await cloud.sb.rpc('opsboss_lock', { p_key: `enr:${en.id}:${en.waitKey}:${en.waitUntil}` }); if (!mine) continue; } catch (e) { continue; } }
+      wfAdvance(en); n++;
+    }
+  } finally { wfTicking = false; }
+  if (n) { save(); if (!$('#modalRoot').children.length) remoteRender(); }
+}
+const EN_ST = { active: ['Active', 'brand'], waiting: ['Waiting', 'info'], done: ['Completed', 'ok'], goal: ['Goal met', 'ok'], unenrolled: ['Unenrolled', ''], error: ['Error', 'bad'] };
+function wfStats(wf) { const E = (db.enrollments || []).filter(e => e.wfId === wf.id); const c = s => E.filter(e => e.status === s).length; return { total: E.length, active: c('active') + c('waiting'), done: c('done'), goal: c('goal') }; }
+
+/* ── Editor (page) ── */
+const wfDraftOf = id => { if (!state.wfDraft || state.wfDraft._for !== id) { const src = id === 'new' ? { name: '', active: false, trigger: { type: 'lead.created' }, cond: {}, filters: [], steps: [], goal: [], reenroll: false } : JSON.parse(JSON.stringify(byId('workflows', id) || {})); if (src.actions && !src.steps) src.steps = src.actions.map(a => ({ id: uid(), type: 'action', action: a })); src.filters = src.filters || []; src.goal = src.goal || []; src.steps = src.steps || []; state.wfDraft = { ...src, _for: id }; } return state.wfDraft; };
+function setByPath(o, path, v) { const ks = path.split('.'); let x = o; for (let i = 0; i < ks.length - 1; i++) { const k = /^\d+$/.test(ks[i]) ? +ks[i] : ks[i]; if (x[k] === undefined) x[k] = /^\d+$/.test(ks[i + 1]) ? [] : {}; x = x[k]; } x[/^\d+$/.test(ks[ks.length - 1]) ? +ks[ks.length - 1] : ks[ks.length - 1]] = v; }
+function getByPath(o, path) { return path.split('.').reduce((x, k) => x == null ? x : x[/^\d+$/.test(k) ? +k : k], o); }
+const wsel = (path, opts, val, extra = '') => `<select class="inp" data-wf="${path}" ${extra}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+const winp = (path, val, extra = '') => `<input class="inp" data-wf="${path}" value="${esc(val ?? '')}" ${extra}>`;
+function wfGroupsUI(groups, kind, path, emptyText) {
+  const fields = wfFieldsFor(kind);
+  return `${groups.map((g, gi) => `${gi ? '<div class="small b muted" style="margin:6px 0">OR</div>' : ''}<div class="card mb" style="box-shadow:none;padding:10px">${g.map((c, ci) => { const F = fields.find(f => f[0] === c.field) || fields[0]; const noVal = ['empty', 'not_empty', 'is_true', 'is_false'].includes(c.op); const ops = F[2] === 'number' ? ['is', 'is_not', 'gt', 'lt', 'empty', 'not_empty'] : F[2] === 'bool' ? ['is_true', 'is_false'] : F[2] === 'select' ? ['is', 'is_not', 'empty', 'not_empty'] : ['is', 'is_not', 'contains', 'empty', 'not_empty']; return `${ci ? '<div class="small muted" style="margin:4px 0">AND</div>' : ''}<div class="row" style="gap:6px;flex-wrap:wrap">${wsel(`${path}.${gi}.${ci}.field`, fields.map(f => [f[0], f[1]]), c.field, 'style="width:auto;min-width:170px"')}${wsel(`${path}.${gi}.${ci}.op`, ops.map(o => [o, WF_OPS[o]]), c.op, 'style="width:auto"')}${noVal ? '' : F[2] === 'select' ? wsel(`${path}.${gi}.${ci}.value`, [['', '—'], ...F[3]()], c.value, 'style="width:auto;min-width:150px"') : winp(`${path}.${gi}.${ci}.value`, c.value, `style="width:150px" ${F[2] === 'number' ? 'type="number"' : ''}`)}<button class="btn ghost sm danger" data-wfx="cond-del" data-p="${path}.${gi}.${ci}">✕</button></div>`; }).join('')}<button class="btn sm ghost mt" data-wfx="cond-add" data-p="${path}.${gi}">＋ AND</button></div>`).join('')}
+  <button class="btn sm" data-wfx="group-add" data-p="${path}">${groups.length ? '＋ OR group' : '＋ Add ' + emptyText}</button>`;
+}
+function wfActionUI(a, path, kind) {
+  const p = (k, l, extra = '', type = 'text') => `<label class="f">${l}<input class="inp" type="${type}" data-wf="${path}.${k}" value="${esc(a[k] ?? '')}" ${extra}></label>`;
+  let b = '';
+  if (a.type === 'task') b = p('title', 'Task title', 'style="min-width:260px"') + p('days', 'Due in (days)', '', 'number') + `<label class="f">Assign to${wsel(path + '.tech', [['', '— Unassigned —'], ...techOptsW()], a.tech)}</label>`;
+  if (a.type === 'message') b = `<label class="f">Channel${wsel(path + '.channel', [['sms', 'SMS'], ['email', 'Email']], a.channel)}</label><label class="f full">Message<textarea class="inp" data-wf="${path}.body">${esc(a.body || '')}</textarea></label>`;
+  if (a.type === 'move_lead') b = `<label class="f">Stage${wsel(path + '.stage', ALL_STAGES, a.stage)}</label>`;
+  if (a.type === 'assign_tech') b = `<label class="f">Technician${wsel(path + '.tech', [['', '—'], ...techOptsW()], a.tech)}</label>`;
+  if (a.type === 'tag') b = p('tag', 'Tag');
+  if (a.type === 'note') b = p('text', 'Activity note', 'style="min-width:300px"');
+  if (a.type === 'notify') b = p('text', 'Notification text', 'style="min-width:300px"') + `<label class="f">Also create a task for${wsel(path + '.to', [['', '— Nobody —'], ...techOptsW()], a.to)}</label>`;
+  if (a.type === 'set_field') { const opts = { lead: [['lead.stage', 'Lead stage'], ['lead.owner', 'Lead owner'], ['lead.next', 'Lead next follow-up (in N days)'], ['lead.value', 'Lead value ($)']], job: [['job.nextAction', 'Project next action'], ['job.nextDue', 'Project next action due (in N days)'], ['job.owner', 'Project owner']], estimate: [], invoice: [], customer: [], plan: [] }[kind] || []; const all = [...opts, ['customer.tag', 'Add customer tag'], ['customer.lang', 'Customer language']]; const f = a.field || all[0][0]; b = `<label class="f">Field${wsel(path + '.field', all, f)}</label>${f === 'lead.stage' ? `<label class="f">Value${wsel(path + '.value', ALL_STAGES, a.value)}</label>` : f === 'lead.owner' ? `<label class="f">Value${wsel(path + '.value', [['', '—'], ...techOptsW()], a.value)}</label>` : p('value', /next|Due/.test(f) ? 'Days from now' : 'Value')}`; }
+  if (a.type === 'rotate_owner') b = `<div class="f full"><span>Rotate between</span><div class="row" style="flex-wrap:wrap;gap:10px">${db.techs.map(t => `<label class="check small"><input type="checkbox" data-wf-multi="${path}.people" value="${t.id}" ${(a.people || []).includes(t.id) ? 'checked' : ''}><span>${esc(t.name)}</span></label>`).join('')}</div></div>`;
+  if (a.type === 'create_lead') b = `<label class="f">Pipeline${wsel(path + '.pipeline', Object.entries(PIPELINES).map(([k, v]) => [k, v.name]), a.pipeline)}</label><label class="f">Stage${wsel(path + '.stage', stageOptionsForPipe(a.pipeline || 'solar'), a.stage)}</label>` + p('title', 'Deal name', 'placeholder="e.g. Battery upsell — {{customer}}"') + p('value', 'Value ($)', '', 'number');
+  if (a.type === 'webhook') b = p('url', 'HTTPS URL', 'style="min-width:320px" placeholder="https://hooks.zapier.com/…"') + '<div class="small muted full">Sends the record and customer contact as JSON (POST). Not sent while automatic messages are in test mode.</div>';
+  if (a.type === 'invoice_job') b = '<div class="small muted full">Creates the invoice from the project (projects only).</div>';
+  return `<div class="form" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))"><label class="f">Action${wsel(path + '.type', Object.entries(WF_ACTIONS), a.type)}</label>${b}</div>`;
+}
+function wfStepsUI(list, path, kind, depth = 0) {
+  const ins = i => `<div class="wf-ins"><button class="btn sm ghost" data-wfx="ins" data-p="${path}" data-i="${i}">＋</button></div>`;
+  return ins(0) + list.map((st, i) => {
+    const sp = `${path}.${i}`;
+    const headTxt = st.type === 'delay' ? '⏱ Delay' : st.type === 'branch' ? '◇ If / then branch' : '⚡ Action';
+    let body = '';
+    if (st.type === 'delay') { const d = st.delay || {}; body = `<div class="row" style="flex-wrap:wrap;gap:8px"><span class="small">Wait</span>${winp(sp + '.delay.amount', d.amount ?? 1, 'type="number" min="0" style="width:90px"')}${wsel(sp + '.delay.unit', [['minutes', 'minutes'], ['hours', 'hours'], ['days', 'days'], ['weeks', 'weeks']], d.unit || 'days', 'style="width:auto"')}<span class="small">then until</span>${wsel(sp + '.delay.weekday', [['', 'any day'], ['1', 'Monday'], ['2', 'Tuesday'], ['3', 'Wednesday'], ['4', 'Thursday'], ['5', 'Friday'], ['6', 'Saturday'], ['0', 'Sunday']], d.weekday ?? '', 'style="width:auto"')}<span class="small">at</span>${winp(sp + '.delay.time', d.time || '', 'type="time" style="width:auto"')}</div>`; }
+    if (st.type === 'branch') { const br = st.branch || { groups: [], yes: [], no: [] }; body = `<label class="f">Branch name${winp(sp + '.branch.label', br.label || '', 'placeholder="e.g. Still not approved?"')}</label><div class="small b mt">Go to YES when…</div>${wfGroupsUI(br.groups || [], kind, sp + '.branch.groups', 'condition')}
+      <div class="grid g2 mt" style="gap:10px"><div class="wf-branch yes"><div class="small b">✓ YES</div>${wfStepsUI(br.yes || [], sp + '.branch.yes', kind, depth + 1)}</div><div class="wf-branch no"><div class="small b">✕ NO</div>${wfStepsUI(br.no || [], sp + '.branch.no', kind, depth + 1)}</div></div>`; }
+    if (st.type === 'action') body = wfActionUI(st.action || { type: 'task' }, sp + '.action', kind);
+    return `<div class="card wf-step ${st.type}" style="box-shadow:none"><div class="card-h" style="padding:8px 12px"><b class="small">${i + 1}. ${headTxt}</b><div class="row" style="gap:4px"><button class="btn sm ghost" data-wfx="up" data-p="${path}" data-i="${i}" ${i ? '' : 'disabled'}>↑</button><button class="btn sm ghost" data-wfx="down" data-p="${path}" data-i="${i}" ${i < list.length - 1 ? '' : 'disabled'}>↓</button><button class="btn sm ghost danger" data-wfx="del" data-p="${path}" data-i="${i}">✕</button></div></div><div class="card-b">${body}</div></div>` + ins(i + 1);
+  }).join('');
+}
+ROUTES.workflow = id => {
+  const d = wfDraftOf(id), T = WF_TRIGGERS[d.trigger.type] || WF_TRIGGERS['lead.created'], kind = T.kind, tab = state.tabs.wf || 'edit';
+  const groupsT = [...new Set(Object.values(WF_TRIGGERS).map(x => x.group))];
+  const trigSel = `<select class="inp" data-wf="trigger.type">${groupsT.map(g => `<optgroup label="${g}">${Object.entries(WF_TRIGGERS).filter(([, v]) => v.group === g).map(([k, v]) => `<option value="${k}" ${k === d.trigger.type ? 'selected' : ''}>${v.label}</option>`).join('')}</optgroup>`).join('')}</select>`;
+  const wf = id !== 'new' && byId('workflows', id), S = wf ? wfStats(wf) : null;
+  const ens = wf ? (db.enrollments || []).filter(e => e.wfId === wf.id) : [];
+  const editor = `<div class="card mb"><div class="card-h"><h3>1 · Enrollment trigger</h3></div><div class="card-b">
+      <div class="form"><label class="f">When…${trigSel}</label>
+      ${T.param === 'stage' ? `<label class="f">New stage${wsel('trigger.stage', [['any', 'Any'], ...ALL_STAGES], d.trigger.stage || 'any')}</label>` : ''}
+      ${T.param === 'status' ? `<label class="f">New status${wsel('trigger.status', [['any', 'Any'], ...Object.entries(JOB_ST).map(([k, v]) => [k, v[0]])], d.trigger.status || 'any')}</label>` : ''}
+      ${T.timer && !T.criteria ? `<label class="f">N days${winp('trigger.days', d.trigger.days ?? 3, 'type="number" min="0"')}</label>` : ''}</div>
+      <div class="small b mt">${T.criteria ? 'Criteria — enroll records that match' : 'Only enroll if… (optional)'}</div>${wfGroupsUI(d.filters, kind, 'filters', 'filter')}
+      ${T.criteria ? `<label class="check mt"><input type="checkbox" data-wf-bool="includeExisting" ${d.includeExisting ? 'checked' : ''}><span>Also enroll existing records that already match when the workflow is turned on</span></label>` : ''}
+      <label class="check mt"><input type="checkbox" data-wf-bool="reenroll" ${d.reenroll ? 'checked' : ''}><span><b>Re-enrollment:</b> allow a record to enter again after it finishes</span></label>
+    </div></div>
+    <div class="card mb"><div class="card-h"><h3>2 · Steps</h3><span class="small muted">actions, delays and if/then branches run in order</span></div><div class="card-b">${wfStepsUI(d.steps, 'steps', kind)}</div></div>
+    <div class="card mb"><div class="card-h"><h3>3 · Goal <span class="small muted" style="font-weight:400">(optional)</span></h3></div><div class="card-b"><p class="small muted">When a record meets the goal it leaves the workflow — for example the estimate gets approved or the lead reaches “Contract signed”, so no more follow-ups are sent.</p>${wfGroupsUI(d.goal, kind, 'goal', 'goal')}</div></div>
+    <p class="small muted">Variables for text: ${WF_VARS.map(v => `<code>${v}</code>`).join(' ')}. Delays are resumed every minute by whoever has OpsBoss open (with a lock so they never run twice).</p>`;
+  const history = `<div class="card"><div class="table-wrap"><table><thead><tr><th>Record</th><th>Status</th><th>Enrolled</th><th>Next / last step</th><th></th></tr></thead><tbody>${ens.map(e => `<tr><td class="small b">${esc(e.recLabel)}</td><td>${pill(EN_ST, e.status)}</td><td class="small">${fDate(e.enrolledAt)}</td><td class="small">${e.status === 'waiting' ? 'Resumes ' + new Date(e.waitUntil).toLocaleString('en-US') : esc(((e.log || []).slice(-1)[0] || {}).text || '')}<details><summary class="muted">history</summary>${(e.log || []).map(x => `<div class="muted">${new Date(x.ts).toLocaleString('en-US')} — ${esc(x.text)}</div>`).join('')}</details></td><td class="right">${['active', 'waiting'].includes(e.status) ? `<button class="btn sm ghost danger" data-act="enUnenroll" data-id="${e.id}">Unenroll</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No records enrolled yet.</td></tr>'}</tbody></table></div></div>`;
+  return `<div class="small muted mb"><a href="#/workflows">Workflows</a> / ${esc(d.name || 'New workflow')}</div>` + head(`⚡ ${winp('name', d.name, 'placeholder="Workflow name" style="font-size:20px;font-weight:700;max-width:420px"')}`, S ? `${S.total} enrolled · ${S.active} in progress · ${S.done} completed · ${S.goal} met the goal` : 'New workflow', `<button class="btn" data-act="wfTest">▶ Test with a record</button><button class="btn primary" data-act="wfSave2" data-id="${id}">Save${d.active ? '' : ' & turn on'}</button>`) +
+    (wf ? `<div class="tabs"><button data-act="tab" data-t="wf" data-v="edit" class="${tab === 'edit' ? 'on' : ''}">Editor</button><button data-act="tab" data-t="wf" data-v="history" class="${tab === 'history' ? 'on' : ''}">Enrollment history (${ens.length})</button></div>` : '') + (tab === 'history' && wf ? history : editor);
+};
+// Un solo juego de listeners para el editor (siempre trabaja sobre el borrador actual).
+let wfEdBound = false;
+ROUTES['workflow:after'] = () => {
+  if (wfEdBound) return; wfEdBound = true;
+  const view = $('#view'), onEditor = () => /^#\/workflow\//.test(location.hash) && state.wfDraft;
+  const onVal = (el, rerender) => {
+    const d = state.wfDraft;
+    if (el.dataset.wf) { let v = el.value; if (el.type === 'number') v = num(v); setByPath(d, el.dataset.wf, v);
+      if (el.dataset.wf === 'trigger.type') { d.trigger = { type: v, ...(WF_TRIGGERS[v].timer && !WF_TRIGGERS[v].criteria ? { days: 3 } : {}) }; d.filters = []; d.goal = []; }
+      if (/\.action\.type$/.test(el.dataset.wf)) { const base = el.dataset.wf.replace(/\.type$/, ''); setByPath(d, base, { type: v, ...(v === 'task' ? { title: '', days: 0 } : v === 'message' ? { channel: 'sms', body: '' } : v === 'set_field' ? { field: '' } : {}) }); }
+      if (/\.field$/.test(el.dataset.wf) && /(filters|goal|groups)/.test(el.dataset.wf)) setByPath(d, el.dataset.wf.replace(/\.field$/, '.op'), (wfFieldsFor((WF_TRIGGERS[d.trigger.type] || {}).kind).find(f => f[0] === v) || [])[2] === 'bool' ? 'is_true' : 'is');
+    }
+    if (el.dataset.wfBool) d[el.dataset.wfBool] = el.checked;
+    if (el.dataset.wfMulti) { const cur = getByPath(d, el.dataset.wfMulti) || []; setByPath(d, el.dataset.wfMulti, el.checked ? [...new Set([...cur, el.value])] : cur.filter(x => x !== el.value)); }
+    if (rerender) render();
+  };
+  view.addEventListener('input', e => { const el = e.target; if (onEditor() && el.dataset && el.dataset.wf && el.tagName !== 'SELECT' && el.type !== 'checkbox') onVal(el, false); });
+  view.addEventListener('change', e => { const el = e.target; if (onEditor() && el.dataset && (el.dataset.wf || el.dataset.wfBool || el.dataset.wfMulti)) onVal(el, el.tagName === 'SELECT' || el.type === 'checkbox'); });
+  view.addEventListener('click', e => {
+    const b = e.target.closest('[data-wfx]'); if (!b || !onEditor()) return;
+    const d = state.wfDraft, p = b.dataset.p, i = +b.dataset.i, kind = (WF_TRIGGERS[d.trigger.type] || {}).kind;
+    if (b.dataset.wfx === 'group-add') { const arr = getByPath(d, p) || []; arr.push([{ field: wfFieldsFor(kind)[0][0], op: 'is', value: '' }]); setByPath(d, p, arr); }
+    if (b.dataset.wfx === 'cond-add') { const arr = getByPath(d, p); arr.push({ field: wfFieldsFor(kind)[0][0], op: 'is', value: '' }); }
+    if (b.dataset.wfx === 'cond-del') { const parts = p.split('.'), ci = +parts.pop(), gp = parts.join('.'), g = getByPath(d, gp); g.splice(ci, 1); if (!g.length) { const gi = +parts.pop(); getByPath(d, parts.join('.')).splice(gi, 1); } }
+    if (b.dataset.wfx === 'ins') {
+      modal({ title: 'Add a step', body: `<div class="grid" style="gap:8px"><button class="btn" data-k="action" style="justify-content:flex-start">⚡ Action <span class="muted small">task, SMS/email, update field, rotate owner, create deal, notification, webhook…</span></button><button class="btn" data-k="delay" style="justify-content:flex-start">⏱ Delay <span class="muted small">wait minutes, hours, days or until a weekday/time</span></button><button class="btn" data-k="branch" style="justify-content:flex-start">◇ If / then branch <span class="muted small">split by conditions into YES and NO paths</span></button></div>`, onMount(bg, close) { bg.addEventListener('click', ev => { const k = ev.target.closest('[data-k]'); if (!k) return; const list = getByPath(d, p); const st = { id: uid(), type: k.dataset.k, ...(k.dataset.k === 'action' ? { action: { type: 'task', title: '', days: 0 } } : k.dataset.k === 'delay' ? { delay: { amount: 1, unit: 'days' } } : { branch: { label: '', groups: [[{ field: wfFieldsFor(kind)[0][0], op: 'is', value: '' }]], yes: [], no: [] } }) }; list.splice(i, 0, st); close(); render(); }); } });
+      return;
+    }
+    if (b.dataset.wfx === 'del') getByPath(d, p).splice(i, 1);
+    if (b.dataset.wfx === 'up' || b.dataset.wfx === 'down') { const list = getByPath(d, p), j = b.dataset.wfx === 'up' ? i - 1 : i + 1; [list[i], list[j]] = [list[j], list[i]]; }
+    render();
+  });
+};
+function wfCount(steps) { return (steps || []).reduce((s, st) => s + 1 + (st.branch ? wfCount(st.branch.yes) + wfCount(st.branch.no) : 0), 0); }
+Object.assign(ACT, {
+  wfNew: () => { state.wfDraft = null; state.tabs.wf = 'edit'; location.hash = '#/workflow/new'; },
+  wfEdit: el => { state.wfDraft = null; state.tabs.wf = 'edit'; location.hash = '#/workflow/' + el.dataset.id; },
+  wfSave2: el => {
+    const d = state.wfDraft; if (!d.name || !d.name.trim()) { toast('Give the workflow a name'); return; }
+    if (!wfCount(d.steps)) { toast('Add at least one step'); return; }
+    const T = WF_TRIGGERS[d.trigger.type]; if (T && T.criteria && !(d.filters || []).some(g => g.length)) { toast('Add the criteria records must meet'); return; }
+    const { _for, ...clean } = d; delete clean.actions;
+    if (el.dataset.id === 'new') { const w = { ...clean, id: uid(), active: true, activatedAt: iso(new Date()), createdAt: iso(new Date()), runs: 0, lastRun: null }; db.workflows.unshift(w); state.wfDraft = null; runLog('settings', `Workflow “${w.name}” created by ${me()}`); save(); location.hash = '#/workflow/' + w.id; }
+    else { const w = byId('workflows', el.dataset.id); Object.assign(w, clean); delete w.actions; if (!w.active) { w.active = true; w.activatedAt = iso(new Date()); } state.wfDraft = null; save(); render(); }
+    toast('Workflow saved ✓'); setTimeout(wfTimers, 300);
+  },
+  enUnenroll: el => { const en = db.enrollments.find(x => x.id === el.dataset.id); en.status = 'unenrolled'; en.path = null; enLog(en, `Unenrolled by ${me()}`); save(); render(); },
+  wfTest: () => {
+    const d = state.wfDraft, T = WF_TRIGGERS[d.trigger.type], kind = T.kind, list = db[REC_COLL[kind]] || [];
+    modal({ title: 'Test with a record', wide: true, body: `<label class="f">Record<select class="inp" id="wtR">${list.slice(0, 200).map(r => `<option value="${r.id}">${esc(recLabel(kind, r))}</option>`).join('')}</select></label><div id="wtOut" class="mt"></div>`, foot: '<button class="btn" data-dismiss>Close</button><button class="btn primary" id="wtGo">Preview path</button>', onMount(bg) {
+      $('#wtGo', bg).onclick = () => {
+        const r = list.find(x => x.id === $('#wtR', bg).value); if (!r) return;
+        const out = [`Filters: ${wfFiltersOk(d, kind, r) ? '✓ would enroll' : '✕ would NOT enroll (filters not met)'}`];
+        const walk = (steps, depth) => { for (const st of steps) { const pad = '&nbsp;'.repeat(depth * 4); if (d.goal && d.goal.length && wfGroupsOk(d.goal, kind, r)) { out.push(pad + '🎯 Goal already met — would stop here'); return true; } if (st.type === 'delay') out.push(pad + '⏱ ' + esc(wfDelayText(st.delay || {}))); else if (st.type === 'branch') { const y = wfGroupsOk(st.branch.groups, kind, r); out.push(pad + `◇ ${esc(st.branch.label || 'Branch')} → <b>${y ? 'YES' : 'NO'}</b> (with current data)`); if (walk(y ? st.branch.yes : st.branch.no, depth + 1)) return true; } else out.push(pad + '⚡ ' + esc(wfActionText(st.action || {}))); } return false; };
+        walk(d.steps, 0);
+        $('#wtOut', bg).innerHTML = `<div class="card"><div class="card-b small">${out.map(x => `<div style="padding:3px 0">${x}</div>`).join('')}<p class="muted mt">Preview only — nothing was created or sent.</p></div></div>`;
+      };
+    } });
+  },
+});
+
+ROUTES.workflows = () => {
+  const list = db.workflows || [];
+  const unused = [...wfTemplates(), ...WF_SEQ_TEMPLATES()].filter(t => !list.some(w => w.name === t.name));
+  const stepTxt = st => st.type === 'delay' ? '⏱ ' + wfDelayText(st.delay || {}) : st.type === 'branch' ? `◇ If “${st.branch.label || 'condition'}” → YES ${wfCount(st.branch.yes)} / NO ${wfCount(st.branch.no)} steps` : '⚡ ' + wfActionText(st.action || {});
+  return head('Workflows', 'HubSpot-style automation: enroll records when something happens or when they meet criteria, then run actions, delays and if/then branches until they finish or meet the goal.', `<button class="btn primary" data-act="wfNew">＋ New workflow</button>`) + `
+  <div class="grid g3">${list.map(w => { const S = wfStats(w), st = wfSteps(w); return `<div class="card" style="${w.active ? '' : 'opacity:.6'}"><div class="card-h"><h3>⚡ ${esc(w.name)}</h3><button class="btn sm ${w.active ? 'ok' : ''}" data-act="wfToggle" data-id="${w.id}">${w.active ? '● Active' : '○ Paused'}</button></div><div class="card-b">
+    <div class="small muted b">WHEN</div><div class="mb small">${esc(wfTriggerText(w.trigger))}${(w.filters || []).some(g => g.length) ? ' · with filters' : ''}</div>
+    <div class="small muted b">STEPS (${wfCount(st)})</div><ol style="margin:4px 0 10px;padding-left:18px">${st.slice(0, 5).map(x => `<li class="small" style="margin-bottom:3px">${esc(stepTxt(x))}</li>`).join('')}${st.length > 5 ? `<li class="small muted">+${st.length - 5} more</li>` : ''}</ol>
+    ${(w.goal || []).some(g => g.length) ? '<div class="small mb">🎯 Has a goal</div>' : ''}
+    <div class="row" style="justify-content:space-between"><span class="small muted">${S.total} enrolled · ${S.active} in progress · ${S.goal} goal</span><div class="row"><button class="btn sm" data-act="wfEdit" data-id="${w.id}">Edit</button><button class="btn ghost sm danger" data-act="wfDel" data-id="${w.id}">✕</button></div></div>
+  </div></div>`; }).join('') || '<div class="card"><div class="empty">No workflows yet. Create one or start from a template.</div></div>'}</div>
+  ${unused.length ? `<h3 style="margin-top:28px">Templates</h3><div class="grid g3">${unused.map(t => `<div class="card"><div class="card-b"><div class="b">${esc(t.name)}</div><div class="small muted mt">When: ${esc(wfTriggerText(t.trigger))}</div><div class="small mt">${wfCount(t.steps || (t.actions || []).map(a => ({ type: 'action', action: a })))} steps${(t.steps || []).some(x => x.type === 'delay') ? ' · with delays' : ''}${(t.steps || []).some(x => x.type === 'branch') ? ' · with branches' : ''}${(t.goal || []).length ? ' · goal' : ''}</div><button class="btn sm mt" data-act="wfFromTpl2" data-name="${esc(t.name)}">Use template</button></div></div>`).join('')}</div>` : ''}`;
+};
+const WF_SEQ_TEMPLATES = () => [
+  { name: 'Estimate follow-up sequence', trigger: { type: 'estimate.sent' }, cond: {}, filters: [], reenroll: false,
+    steps: [{ id: uid(), type: 'delay', delay: { amount: 2, unit: 'days', time: '10:00' } }, { id: uid(), type: 'action', action: { type: 'message', channel: 'sms', body: 'Hi {{first_name}}, just checking you received estimate {{number}} from {{company}}. Any questions? Happy to help.' } }, { id: uid(), type: 'delay', delay: { amount: 3, unit: 'days', time: '10:00' } }, { id: uid(), type: 'branch', branch: { label: 'Big project?', groups: [[{ field: 'value', op: 'gt', value: 15000 }]], yes: [{ id: uid(), type: 'action', action: { type: 'task', title: 'Call {{customer}} about {{number}} ({{amount}}) — offer a meeting', days: 0 } }], no: [{ id: uid(), type: 'action', action: { type: 'message', channel: 'email', body: 'Hi {{first_name}}, estimate {{number}} is still available. Reply to this email or call {{company_phone}} and we will get you scheduled.' } }] } }, { id: uid(), type: 'delay', delay: { amount: 7, unit: 'days' } }, { id: uid(), type: 'action', action: { type: 'notify', text: 'Estimate {{number}} for {{customer}} still not approved after 12 days' } }],
+    goal: [[{ field: 'status', op: 'is', value: 'approved' }], [{ field: 'status', op: 'is', value: 'declined' }]] },
+  { name: 'New lead nurture (3 touches)', trigger: { type: 'lead.created' }, cond: {}, filters: [], reenroll: false,
+    steps: [{ id: uid(), type: 'action', action: { type: 'rotate_owner', people: [] } }, { id: uid(), type: 'action', action: { type: 'task', title: 'First call: {{customer}} — {{title}}', days: 0 } }, { id: uid(), type: 'delay', delay: { amount: 1, unit: 'days', time: '09:30' } }, { id: uid(), type: 'action', action: { type: 'message', channel: 'sms', body: 'Hi {{first_name}}, this is {{company}}. When is a good time to talk about your {{division}} project?' } }, { id: uid(), type: 'delay', delay: { amount: 3, unit: 'days', time: '09:30' } }, { id: uid(), type: 'action', action: { type: 'task', title: 'Second call attempt: {{customer}}', days: 0 } }, { id: uid(), type: 'delay', delay: { amount: 7, unit: 'days' } }, { id: uid(), type: 'action', action: { type: 'set_field', field: 'lead.stage', value: 'nurture' } }],
+    goal: [[{ field: 'stage', op: 'is', value: 'visit' }], [{ field: 'stage', op: 'is', value: 'proposal' }], [{ field: 'stage', op: 'is', value: 'won' }], [{ field: 'stage', op: 'is', value: 'lost' }]] },
+  { name: 'Overdue invoice dunning', trigger: { type: 'time.invoice_overdue', days: 1 }, cond: {}, filters: [], reenroll: false,
+    steps: [{ id: uid(), type: 'branch', branch: { label: 'Disputed?', groups: [[{ field: 'disputed', op: 'is_true' }]], yes: [{ id: uid(), type: 'action', action: { type: 'notify', text: 'Invoice {{number}} is disputed — no reminders sent' } }], no: [{ id: uid(), type: 'action', action: { type: 'message', channel: 'sms', body: 'Hi {{first_name}}, a friendly reminder that invoice {{number}} has a balance of {{balance}}. Questions? Call {{company_phone}}.' } }, { id: uid(), type: 'delay', delay: { amount: 7, unit: 'days' } }, { id: uid(), type: 'action', action: { type: 'task', title: 'Collections call: {{number}} ({{balance}}) — {{customer}}', days: 0 } }] } }],
+    goal: [[{ field: 'balance', op: 'lt', value: 0.01 }]] },
+  { name: 'Big-ticket lead alert', trigger: { type: 'criteria.lead' }, cond: {}, reenroll: false, filters: [[{ field: 'value', op: 'gt', value: 30000 }, { field: 'stage', op: 'is', value: 'new' }]],
+    steps: [{ id: uid(), type: 'action', action: { type: 'notify', text: 'Big-ticket lead: {{customer}} — {{amount}}' } }, { id: uid(), type: 'action', action: { type: 'task', title: 'Owner call within the hour: {{customer}} ({{amount}})', days: 0 } }], goal: [] },
+];
+ACT.wfFromTpl2 = el => { const t = [...wfTemplates(), ...WF_SEQ_TEMPLATES()].find(x => x.name === el.dataset.name); if (!t) return; const w = { id: uid(), ...JSON.parse(JSON.stringify(t)), active: false, createdAt: iso(new Date()), runs: 0, lastRun: null }; if (w.actions) { w.steps = w.actions.map(a => ({ id: uid(), type: 'action', action: a })); delete w.actions; } db.workflows.unshift(w); save(); state.wfDraft = null; location.hash = '#/workflow/' + w.id; toast('Template added (paused) — review it and click Save & turn on'); };
 
 boot();
 })();

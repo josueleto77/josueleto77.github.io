@@ -22,7 +22,7 @@
 alter table public.opsboss_records drop constraint if exists opsboss_records_coll_check;
 alter table public.opsboss_records add constraint opsboss_records_coll_check check (coll = any (array[
   'settings','customers','leads','estimates','jobs','invoices','plans','permits','pricebook','techs','activity','workflows','tasks','pos','bills',
-  'ledger','exceptions','runs','alerts','appts','tickets','warranties','comp']));
+  'ledger','exceptions','runs','alerts','appts','tickets','warranties','comp','enrollments']));
 
 -- ---------- Helpers ----------
 create or replace function opsboss_private.my_email() returns text
@@ -69,7 +69,7 @@ begin
   if p_coll in ('comp', 'ledger') or (p_coll = 'settings' and p_id = 'private') then return r in ('owner', 'admin', 'finance'); end if;
   if p_coll in ('pos', 'bills', 'exceptions') then return r in ('owner', 'admin', 'finance', 'ops', 'purchasing'); end if;
   if r <> 'sub' then return true; end if;
-  if p_coll in ('activity', 'runs', 'alerts', 'settings') then return true; end if;
+  if p_coll in ('activity', 'runs', 'alerts', 'settings', 'enrollments') then return true; end if;
   t := opsboss_private.my_tech_id();
   if t is null then return false; end if;
   return case p_coll
