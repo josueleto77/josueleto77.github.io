@@ -647,7 +647,7 @@ ROUTES.pipeline = () => {
   }).join('');
   const open = leads.filter(l => !CLOSED.includes(l.stage));
   const tabs = `<div class="tabs">${Object.entries(PIPELINES).map(([k, v]) => `<button data-act="filt" data-f="pipe" data-v="${k}" class="${pk === k ? 'on' : ''}">${v.division ? `<span class="div-dot d-${v.division}"></span> ` : ''}${v.name} <span class="muted">${db.leads.filter(l => k === 'marketing' || !v.division ? divOK(l) : true).filter(l => leadPipe(l) === k && !CLOSED.includes(l.stage)).length}</span></button>`).join('')}</div>`;
-  return head(P.name, pk === 'marketing' ? `${open.length} open marketing leads · new HighLevel leads land in Warm Leads` : `${open.length} open opportunities · ${money(open.reduce((s, l) => s + num(l.value), 0))} in play`, `${canEditSettings() ? '<a class="btn" href="#/pipelinesEdit">⚙ Edit pipelines</a>' : ''}<button class="btn primary" data-act="newLead" data-pipe="${pk}">＋ New Lead</button>`) + tabs + `<div class="kanban fit" style="--n:${colsDef.length}">${cols}</div>`;
+  return head(P.name, pk === 'marketing' ? `${open.length} open marketing leads · new HighLevel leads land in Warm Leads` : `${open.length} open opportunities · ${money(open.reduce((s, l) => s + num(l.value), 0))} in play`, `${canEditSettings() ? '<a class="btn" href="#/pipelinesEdit">⚙ Edit pipelines</a>' : ''}<button class="btn primary" data-act="newLead" data-pipe="${pk}">＋ New Lead</button>`) + tabs + `<div class="kanban fit${colsDef.length > 13 ? ' two' : ''}" style="--n:${colsDef.length > 13 ? Math.ceil(colsDef.length / 2) : colsDef.length}">${cols}</div>`;
 };
 ROUTES['pipeline:after'] = () => {
   $$('[data-lead]').forEach(el => {
@@ -1708,6 +1708,7 @@ ROUTES['job:after'] = async id => {
 };
 const canEditSettings = () => !cloud.on || ['owner', 'admin', 'finance'].includes(cloud.role);
 ROUTES['settings:after'] = async () => {
+  hubspotStatus();
   if (!canEditSettings()) { $$('#view [data-act-input]').forEach(el => { if (el.dataset.actInput !== 'memberRole') el.disabled = true; }); const h = $('#view .page-head'); if (h && !$('#roNote')) h.insertAdjacentHTML('afterend', `<div class="auth-msg mb" id="roNote">Settings are read-only for your role (${esc(ROLE_LABEL[cloud.role] || cloud.role)}). Owner, admin and finance can change them.</div>`); }
   const box = $('#acl'); if (!box) return;
   const [{ data: mem, error: e1 }, inv] = await Promise.all([cloud.sb.from('opsboss_members').select('*').order('created_at'), canAdmin() ? cloud.sb.from('opsboss_invites').select('*').order('created_at') : Promise.resolve({ data: [] })]);
@@ -1745,7 +1746,7 @@ ROUTES.settings = () => {
         ${cloud.ghl && cloud.ghl.webhookKey ? `<details class="mt"><summary class="b small">Webhook URLs for HighLevel workflows</summary><p class="small muted">In HighLevel, add a <b>Webhook</b> action (method POST) to a workflow and paste the URL for that event:</p>${[['lead', 'New lead → Marketing Leads · Warm Leads (trigger: Contact Created / Form Submitted)'], ['reply', 'Customer replied → task to reply (trigger: Customer Replied)'], ['call', 'Call logged → activity, task if missed (trigger: Call Status)']].map(([ev, label]) => `<label class="f mt">${label}<input class="inp" readonly onclick="this.select()" value="${esc(CFG.url + '/functions/v1/opsboss-ghl-webhook?event=' + ev + '&key=' + cloud.ghl.webhookKey)}"></label>`).join('')}<p class="small muted mt">Optional: add <code>&division=solar</code>, <code>roofing</code> or <code>hvac</code> to the lead URL so leads land in the right division.</p></details>` : ''}`
         : `<p class="small muted">${ghlOn() ? 'Messages and calls sync with HighLevel.' : 'Ask an admin to connect HighLevel.'}</p>`}
       </div></div>` : ''}
-      ${p3SettingsCards()}${p4SettingsCard()}${aiSettingsCard()}
+      ${p3SettingsCards()}${p4SettingsCard()}${aiSettingsCard()}${hubspotSettingsCard()}
       <div class="card mt"><div class="card-h"><h3>Data & backup</h3></div><div class="card-b"><p class="small muted">${cloud.on ? 'Data is stored in Supabase and shared live with your team. Export a backup from time to time.' : 'Local mode: data is stored only in this browser. Export backups often.'}</p><div class="row"><button class="btn" data-act="exportJson">⇩ Export backup (JSON)</button>${canAdmin() ? `<label class="btn">⇧ Import backup<input type="file" accept="application/json" hidden data-act-input="importJson"></label><button class="btn danger" data-act="resetDemo">Reset demo data</button><button class="btn danger" data-act="wipe">Start blank</button>` : ''}</div></div></div>
       ${cloud.on ? `<div class="card mt"><div class="card-h"><h3>Team & access</h3><span class="pill brand">Your role: ${ROLE_LABEL[cloud.role] || cloud.role}</span></div><div class="card-b" id="acl"><span class="muted small">Loading…</span></div></div>` : ''}
     </div>
@@ -3540,6 +3541,43 @@ function aiModal(j, tab = 'summary') {
     draw();
   } });
 }
+// ── Importación desde HubSpot (deals con sus contactos, notas y tareas abiertas) ──
+function hubspotSettingsCard() {
+  if (!cloud.on || !['owner', 'admin'].includes(cloud.role)) return '';
+  return `<div class="card mt"><div class="card-h"><h3>HubSpot import</h3><span class="pill" id="hsPill">…</span></div><div class="card-b" id="hsBox"><p class="small muted">Checking…</p></div></div>`;
+}
+async function hubspotCall(action, payload = {}) {
+  const { data: { session } } = await cloud.sb.auth.getSession();
+  const r = await fetch(`${CFG.url}/functions/v1/opsboss-hubspot`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.key, Authorization: `Bearer ${session ? session.access_token : ''}` }, body: JSON.stringify({ action, ...payload }) });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok || out.error) throw new Error(out.message || out.error || 'HubSpot error ' + r.status);
+  return out;
+}
+async function hubspotStatus() {
+  const box = $('#hsBox'); if (!box) return;
+  try {
+    const s = await hubspotCall('status'); if (!$('#hsBox')) return;
+    $('#hsPill').className = 'pill ' + (s.configured ? 'ok' : ''); $('#hsPill').textContent = s.configured ? 'Token set' : 'Not connected';
+    box.innerHTML = s.configured
+      ? `<p class="small">Imports every HubSpot deal (except Recruiting) into its copied pipeline, with the contact or company as the customer, its notes in the lead history and its open tasks. Running it again updates the same records — nothing is duplicated, and stages moved in OpsBoss are kept.</p><p class="small muted">${s.imported} deals imported so far.</p><button class="btn primary" data-act="hsImport">Import from HubSpot</button><div id="hsProg" class="small mt"></div>`
+      : `<p class="small">To import, create a <b>Private App</b> in HubSpot (Settings → Integrations → Private Apps) with <b>read</b> scopes for contacts, companies, deals, owners, notes and tasks, then add its token as the <code>HUBSPOT_TOKEN</code> secret in Supabase → Edge Functions → Secrets.</p>`;
+  } catch (e) { if ($('#hsBox')) $('#hsBox').innerHTML = `<div class="auth-msg bad">${esc(e.message)}</div>`; }
+}
+Object.assign(ACT, {
+  hsImport: async el => {
+    el.disabled = true; const prog = $('#hsProg'); let after = null, tot = { deals: 0, made: 0, updated: 0, tasks: 0 }, pages = 0;
+    try {
+      do {
+        const r = await hubspotCall('import', after ? { after } : {}); pages++;
+        ['deals', 'made', 'updated', 'tasks'].forEach(k => tot[k] += r[k] || 0); after = r.next;
+        if ($('#hsProg')) $('#hsProg').textContent = `Importing… ${tot.deals} deals (${tot.made} new, ${tot.updated} updated) · ${tot.tasks} open tasks`;
+      } while (after && pages < 200);
+      runLog('hubspot.import', `HubSpot import by ${me()}: ${tot.deals} deals (${tot.made} new, ${tot.updated} updated), ${tot.tasks} open tasks`, { system: 'HubSpot' }); save();
+      toast('HubSpot import finished ✓'); if (prog && $('#hsProg')) $('#hsProg').textContent = `Done: ${tot.deals} deals (${tot.made} new, ${tot.updated} updated) · ${tot.tasks} open tasks`;
+    } catch (e) { if ($('#hsProg')) $('#hsProg').innerHTML = `<span class="down">Stopped: ${esc(e.message)}. Click again to continue — finished deals are kept.</span>`; }
+    el.disabled = false;
+  },
+});
 function aiSettingsCard() {
   const s = db.settings, dis = canEditSettings() ? '' : 'disabled';
   return `<div class="card mt"><div class="card-h"><h3>✨ AI assistant (Claude)</h3><span class="pill ${s.aiEnabled ? 'ok' : ''}">${s.aiEnabled ? 'On' : 'Off'}</span></div><div class="card-b">
@@ -3575,6 +3613,7 @@ function applyPipelines() {
     PIPELINES[p.key] = { name: p.name, stages: p.stages, entry: p.marketing ? 'warm' : 'new', division: p.division || '', custom: !p.builtin, marketing: !!p.marketing };
     if (p.builtin && !p.marketing && p.division) SERVICE_PIPES[p.division] = p.stages;
   }
+  CLOSED.splice(0, CLOSED.length, 'won', 'lost', 'notint', ...list.flatMap(p => p.stages.filter(st => st[2] === 'won' || st[2] === 'lost').map(st => st[0])).filter(k => !['won', 'lost', 'notint'].includes(k)));
   const mk = list.find(p => p.marketing); MKT_STAGES.splice(0, MKT_STAGES.length, ...(mk ? mk.stages : MKT_STAGES_DEFAULT));
   const seen = new Map(); list.filter(p => !p.marketing).forEach(p => p.stages.forEach(([k, v]) => { if (!seen.has(k)) seen.set(k, v); }));
   const base = new Map(STAGES_DEFAULT); seen.forEach((v, k) => { if (!base.has(k)) base.set(k, v); });
