@@ -383,8 +383,11 @@ function applyRemote(p) {
   clearTimeout(cloud.pp); cloud.pp = setTimeout(() => { processPortal(); processGhlLeads(); }, 800);
 }
 function remoteRender() {
+  clearTimeout(cloud.rrT); cloud.rrT = setTimeout(remoteRenderNow, 400);
+}
+function remoteRenderNow() {
   const busy = $('#modalRoot').children.length || (document.activeElement && document.activeElement.closest('#view') && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
-  if (busy) { clearTimeout(cloud.rr); cloud.rr = setTimeout(remoteRender, 1500); return; }
+  if (busy) { clearTimeout(cloud.rr); cloud.rr = setTimeout(remoteRenderNow, 1500); return; }
   render();
 }
 function subscribe() {
@@ -1711,14 +1714,17 @@ ROUTES['settings:after'] = async () => {
   hubspotStatus();
   if (!canEditSettings()) { $$('#view [data-act-input]').forEach(el => { if (el.dataset.actInput !== 'memberRole') el.disabled = true; }); const h = $('#view .page-head'); if (h && !$('#roNote')) h.insertAdjacentHTML('afterend', `<div class="auth-msg mb" id="roNote">Settings are read-only for your role (${esc(ROLE_LABEL[cloud.role] || cloud.role)}). Owner, admin and finance can change them.</div>`); }
   const box = $('#acl'); if (!box) return;
+  if (cloud.aclAt && Date.now() - cloud.aclAt < 15000 && cloud.aclHtml && !cloud.aclForce) { box.innerHTML = cloud.aclHtml; const f0 = $('#inviteForm'); if (f0) f0.onsubmit = async ev => { ev.preventDefault(); await inviteLinkModal(f0.email.value.trim().toLowerCase(), f0.role.value, f0.name.value.trim()); }; return; }
+  cloud.aclForce = false; cloud.aclAt = Date.now();
   const [{ data: mem, error: e1 }, inv] = await Promise.all([cloud.sb.from('opsboss_members').select('*').order('created_at'), canAdmin() ? cloud.sb.from('opsboss_invites').select('*').order('created_at') : Promise.resolve({ data: [] })]);
   if (!$('#acl')) return;
-  if (e1) { box.innerHTML = `<div class="auth-msg bad">${esc(e1.message)}</div>`; return; }
+  if (e1) { cloud.aclAt = 0; box.innerHTML = `<div class="auth-msg bad">${esc(e1.message)}</div>`; return; }
   const roles = Object.entries(ROLE_LABEL).filter(([k]) => k !== 'owner' || cloud.role === 'owner');
   box.innerHTML = `${mem.map(m => `<div class="list-item"><span class="avatar" style="background:#6366f1">${initials(m.name || m.email)}</span><div style="flex:1;min-width:0"><div class="b">${esc(m.name || '')}</div><div class="small muted">${esc(m.email)}</div></div>${canAdmin() && m.user_id !== cloud.user.id && (m.role !== 'owner' || cloud.role === 'owner') ? `<select class="inp" style="width:auto;padding:5px 8px" data-act-input="memberRole" data-id="${m.user_id}">${roles.map(([k, v]) => `<option value="${k}" ${m.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn ghost sm danger" data-act="removeMember" data-id="${m.user_id}" title="Remove access">✕</button>` : `<span class="pill">${ROLE_LABEL[m.role]}</span>`}</div>`).join('')}
   ${canAdmin() ? `${(inv.data || []).map(i => `<div class="list-item"><span class="pill warn">Invited</span><div style="flex:1;min-width:0" class="small">${esc(i.name ? i.name + ' · ' : '')}${esc(i.email)} · ${ROLE_LABEL[i.role]}${i.expires_at && new Date(i.expires_at) < new Date() ? ' · <span class="down">link expired</span>' : ''}</div><button class="btn sm" data-act="inviteLink" data-email="${esc(i.email)}" data-role="${esc(i.role)}" data-name="${esc(i.name || '')}">🔗 Invite link</button><button class="btn ghost sm danger" data-act="removeInvite" data-email="${esc(i.email)}">✕</button></div>`).join('')}
   <form class="row mt" id="inviteForm"><input class="inp" name="name" placeholder="Name" style="flex:1;min-width:140px"><input class="inp" type="email" name="email" required placeholder="email@nexispower.com" style="flex:1;min-width:180px"><select class="inp" name="role" style="width:auto">${roles.map(([k, v]) => `<option value="${k}" ${k === 'office' ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn primary">Invite</button></form>
   <p class="small muted">You’ll get a personal invite link to send by text or email. They open it, choose a password and they’re in — no email verification. Links expire in 14 days.</p>` : ''}`;
+  cloud.aclHtml = box.innerHTML;
   const f = $('#inviteForm');
   if (f) f.onsubmit = async ev => { ev.preventDefault(); await inviteLinkModal(f.email.value.trim().toLowerCase(), f.role.value, f.name.value.trim()); };
 };
@@ -2154,8 +2160,8 @@ const ACT = {
   mergeKeep: el => { const ids = el.dataset.all.split(','), keep = byId('customers', el.dataset.keep); confirmDlg(`Merge ${ids.length - 1} record(s) into <b>${esc(keep.name)}</b>? Projects, estimates, invoices, tasks and notes move to this customer.`, () => { mergeCustomers(el.dataset.keep, ids); toast('Customers merged'); }); },
   addProperty: el => { const c = byId('customers', el.dataset.id); form({ title: 'Add property', fields: [{ k: 'label', label: 'Label', ph: 'e.g. Rental on Elm St' }, { k: 'address', label: 'Address', required: true, full: true }, { k: 'city', label: 'City' }, { k: 'zip', label: 'ZIP' }, { k: 'access', label: 'Access info (gate code, lockbox)', full: true }], onSave(v) { (c.properties = c.properties || []).push({ id: uid(), ...v }); } }); },
   taskSend: el => { const t = byId('tasks', el.dataset.id); t.done = true; t.doneAt = iso(new Date()); log(`${t.channel === 'email' ? 'Email' : 'SMS'} sent to ${cust(t.customerId).name}`); save(); setTimeout(render, 300); location.href = el.getAttribute('href'); },
-  removeMember: el => confirmDlg('Remove this person’s access to OpsBoss?', async () => { const { error } = await cloud.sb.from('opsboss_members').delete().eq('user_id', el.dataset.id); toast(error ? error.message : 'Access removed'); render(); }),
-  removeInvite: async el => { const { error } = await cloud.sb.from('opsboss_invites').delete().eq('email', el.dataset.email); toast(error ? error.message : 'Invitation removed'); ROUTES['settings:after'](); },
+  removeMember: el => confirmDlg('Remove this person’s access to OpsBoss?', async () => { const { error } = await cloud.sb.from('opsboss_members').delete().eq('user_id', el.dataset.id); toast(error ? error.message : 'Access removed'); cloud.aclForce = true; render(); }),
+  removeInvite: async el => { const { error } = await cloud.sb.from('opsboss_invites').delete().eq('email', el.dataset.email); toast(error ? error.message : 'Invitation removed'); cloud.aclForce = true; ROUTES['settings:after'](); },
   signOut: async () => { if (cloud.on) { clearTimeout(cloud.timer); await sync(); } await cloud.sb.auth.signOut(); location.reload(); },
   exitDemo: () => { try { localStorage.removeItem('opsboss.mode'); } catch (e) { /* ignore */ } location.href = location.pathname; },
   resetDemo: () => confirmDlg('This replaces all data with demo data. Continue?', () => { db = seed(); toast('Demo data restored'); }),
@@ -2177,7 +2183,7 @@ const INPUT = {
   settingBool: el => { db.settings[el.dataset.k] = el.checked; if (el.dataset.k === 'outboundLive') { runLog('settings', `Automatic outbound messages ${el.checked ? 'ACTIVATED' : 'set to test mode'}`); save(); render(); toast(el.checked ? 'Automatic messages are live' : 'Test mode: automatic messages are not sent'); return; } save(); toast(el.checked ? 'Online payments enabled' : 'Online payments disabled'); },
   taskDone: el => { const t = byId('tasks', el.dataset.id); t.done = el.checked; t.doneAt = el.checked ? iso(new Date()) : null; save(); render(); },
   taskWho: el => { state.filters.taskWho = el.value; render(); },
-  memberRole: async el => { const { error } = await cloud.sb.from('opsboss_members').update({ role: el.value }).eq('user_id', el.dataset.id); toast(error ? error.message : 'Role updated'); },
+  memberRole: async el => { const { error } = await cloud.sb.from('opsboss_members').update({ role: el.value }).eq('user_id', el.dataset.id); toast(error ? error.message : 'Role updated'); cloud.aclForce = true; },
   setting: el => { db.settings[el.dataset.k] = el.type === 'number' ? num(el.value) : el.value; save(); },
   calc: el => { const [g, k] = el.dataset.k.split('.'); state.tools[g][k] = num(el.value); const pos = el.dataset.k; render(); const n = $(`[data-k="${pos}"]`); if (n) { n.focus(); } },
   reqPhoto: async el => {
@@ -2265,7 +2271,7 @@ async function inviteLinkModal(email, role, name) {
   if (error) { toast(error.message); return; }
   const url = location.origin + location.pathname + '?invite=' + token, co = db.settings.company || 'OpsBoss', first = (name || '').split(' ')[0] || 'there';
   const msg = `Hi ${first}, you're invited to ${co}'s OpsBoss. Open this link, choose a password and you're in: ${url}`;
-  ROUTES['settings:after'] && $('#acl') && ROUTES['settings:after']();
+  cloud.aclForce = true; ROUTES['settings:after'] && $('#acl') && ROUTES['settings:after']();
   modal({ title: `Invite link for ${esc(name || email)}`, body: `<p class="muted">Send this personal link to <b>${esc(email)}</b> (${ROLE_LABEL[role]}). They open it, choose a password and they’re in. It works once and expires in 14 days.</p><input class="inp" readonly value="${esc(url)}" onclick="this.select()"><div class="row mt"><button class="btn primary" data-act="portalCopy" data-url="${esc(url)}">Copy link</button><a class="btn" href="sms:?body=${encodeURIComponent(msg)}">✉ Text</a><a class="btn" href="mailto:${esc(email)}?subject=${encodeURIComponent(`Your invite to ${co} OpsBoss`)}&body=${encodeURIComponent(msg)}">@ Email</a></div>`, foot: '<button class="btn" data-dismiss>Done</button>' });
 }
 async function joinScreen(token) {
@@ -3553,29 +3559,35 @@ async function hubspotCall(action, payload = {}) {
   if (!r.ok || out.error) throw new Error(out.message || out.error || 'HubSpot error ' + r.status);
   return out;
 }
-async function hubspotStatus() {
+let hsCache = null, hsRun = null; // estado reciente y progreso de una importación en curso
+async function hubspotStatus(force) {
   const box = $('#hsBox'); if (!box) return;
   try {
-    const s = await hubspotCall('status'); if (!$('#hsBox')) return;
+    if (force || !hsCache || Date.now() - hsCache.at > 30000) hsCache = { at: Date.now(), s: await hubspotCall('status') };
+    const s = hsCache.s; if (!$('#hsBox')) return;
     $('#hsPill').className = 'pill ' + (s.configured ? 'ok' : ''); $('#hsPill').textContent = s.configured ? 'Token set' : 'Not connected';
     box.innerHTML = s.configured
-      ? `<p class="small">Imports every HubSpot deal (except Recruiting) into its copied pipeline, with the contact or company as the customer, its notes in the lead history and its open tasks. Running it again updates the same records — nothing is duplicated, and stages moved in OpsBoss are kept.</p><p class="small muted">${s.imported} deals imported so far.</p><button class="btn primary" data-act="hsImport">Import from HubSpot</button><div id="hsProg" class="small mt"></div>`
+      ? `<p class="small">Imports every HubSpot deal (except Recruiting) into its copied pipeline, with the contact or company as the customer, its notes in the lead history and its open tasks. Running it again updates the same records — nothing is duplicated, and stages moved in OpsBoss are kept.</p><p class="small muted">${s.imported} deals imported so far.</p><button class="btn primary" data-act="hsImport" ${hsRun && hsRun.on ? 'disabled' : ''}>Import from HubSpot</button><div id="hsProg" class="small mt">${hsRun ? hsRun.html : ''}</div>`
       : `<p class="small">To import, create a <b>Private App</b> in HubSpot (Settings → Integrations → Private Apps) with <b>read</b> scopes for contacts, companies, deals, owners, notes and tasks, then add its token as the <code>HUBSPOT_TOKEN</code> secret in Supabase → Edge Functions → Secrets.</p>`;
   } catch (e) { if ($('#hsBox')) $('#hsBox').innerHTML = `<div class="auth-msg bad">${esc(e.message)}</div>`; }
 }
 Object.assign(ACT, {
   hsImport: async el => {
-    el.disabled = true; const prog = $('#hsProg'); let after = null, tot = { deals: 0, made: 0, updated: 0, tasks: 0 }, pages = 0;
+    if (hsRun && hsRun.on) return;
+    el.disabled = true; let after = null, pages = 0; const tot = { deals: 0, made: 0, updated: 0, tasks: 0 };
+    hsRun = { on: true, html: 'Starting…' };
+    const show = h => { hsRun.html = h; const b = $('#hsProg'); if (b) b.innerHTML = h; };
     try {
       do {
-        const r = await hubspotCall('import', after ? { after } : {}); pages++;
-        ['deals', 'made', 'updated', 'tasks'].forEach(k => tot[k] += r[k] || 0); after = r.next;
-        if ($('#hsProg')) $('#hsProg').textContent = `Importing… ${tot.deals} deals (${tot.made} new, ${tot.updated} updated) · ${tot.tasks} open tasks`;
+        let r, tries = 0;
+        for (;;) { try { r = await hubspotCall('import', after ? { after } : {}); break; } catch (e) { if (++tries >= 3) throw e; await new Promise(ok => setTimeout(ok, 3000 * tries)); } }
+        pages++; ['deals', 'made', 'updated', 'tasks'].forEach(k => tot[k] += r[k] || 0); after = r.next;
+        show(`Importing… ${tot.deals} deals (${tot.made} new, ${tot.updated} updated) · ${tot.tasks} open tasks`);
       } while (after && pages < 200);
       runLog('hubspot.import', `HubSpot import by ${me()}: ${tot.deals} deals (${tot.made} new, ${tot.updated} updated), ${tot.tasks} open tasks`, { system: 'HubSpot' }); save();
-      toast('HubSpot import finished ✓'); if (prog && $('#hsProg')) $('#hsProg').textContent = `Done: ${tot.deals} deals (${tot.made} new, ${tot.updated} updated) · ${tot.tasks} open tasks`;
-    } catch (e) { if ($('#hsProg')) $('#hsProg').innerHTML = `<span class="down">Stopped: ${esc(e.message)}. Click again to continue — finished deals are kept.</span>`; }
-    el.disabled = false;
+      show(`✓ Done: ${tot.deals} deals (${tot.made} new, ${tot.updated} updated) · ${tot.tasks} open tasks`); toast('HubSpot import finished ✓');
+    } catch (e) { show(`<span class="down">Stopped: ${esc(e.message)}. Click again to continue — deals already imported are kept and updated, not duplicated.</span>`); }
+    hsRun.on = false; hsCache = null; const b = $('[data-act=hsImport]'); if (b) b.disabled = false;
   },
 });
 function aiSettingsCard() {
