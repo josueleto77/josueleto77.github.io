@@ -135,6 +135,13 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   assert(['sales', 'ops', 'admin', 'tech'].every(r => roleOpts.includes(r)), 'invite offers sales, operations, admin and technician roles');
   await p.selectOption('#ivRole', 'tech'); assert(await p.isVisible('#ivPerms'), 'technician invite shows permission choices');
   await p.selectOption('#ivRole', 'sales'); assert(!(await p.isVisible('#ivPerms')), 'sales invite hides technician permissions');
+  // Google Calendar card (function mocked)
+  await p.route('**/functions/v1/opsboss-gcal', r => { const b = JSON.parse(r.request().postData() || '{}'); const t0 = new Date(Date.now() + 864e5); t0.setHours(15, 0, 0, 0); r.fulfill({ contentType: 'application/json', body: JSON.stringify(b.action === 'busy' ? { busy: { t1: [{ start: t0.toISOString(), end: new Date(t0.getTime() + 36e5).toISOString() }] } } : b.action === 'connect' ? { url: 'about:blank#google' } : { configured: true, connected: false, team: [{ name: 'Sub Crew', email: 'me@test.local', connected: true }] }) }); });
+  await p.keyboard.press('Escape'); await p.evaluate(() => location.hash = '#/settings'); await p.waitForTimeout(800);
+  const gc = await p.textContent('#gcBox');
+  assert(/Connect Google Calendar/.test(gc) && /Sub Crew/.test(gc) && /Connected/.test(gc), 'Settings shows Connect Google Calendar and who in the team is connected');
+  await p.evaluate(() => location.hash = '#/schedule'); await p.waitForTimeout(900);
+  assert(/Google busy 3/.test(await p.textContent('.board')), 'schedule shows when a person is busy in Google Calendar');
   assert(!errs.length, 'owner team: no page errors ' + errs.join(' | ')); await p.close();
   console.log(process.exitCode ? 'ROLE CHECKS FAILED' : 'ROLE CHECKS PASSED');
   await b.close();
