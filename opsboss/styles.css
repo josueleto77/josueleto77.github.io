@@ -448,3 +448,13 @@ select.hs-btn{appearance:none;-webkit-appearance:none;padding-right:14px}
 @media (max-width:700px){.hs-search{width:100%}.hs-right{margin-left:0;width:100%;justify-content:space-between}.hs-pipe{flex:1}.hs-title{font-size:20px}}
 .hs-pill,select.hs-btn{field-sizing:content;width:auto}
 .hs-pill{padding-right:16px}
+
+/* Documents and team access */
+.doc-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.doc-row:last-of-type{border-bottom:0}
+.doc-ic{font-size:16px}
+.doc-name{font-weight:600;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:120px}
+.doc-row .small{flex-shrink:0}
+.doc-up{cursor:pointer}
+.perm-box{display:flex;flex-direction:column;gap:0;margin-top:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel-2)}
+.perm-box .check{padding:2px 0}
