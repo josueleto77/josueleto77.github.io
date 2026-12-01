@@ -13,16 +13,16 @@ const baseRows = role => [
     fin: { changeOrders: [], costs: [], labor: [{ id: 'l1', techId: 't1', hours: 10, date: '2026-11-20' }], remaining: 0, remainingSet: true, laborCost: 800, commPaid: 0, commOpen: 500 } } },
   ...(['owner', 'admin', 'finance'].includes(role) ? [{ coll: 'comp', id: 'j1', data: { id: 'j1', labor: { l1: 80 }, commissions: [{ id: 'k1', rep: 'Ann', amount: 500, status: 'approved', ruleName: 'Std', ruleFrom: '2026-01-01' }] } }, { coll: 'settings', id: 'private', data: { commRules: [], techRates: { t1: 80 } } }] : []),
 ];
-async function session(b, role, deny = []) {
+async function session(b, role, deny = [], perms = null, extra = []) {
   const p = await b.newPage({ viewport: { width: 1300, height: 900 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
-  await p.addInitScript(({ role, rows, deny }) => {
+  await p.addInitScript(({ role, rows, deny, perms }) => {
     window.__ups = []; const store = rows.map(r => ({ ...r, data: JSON.parse(JSON.stringify(r.data)) }));
     const q = list => { const f = []; const o = { select: () => o, order: () => o, in: () => o, limit: () => o, eq: (k, v) => { f.push([k, v]); return o; },
       range: async () => ({ data: JSON.parse(JSON.stringify(list)), error: null }), maybeSingle: async () => { const r = list.find(x => f.every(([k, v]) => x[k] === v)); return { data: r ? JSON.parse(JSON.stringify(r)) : null }; }, then: (res, rej) => Promise.resolve({ data: list, error: null }).then(res, rej) }; return o; };
     const client = {
       auth: { getSession: async () => ({ data: { session: { user: { id: 'u1', email: 'me@test.local' }, access_token: 't' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => ({}) },
-      rpc: async n => ({ data: n === 'opsboss_claim' ? role : n === 'opsboss_ghl_config' ? {} : n === 'opsboss_lock' ? true : null, error: null }),
+      rpc: async n => ({ data: n === 'opsboss_claim' ? role : n === 'opsboss_my_access' ? { role, perms: perms || null, techId: 't1' } : n === 'opsboss_ghl_config' ? {} : n === 'opsboss_lock' ? true : null, error: null }),
       from: t => t !== 'opsboss_records' ? q([]) : ({ select: () => q(store),
         upsert: async arr => { window.__ups.push(...arr.map(r => JSON.parse(JSON.stringify(r)))); if (window.__denyOn && arr.some(r => deny.includes(r.coll))) return { error: { code: '42501', message: 'new row violates row-level security policy for table "opsboss_records"' } }; arr.forEach(r => { const i = store.findIndex(x => x.coll === r.coll && x.id === r.id); if (i >= 0) store[i] = r; else store.push(r); }); return { error: null }; },
         delete: () => ({ eq: () => ({ in: async () => ({ error: null }) }) }) }),
@@ -30,7 +30,7 @@ async function session(b, role, deny = []) {
       storage: { from: () => ({ upload: async () => ({ error: null }), createSignedUrls: async () => ({ data: [] }) }) },
     };
     Object.defineProperty(window, 'supabase', { configurable: true, get: () => ({ createClient: () => client }), set() {} });
-  }, { role, rows: baseRows(role), deny });
+  }, { role, rows: [...baseRows(role), ...extra], deny, perms });
   await p.goto('http://localhost:8765/opsboss/'); await p.waitForTimeout(1800);
   await p.evaluate(() => { window.__denyOn = true; window.__ups = []; });
   return { p, errs };
@@ -88,6 +88,54 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   await p.evaluate(() => location.hash = '#/audit'); await p.waitForTimeout(400);
   assert(/Audit log/.test(await p.textContent('#view')), 'finance opens the audit log');
   assert(!errs.length, 'finance: no page errors ' + errs.join(' | ')); await p.close();
+  // technician with only photos: field work orders, nothing else
+  ({ p, errs } = await session(b, 'tech', [], ['photos']));
+  nav = await navItems(p);
+  assert(nav.includes('field') && !nav.includes('schedule') && !nav.includes('jobs') && !nav.includes('customers') && !nav.includes('pipeline'), `tech (photos only) menu: ${nav.join(', ')}`);
+  assert(/#\/field/.test(await p.evaluate(() => location.hash)), 'tech lands on field work orders');
+  await p.evaluate(() => location.hash = '#/schedule'); await p.waitForTimeout(250);
+  assert(/isn’t available for your role/.test(await p.textContent('#view')), 'tech without calendar permission is blocked from the schedule');
+  assert(!errs.length, 'tech: no page errors ' + errs.join(' | ')); await p.close();
+  // technician with calendar + projects (no photos)
+  ({ p, errs } = await session(b, 'tech', [], ['calendar', 'projects']));
+  nav = await navItems(p);
+  assert(nav.includes('schedule') && nav.includes('jobs') && !nav.includes('field'), `tech (calendar + projects) menu: ${nav.join(', ')}`);
+  assert(/#\/schedule/.test(await p.evaluate(() => location.hash)), 'tech without photos lands on the schedule');
+  await p.close();
+  // sales rep: own deals, owner locked, documents on deals and projects
+  const lead = { coll: 'leads', id: 'L1', data: { id: 'L1', customerId: 'c1', division: 'solar', title: 'Solar deal', value: 20000, stage: 'new', pipeline: 'solar', owner: 't1', createdAt: '2026-11-20T00:00:00Z', stageAt: '2026-11-20T00:00:00Z', history: [] } };
+  ({ p, errs } = await session(b, 'sales', [], null, [lead]));
+  nav = await navItems(p);
+  assert(nav.includes('pipeline') && !nav.includes('workflows') && !nav.includes('accounting') && !nav.includes('commissions'), `sales menu: ${nav.join(', ')}`);
+  await p.evaluate(() => location.hash = '#/pipeline'); await p.waitForTimeout(300);
+  await p.click('.kcard[data-lead="L1"]'); await p.waitForTimeout(300);
+  assert(await p.$eval('.pv-drawer [data-act-input=pvOwner]', e => e.disabled), 'sales cannot reassign the deal owner');
+  assert(/Documents/.test(await p.textContent('.pv-drawer')), 'deal panel has a Documents section');
+  await p.evaluate(() => { window.__ups = []; });
+  await p.setInputFiles('.pv-drawer [data-doc-upload]', { name: 'contract.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
+  await p.waitForTimeout(1500);
+  ups = await p.evaluate(() => window.__ups);
+  const up = ups.find(r => r.coll === 'leads' && r.id === 'L1');
+  assert(up && up.data.docs && up.data.docs[0].name === 'contract.pdf' && /^leads\/L1\//.test(up.data.docs[0].path), 'document uploaded to leads/L1/ and saved on the deal');
+  assert(/contract\.pdf/.test(await p.textContent('.pv-drawer')), 'uploaded document listed in the panel');
+  await p.keyboard.press('Escape');
+  await p.click('.hs-add'); await p.waitForTimeout(150); await p.click('.hs-dd [data-act="newLead"]'); await p.waitForTimeout(200);
+  await p.selectOption('.modal [name=customerId]', 'c1'); await p.fill('.modal [name=title]', 'New sales deal'); await p.click('.modal [data-save]'); await p.waitForTimeout(1200);
+  ups = await p.evaluate(() => window.__ups);
+  assert(ups.some(r => r.coll === 'leads' && r.data.title === 'New sales deal' && r.data.owner === 't1'), 'a deal created by the sales rep is assigned to them');
+  await p.evaluate(() => location.hash = '#/job/j1'); await p.waitForTimeout(300); await p.click('[data-act="tab"][data-v="docs"]'); await p.waitForTimeout(200);
+  assert(/Upload documents/.test(await p.textContent('#view')), 'project has a Documents tab');
+  assert(!errs.length, 'sales: no page errors ' + errs.join(' | ')); await p.close();
+  // owner: invite users from Team
+  ({ p, errs } = await session(b, 'owner'));
+  await p.evaluate(() => location.hash = '#/team'); await p.waitForTimeout(600);
+  assert(await p.$('[data-act=inviteUser]') && /Give app access/.test(await p.textContent('#view')), 'Team page offers Invite user and Give app access');
+  await p.click('[data-act=inviteUser]'); await p.waitForTimeout(200);
+  const roleOpts = await p.$$eval('#ivRole option', o => o.map(x => x.value));
+  assert(['sales', 'ops', 'admin', 'tech'].every(r => roleOpts.includes(r)), 'invite offers sales, operations, admin and technician roles');
+  await p.selectOption('#ivRole', 'tech'); assert(await p.isVisible('#ivPerms'), 'technician invite shows permission choices');
+  await p.selectOption('#ivRole', 'sales'); assert(!(await p.isVisible('#ivPerms')), 'sales invite hides technician permissions');
+  assert(!errs.length, 'owner team: no page errors ' + errs.join(' | ')); await p.close();
   console.log(process.exitCode ? 'ROLE CHECKS FAILED' : 'ROLE CHECKS PASSED');
   await b.close();
 })();

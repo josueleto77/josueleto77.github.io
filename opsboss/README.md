@@ -112,3 +112,12 @@ En **Edit pipelines**, cada etapa tiene:
 - **＋ Required**: campos que se piden al mover un deal a esa etapa (valor del contrato, financiamiento, fecha de visita, número de permiso, fecha de aprobación, número de IC, fecha y equipo de instalación, inspección, PTO o una nota). Se guardan en el deal y se ven/editan en el panel lateral (“Project details”).
 
 Prueba: `node opsboss/tests/pipeline-phases.js`.
+
+## Acceso por persona: técnicos, vendedores e invitaciones
+
+**Team → ✉ Invite user** (o “Give app access” en la tarjeta de cada persona) crea su ficha de equipo y un link personal con el rol elegido: Admin, Operations, Sales, Office, Finance, Purchasing, Field technician o Subcontractor.
+- **Técnicos y subcontratistas**: solo sus proyectos asignados. El admin elige qué pueden usar: órdenes de campo y fotos, su calendario y sus proyectos (casillas en la tarjeta del equipo; se aplican la próxima vez que abran OpsBoss).
+- **Vendedores**: solo sus deals (asignados a ellos o creados por ellos), sus clientes, estimados y proyectos. Pueden crear y editar deals y subir documentos; no pueden reasignar el responsable.
+- **Documentos**: en el panel de cada deal y en la pestaña Documents de cada proyecto (hasta 25 MB por archivo).
+
+Las reglas viven en el servidor (`supabase/access.sql`). Prueba: `node opsboss/tests/roles.js`.

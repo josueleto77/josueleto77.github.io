@@ -496,11 +496,11 @@ const ROUTES = {};
 const ROLE_ALLOW = { sub: ['mywork', 'alerts', 'tasks', 'field', 'wo', 'photos', 'schedule'] };
 const ROLE_DENY = {
   tech: ['finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'reports', 'audit'],
-  sales: ['accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'finance', 'audit'],
+  sales: ['accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'finance', 'audit', 'workflows', 'boards', 'duplicates'],
   office: ['accounting', 'exceptions', 'commissions', 'runs', 'audit'],
   ops: ['accounting', 'commissions', 'audit'], purchasing: ['accounting', 'commissions', 'audit'],
 };
-const routeAllowed = r => { if (!cloud.on || !cloud.role) return true; const a = ROLE_ALLOW[cloud.role]; if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
+const routeAllowed = r => { if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
 function render() {
   const [route, id] = (location.hash.slice(2).split('?')[0] || 'mywork').split('/');
   applyPipelines(); renderNav(); renderBell();
@@ -665,7 +665,7 @@ ROUTES['pipeline:after'] = () => {
 };
 function leadModal(l, pipe) {
   const isNew = !l;
-  l = l || { id: uid(), pipeline: PIPELINES[pipe] && !PIPELINES[pipe].marketing ? pipe : '', stage: (PIPELINES[pipe] || PIPELINES.solar).entry, createdAt: iso(new Date()), division: PIPELINES[pipe] && PIPELINES[pipe].division ? PIPELINES[pipe].division : (state.div !== 'all' ? state.div : 'solar'), value: 0, source: 'Google', next: ymd(addDays(new Date(), 1)) };
+  l = l || { owner: isSales() ? cloud.techId : '', id: uid(), pipeline: PIPELINES[pipe] && !PIPELINES[pipe].marketing ? pipe : '', stage: (PIPELINES[pipe] || PIPELINES.solar).entry, createdAt: iso(new Date()), division: PIPELINES[pipe] && PIPELINES[pipe].division ? PIPELINES[pipe].division : (state.div !== 'all' ? state.div : 'solar'), value: 0, source: 'Google', next: ymd(addDays(new Date(), 1)) };
   const m = form({
     title: isNew ? 'New Lead' : 'Lead: ' + esc(l.title),
     fields: [
@@ -1268,7 +1268,7 @@ function projSummary(j) {
     <div class="row mt"><button class="btn sm" data-act="projNext" data-id="${j.id}">✎ Next action</button><button class="btn sm" data-act="addBlocker" data-id="${j.id}">⛔ Add blocker</button><button class="btn sm" data-act="addDep" data-id="${j.id}">⇢ Depends on…</button>${cloud.role !== 'sub' ? `<button class="btn sm" data-act="aiOpen" data-id="${j.id}">✨ AI</button>` : ''}<a class="btn sm" href="#/sheet/${j.id}">🗂 Project sheet</a><a class="btn sm" href="#/wo/${j.id}">📱 Work order</a><button class="btn sm" data-act="projPortal" data-id="${j.id}">🌐 Customer portal</button><button class="btn sm" data-act="handoverPdf" data-id="${j.id}">⇩ Handover</button></div>
   </div></div>`;
 }
-const PROJ_TABS = [['overview', 'Overview'], ['scope', 'Scope & materials'], ['workflow', 'Workflow'], ['specs', 'Specs & financing'], ['financials', 'Financials'], ['billing', 'Billing'], ['history', 'History']];
+const PROJ_TABS = [['overview', 'Overview'], ['scope', 'Scope & materials'], ['workflow', 'Workflow'], ['specs', 'Specs & financing'], ['docs', 'Documents'], ['financials', 'Financials'], ['billing', 'Billing'], ['history', 'History']];
 function projTabs(j, tab) { return `<div class="tabs">${PROJ_TABS.filter(([k]) => canMoney() || !['financials', 'billing'].includes(k)).map(([k, v]) => `<button data-act="tab" data-t="proj" data-v="${k}" class="${tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>`; }
 
 function projWorkflow(j) {
@@ -1452,7 +1452,7 @@ ROUTES.job = id => {
   let tab = state.tabs.proj || 'overview'; if (!canMoney() && ['financials', 'billing'].includes(tab)) tab = 'overview';
   if (tab === 'overview') { const html = jobOverview(id); const cut = html.indexOf('<div class="card mb"><div class="card-b"><div class="steps">'); return cut > 0 ? html.slice(0, cut) + projSummary(j) + projTabs(j, tab) + html.slice(cut) : html; }
   return `<div class="small muted mb"><a href="#/jobs">Projects</a> / ${j.number}</div>` + head(`${j.number} · ${esc(j.title)}`, `${custLink(j.customerId)} · ${divPill(j.division)}`, pill(JOB_ST, j.status)) + projSummary(j) + projTabs(j, tab) +
-    ({ scope: projScope, workflow: projWorkflow, specs: projSpecs, financials: projFinancials, billing: projBilling, history: projHistory }[tab] || projWorkflow)(j);
+    ({ docs: j2 => docsCard('job', j2), scope: projScope, workflow: projWorkflow, specs: projSpecs, financials: projFinancials, billing: projBilling, history: projHistory }[tab] || projWorkflow)(j);
 };
 
 /* ───────────── TRABAJOS ───────────── */
@@ -1673,19 +1673,20 @@ function pbModal(p) {
 /* ───────────── EQUIPO ───────────── */
 ROUTES.team = () => {
   const ws = weekStart(new Date());
-  return head('Team', 'Technicians, roles and this week’s workload', `<button class="btn primary" data-act="newTech">＋ Technician</button>`) + `<div class="grid g3">${db.techs.filter(t => state.div === 'all' || t.division === state.div).map(t => {
+  return head('Team', 'People, app access and this week’s workload', `${canAdmin() && cloud.on ? '<button class="btn" data-act="inviteUser">✉ Invite user</button>' : ''}<button class="btn primary" data-act="newTech">＋ Team member</button>`) + `<div class="grid g3">${db.techs.filter(t => state.div === 'all' || t.division === state.div).map(t => {
     const wk = db.jobs.filter(j => j.techIds.includes(t.id) && j.start && new Date(j.start) >= ws && new Date(j.start) < addDays(ws, 7)), hrs = wk.reduce((s, j) => s + num(j.duration), 0);
     const today = db.jobs.filter(j => j.techIds.includes(t.id) && j.start && sameDay(j.start, new Date()));
     const cur = today.find(j => ['enroute', 'inprogress'].includes(j.status));
     return `<div class="card"><div class="card-b"><div class="row">${avatar(t).replace('width:28px', '')}<div style="flex:1"><div class="b">${esc(t.name)}</div><div class="small muted">${esc(t.role)}</div></div>${divPill(t.division)}</div>
     <div class="mt small">${cur ? `<span class="pill brand">${JOB_ST[cur.status][0]}</span> ${esc(cur.title)}` : today.length ? `<span class="pill info">${today.length} jobs today</span>` : '<span class="pill">Available</span>'}</div>
     <div class="mt"><div class="row small" style="justify-content:space-between"><span>Weekly utilization</span><b>${hrs}h / 40h</b></div><div class="progress"><div style="width:${Math.min(100, hrs / 40 * 100)}%;background:${hrs > 40 ? 'var(--bad)' : t.color}"></div></div></div>
+    <div class="mt team-acc" data-access-for="${t.id}"><span class="small muted">${cloud.on ? 'Checking app access…' : ''}</span></div>
     <div class="row mt"><a class="btn sm" href="tel:${esc(t.phone)}">✆ ${esc(t.phone)}</a><button class="btn sm" data-act="editTech" data-id="${t.id}">Edit</button></div></div></div>`;
   }).join('')}</div>`;
 };
 function techModal(t) {
   const isNew = !t; t = t || { color: '#6366f1', division: 'hvac' };
-  form({ title: isNew ? 'New technician' : 'Edit technician', fields: [{ k: 'name', label: 'Name', value: t.name, required: true }, { k: 'role', label: 'Role', value: t.role }, { k: 'division', label: 'Division', type: 'select', options: divOptions(), value: t.division }, { k: 'phone', label: 'Phone', value: t.phone }, { k: 'email', label: 'Login email (links them to their work orders)', type: 'email', value: t.email }, { k: 'color', label: 'Schedule color', type: 'color', value: t.color }, ...(canRates() ? [{ k: 'rate', label: 'Loaded hourly cost ($/h · private)', type: 'number', step: '0.01', value: (db.settings.techRates || {})[t.id] ?? '' }] : [])],
+  form({ title: isNew ? 'New team member' : 'Edit team member', fields: [{ k: 'name', label: 'Name', value: t.name, required: true }, { k: 'role', label: 'Role', value: t.role }, { k: 'division', label: 'Division', type: 'select', options: divOptions(), value: t.division }, { k: 'phone', label: 'Phone', value: t.phone }, { k: 'email', label: 'Login email (links them to their work orders)', type: 'email', value: t.email }, { k: 'color', label: 'Schedule color', type: 'color', value: t.color }, ...(canRates() ? [{ k: 'rate', label: 'Loaded hourly cost ($/h · private)', type: 'number', step: '0.01', value: (db.settings.techRates || {})[t.id] ?? '' }] : [])],
     extraFoot: isNew ? '' : '<button class="btn danger" id="tDel" style="margin-right:auto">Delete</button>',
     onSave(v) { const rate = v.rate; delete v.rate; v.email = String(v.email || '').trim().toLowerCase(); let id = t.id; if (isNew) { id = uid(); db.techs.push({ id, ...v }); } else Object.assign(t, v); if (canRates() && rate !== undefined && rate !== '' && num(rate) > 0) { db.settings.techRates = { ...(db.settings.techRates || {}), [id]: num(rate) }; } } });
   if (!isNew) $('#tDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this technician? Their jobs will become unassigned.', () => { db.techs = db.techs.filter(x => x.id !== t.id); db.jobs.forEach(j => j.techIds = j.techIds.filter(x => x !== t.id)); }); };
@@ -2364,6 +2365,7 @@ async function enter(user) {
     if (error) { authScreen('setup', esc(error.message)); return; }
     if (!role) { authScreen('noaccess'); return; }
     cloud.role = role;
+    try { const { data: acc } = await cloud.sb.rpc('opsboss_my_access'); cloud.perms = (acc && acc.perms) || null; cloud.techId = (acc && acc.techId) || ''; } catch (e) { cloud.perms = null; }
     await ghlLoadConfig();
     const { d, count } = await cloudLoad();
     db = d; migrateComp(db);
@@ -2372,7 +2374,7 @@ async function enter(user) {
     if (!db.settings) { const b = blankDb(); db.settings = b.settings; if (!db.pricebook.length) db.pricebook = b.pricebook; }
     if (count && !db.workflows.length && !db.settings.wfSeeded) { db.workflows = wfTemplates().slice(0, 6).map(t => wfFromTemplate(t)); db.settings.wfSeeded = true; }
     cloud.on = true; $('#auth').hidden = true; setSync('ok');
-    if (['tech', 'sub'].includes(role) && (!location.hash || location.hash === '#/' || location.hash === '#/dashboard')) location.hash = '#/field';
+    if (['tech', 'sub'].includes(role) && (!location.hash || location.hash === '#/' || location.hash === '#/dashboard')) location.hash = '#/' + (['field', 'schedule', 'jobs'].find(r => roleAllowList().includes(r)) || 'mywork');
     subscribe(); start(); sync();
     if (!count && canAdmin()) firstRun();
   } catch (e) { authScreen('setup', esc(e.message || String(e))); } finally { cloud.entering = false; }
@@ -4237,11 +4239,12 @@ function pvDrawer() {
     <div class="pv-db">
       <div class="pv-kpis"><div><div class="l">Value</div><div class="b">${money(l.value)}</div></div><div><div class="l">In stage</div><div class="b"><span class="age ${ageCls(l)}">${daysIn(l)} day${daysIn(l) === 1 ? '' : 's'}</span></div></div><div><div class="l">Created</div><div class="b">${l.createdAt ? shortDay(ymd(new Date(l.createdAt))) : '—'}</div></div></div>
       <label class="f">Stage<select class="inp" data-act-input="pvStage" data-id="${l.id}">${P.stages.map(([k, v]) => `<option value="${k}" ${k === l.stage ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-      <div class="row" style="gap:8px"><label class="f" style="flex:1">Owner<select class="inp" data-act-input="pvOwner" data-id="${l.id}"><option value="">${l.owner ? '— Unassigned' : esc(l.ownerName || '— Unassigned')}</option>${db.techs.map(t => `<option value="${t.id}" ${t.id === l.owner ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+      <div class="row" style="gap:8px"><label class="f" style="flex:1">Owner<select class="inp" data-act-input="pvOwner" data-id="${l.id}" ${isSales() ? 'disabled title="Assigned by your manager"' : ''}><option value="">${l.owner ? '— Unassigned' : esc(l.ownerName || '— Unassigned')}</option>${db.techs.map(t => `<option value="${t.id}" ${t.id === l.owner ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
       <label class="f" style="flex:1">Next follow-up<input type="date" class="inp" data-act-input="pvNext" data-id="${l.id}" value="${esc(l.next || '')}"></label></div>
       <div class="pv-contact">${c.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}">✆ Call</a><a class="btn sm" href="sms:${esc(c.phone)}">✉ Text</a>` : ''}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">@ Email</a>` : ''}<a class="btn sm" href="#/customer/${c.id}">Customer ↗</a></div>
       <div class="small muted">${[c.phone, c.email, [c.address, c.city].filter(Boolean).join(', ')].filter(Boolean).map(esc).join(' · ') || 'No contact details'}${on ? ` · Owner: ${esc(on)}` : ''} · Source: ${esc(srcEN(l.source) || '—')}</div>
       ${pvDetails(l, P)}
+      ${docsCard('lead', l, true)}
       <h4>Open tasks <span class="muted">${tasks.length}</span></h4>
       ${tasks.map(t => `<label class="check pv-task ${t.due && t.due < ymd(new Date()) ? 'late' : ''}"><input type="checkbox" data-act="pvTaskDone" data-id="${t.id}"><span>${esc(t.title)}${t.due ? ` <span class="small muted">· ${shortDay(t.due)}</span>` : ''}</span></label>`).join('') || '<div class="small muted">No open tasks.</div>'}
       <form class="row pv-add" id="pvTaskForm"><input class="inp" name="t" placeholder="New task…" style="flex:1"><input class="inp" type="date" name="d" value="${ymd(addDays(new Date(), 1))}" style="width:auto"><button class="btn sm">Add</button></form>
@@ -4369,6 +4372,124 @@ Object.assign(ACT, {
 Object.assign(INPUT, {
   pvField: el => { const l = db.leads.find(x => x.id === el.dataset.id); if (!l) return; l.f = l.f || {}; l.f[el.dataset.k] = el.value; if (el.dataset.k === 'contractValue') l.value = num(el.value); save(); render(); },
   stageSla: el => { const p = pipesEditable()[+el.dataset.p], k = p.stages[+el.dataset.s][0]; p.sla = p.sla || {}; if (num(el.value) > 0) p.sla[k] = num(el.value); else delete p.sla[k]; save(); },
+});
+
+
+/* ═════════════ Acceso por persona: permisos de técnicos, alcance de vendedores, invitaciones y documentos ═════════════ */
+const FIELD_PERMS = [['photos', 'Field work orders & photos'], ['calendar', 'Their calendar'], ['projects', 'Their projects']];
+// Páginas permitidas para técnicos y subcontratistas según los permisos que eligió el admin.
+function roleAllowList() {
+  if (!['tech', 'sub'].includes(cloud.role)) return ROLE_ALLOW[cloud.role] || null;
+  const p = cloud.perms || ['photos', 'calendar', 'projects'], a = ['mywork', 'alerts', 'tasks'];
+  if (p.includes('photos')) a.push('field', 'wo', 'photos');
+  if (p.includes('calendar')) a.push('schedule');
+  if (p.includes('projects')) a.push('jobs', 'job');
+  return a;
+}
+const isSales = () => cloud.on && cloud.role === 'sales';
+
+// ── Documentos (deals y proyectos) ──
+const DOC_MAX = 25 * 1024 * 1024;
+const docFolder = (kind, rec) => kind === 'lead' ? `leads/${rec.id}` : `jobs/${rec.id}/docs`;
+const canDelDoc = () => !cloud.on || ['owner', 'admin', 'ops', 'office', 'sales'].includes(cloud.role);
+function docsCard(kind, rec, compact) {
+  const docs = rec.docs || [];
+  const list = docs.map(d => `<div class="doc-row"><span class="doc-ic">${/pdf/i.test(d.type || d.name) ? '📄' : /image/i.test(d.type || '') ? '🖼' : '📎'}</span><button class="linkbtn doc-name" data-act="docOpen" data-kind="${kind}" data-id="${rec.id}" data-doc="${d.id}" title="Open">${esc(d.name)}</button><span class="small muted">${(num(d.size) / 1024 / 1024).toFixed(1)} MB · ${esc(d.byName || d.by || '')} · ${d.ts ? shortDay(ymd(new Date(d.ts))) : ''}</span>${canDelDoc() ? `<button class="btn sm ghost danger" data-act="docDel" data-kind="${kind}" data-id="${rec.id}" data-doc="${d.id}" title="Delete">✕</button>` : ''}</div>`).join('') || '<div class="small muted">No documents yet.</div>';
+  const up = `<label class="btn sm doc-up">⬆ Upload documents<input type="file" multiple hidden data-doc-upload="${kind}" data-id="${rec.id}" accept=".pdf,.jpg,.jpeg,.png,.heic,.doc,.docx,.xls,.xlsx,.csv,.txt"></label>${cloud.on ? '' : ' <span class="small muted">Sign in to upload (demo mode keeps no files).</span>'}`;
+  return compact ? `<h4>Documents <span class="muted">${docs.length}</span></h4>${list}<div>${up}</div>`
+    : `<div class="card"><div class="card-h"><h3>Documents <span class="muted">${docs.length}</span></h3>${up}</div><div class="card-b">${list}<p class="small muted mt">Contracts, utility bills, permits, plans, photos of the site — up to 25 MB each.</p></div></div>`;
+}
+const docRec = (kind, id) => kind === 'lead' ? db.leads.find(x => x.id === id) : db.jobs.find(x => x.id === id);
+async function docUpload(input) {
+  const kind = input.dataset.docUpload, rec = docRec(kind, input.dataset.id); if (!rec) return;
+  if (!cloud.on) { toast('Sign in to upload documents'); input.value = ''; return; }
+  const files = [...input.files]; input.value = ''; let ok = 0;
+  for (const f of files) {
+    if (f.size > DOC_MAX) { toast(`${f.name}: larger than 25 MB`); continue; }
+    const id = uid(), safe = f.name.replace(/[^\w.\-]+/g, '_').slice(-80), path = `${docFolder(kind, rec)}/${id}-${safe}`;
+    toast(`Uploading ${f.name}…`);
+    const { error } = await cloud.sb.storage.from('opsboss-photos').upload(path, f, { contentType: f.type || 'application/octet-stream', upsert: false });
+    if (error) { toast(`${f.name}: ${error.message}`); continue; }
+    rec.docs = [...(rec.docs || []), { id, name: f.name, path, size: f.size, type: f.type || '', by: me(), byName: (tech(cloud.techId) || {}).name || '', ts: iso(new Date()) }];
+    if (kind === 'lead') rec.history = [{ ts: iso(new Date()), by: me(), text: `Document uploaded: ${f.name}` }, ...(rec.history || [])].slice(0, 120);
+    ok++;
+  }
+  if (ok) { save(); render(); toast(`${ok} document${ok > 1 ? 's' : ''} uploaded`); }
+}
+document.addEventListener('change', e => { const i = e.target.closest('[data-doc-upload]'); if (i) docUpload(i); });
+Object.assign(ACT, {
+  docOpen: async el => { const rec = docRec(el.dataset.kind, el.dataset.id), d = rec && (rec.docs || []).find(x => x.id === el.dataset.doc); if (!d) return; if (!cloud.on) { toast('Sign in to open documents'); return; } const w = window.open('', '_blank'); const { data, error } = await cloud.sb.storage.from('opsboss-photos').createSignedUrl(d.path, 600); if (error || !data) { if (w) w.close(); toast(error ? error.message : 'Could not open'); return; } if (w) w.location = data.signedUrl; else location.href = data.signedUrl; },
+  docDel: el => { const rec = docRec(el.dataset.kind, el.dataset.id), d = rec && (rec.docs || []).find(x => x.id === el.dataset.doc); if (!d) return;
+    confirmDlg(`Delete “${esc(d.name)}”?`, async () => { if (cloud.on) { const { error } = await cloud.sb.storage.from('opsboss-photos').remove([d.path]); if (error) { toast(error.message); return; } } rec.docs = rec.docs.filter(x => x.id !== d.id); save(); render(); toast('Document deleted'); }); },
+});
+
+// ── Equipo: acceso a la app, invitaciones y permisos ──
+let teamAcc = null; // { at, members, invites }
+async function teamAccess(force) {
+  if (!cloud.on) return null;
+  if (!force && teamAcc && Date.now() - teamAcc.at < 15000) return teamAcc;
+  const [m, i] = await Promise.all([cloud.sb.from('opsboss_members').select('*'), canAdmin() ? cloud.sb.from('opsboss_invites').select('*') : Promise.resolve({ data: [] })]);
+  teamAcc = { at: Date.now(), members: m.data || [], invites: i.data || [] }; return teamAcc;
+}
+function accessHtml(t, acc) {
+  const email = String(t.email || '').toLowerCase();
+  if (!email) return `<span class="small muted">No login email — ${canAdmin() ? `<button class="linkbtn" data-act="editTech" data-id="${t.id}">add one</button> to invite them` : 'no app access'}</span>`;
+  const m = acc.members.find(x => String(x.email || '').toLowerCase() === email), inv = acc.invites.find(x => x.email === email);
+  if (m) {
+    const perms = m.perms || ['photos', 'calendar', 'projects'];
+    return `<div class="small"><span class="pill ok">App access</span> ${esc(ROLE_LABEL[m.role] || m.role)}</div>${['tech', 'sub'].includes(m.role) ? `<div class="perm-box">${FIELD_PERMS.map(([k, l]) => `<label class="check small"><input type="checkbox" data-act-input="memberPerm" data-id="${m.user_id}" data-k="${k}" ${perms.includes(k) ? 'checked' : ''} ${canAdmin() ? '' : 'disabled'}><span>${l}</span></label>`).join('')}</div>` : m.role === 'sales' ? '<div class="small muted">Sees only their own deals, customers and projects.</div>' : ''}`;
+  }
+  if (inv) return `<div class="small"><span class="pill warn">Invited</span> ${esc(ROLE_LABEL[inv.role] || inv.role)}${inv.expires_at && new Date(inv.expires_at) < new Date() ? ' · <span class="down">link expired</span>' : ''}</div>${canAdmin() ? `<button class="btn sm mt" data-act="inviteLink" data-email="${esc(inv.email)}" data-role="${esc(inv.role)}" data-name="${esc(inv.name || '')}">🔗 Invite link</button>` : ''}`;
+  return canAdmin() ? `<button class="btn sm" data-act="inviteMember" data-id="${t.id}">✉ Give app access</button>` : '<span class="small muted">No app access</span>';
+}
+// Invitar: crea (o usa) la ficha de equipo y genera el link personal con el rol y permisos elegidos.
+function inviteModal(t) {
+  t = t || {}; const roles = Object.entries(ROLE_LABEL).filter(([k]) => k !== 'owner' || cloud.role === 'owner');
+  const m = modal({ title: t.id ? `App access for ${esc(t.name)}` : 'Invite a user', body: `<div class="form">
+    <label class="f">Name<input class="inp" id="ivName" value="${esc(t.name || '')}" required></label>
+    <label class="f">Email (their login)<input class="inp" id="ivEmail" type="email" value="${esc(t.email || '')}" placeholder="name@nexispower.com" required></label>
+    <label class="f">Role<select class="inp" id="ivRole">${roles.map(([k, v]) => `<option value="${k}" ${k === (t.role && ROLE_LABEL[t.role] ? t.role : /sales|rep/i.test(t.role || '') ? 'sales' : 'tech') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <div id="ivPerms" class="f"><span>What they can use</span>${FIELD_PERMS.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" checked><span>${l}</span></label>`).join('')}</div>
+    <p class="small muted" id="ivHelp"></p></div>`,
+    foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="ivGo">Create invite link</button>`,
+    onMount(bg, close) {
+      const help = { tech: 'Only their assigned projects — no prices, costs or other customers.', sub: 'Only their assigned projects — no prices, costs or other customers.', sales: 'Only their own deals, customers and projects. They can create and edit deals and upload documents.', ops: 'Operations: projects, schedule, permits and purchasing.', admin: 'Full access except ownership.', office: 'Office: customers, scheduling, invoices.', finance: 'Finance, accounting and approvals.', purchasing: 'Purchasing and vendor bills.', owner: 'Full access.' };
+      const upd = () => { const r = $('#ivRole', bg).value; $('#ivPerms', bg).style.display = ['tech', 'sub'].includes(r) ? '' : 'none'; $('#ivHelp', bg).textContent = help[r] || ''; };
+      $('#ivRole', bg).onchange = upd; upd();
+      $('#ivGo', bg).onclick = async () => {
+        const name = $('#ivName', bg).value.trim(), email = $('#ivEmail', bg).value.trim().toLowerCase(), role = $('#ivRole', bg).value, perms = $$('#ivPerms input:checked', bg).map(i => i.value);
+        if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Enter a name and a valid email'); return; }
+        let tr = t.id ? db.techs.find(x => x.id === t.id) : db.techs.find(x => String(x.email || '').toLowerCase() === email);
+        if (!tr) { tr = { id: uid(), name, role: ROLE_LABEL[role], division: state.div !== 'all' ? state.div : 'solar', color: '#6366f1', email, phone: '' }; db.techs.push(tr); }
+        else { tr.email = email; if (!tr.name) tr.name = name; }
+        save(); close();
+        await inviteLinkModal(email, role, name);
+        if (['tech', 'sub'].includes(role)) await cloud.sb.rpc('opsboss_invite_set_perms', { p_email: email, p_perms: perms });
+        teamAcc = null; if (location.hash.startsWith('#/team')) teamAfter();
+      };
+    } });
+  return m;
+}
+async function teamAfter() {
+  const boxes = $$('[data-access-for]'); if (!boxes.length) return;
+  if (!cloud.on) { boxes.forEach(b => b.innerHTML = '<span class="small muted">Sign in to manage app access.</span>'); return; }
+  try { const acc = await teamAccess(); $$('[data-access-for]').forEach(b => { const t = db.techs.find(x => x.id === b.dataset.accessFor); if (t) b.innerHTML = accessHtml(t, acc); }); }
+  catch (e) { boxes.forEach(b => b.innerHTML = `<span class="small down">${esc(e.message)}</span>`); }
+}
+ROUTES['team:after'] = () => { teamAfter(); };
+Object.assign(ACT, {
+  inviteMember: el => inviteModal(db.techs.find(x => x.id === el.dataset.id)),
+  inviteUser: () => { if (!cloud.on) { toast('Sign in to invite users'); return; } inviteModal(null); },
+});
+Object.assign(INPUT, {
+  memberPerm: async el => {
+    const acc = await teamAccess(), m = acc && acc.members.find(x => x.user_id === el.dataset.id); if (!m) return;
+    const cur = new Set(m.perms || ['photos', 'calendar', 'projects']); el.checked ? cur.add(el.dataset.k) : cur.delete(el.dataset.k);
+    const perms = FIELD_PERMS.map(x => x[0]).filter(k => cur.has(k));
+    const { error } = await cloud.sb.from('opsboss_members').update({ perms }).eq('user_id', m.user_id);
+    if (error) { toast(error.message); el.checked = !el.checked; return; }
+    m.perms = perms; runLog('settings', `Permissions for ${m.email}: ${perms.join(', ') || 'none'} (by ${me()})`); save(); toast('Permissions updated — they apply the next time they open OpsBoss');
+  },
 });
 
 
