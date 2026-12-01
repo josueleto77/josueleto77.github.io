@@ -367,3 +367,42 @@ nav{min-height:0}
 .kc-stage{font-size:10.5px;font-weight:700;color:var(--brand);text-transform:uppercase;letter-spacing:.02em;margin-bottom:3px}
 .pv-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media (max-width:900px){.kphase-row{flex-direction:column}.kphase{flex:none!important}.kphase-cols{grid-template-columns:none!important;grid-auto-flow:column;grid-auto-columns:minmax(200px,1fr);overflow-x:auto}}
+
+/* Long pipelines: every stage open in one row, compact cards */
+.kanban.fit.dense{gap:4px}
+.kanban.dense .kcol-h{padding:6px 5px;font-size:11px}
+.kanban.dense .kcol-h .sum{font-size:10px}
+.kanban.dense .kcol-h .sum span[title="Weighted by stage"]{display:none}
+.kanban.dense .kcol-b{padding:3px;gap:4px}
+.kanban.dense .kcard{padding:5px 6px;font-size:11px}
+.kanban.dense .kcard .t{font-size:11.5px;overflow-wrap:anywhere;hyphens:none}
+.kanban.dense .kc-top .avatar,.kanban.dense .kc-sub,.kanban.dense .kc-next,.kanban.dense .kc-div{display:none}
+.kanban.dense .kcard .m{font-size:10.5px;margin-top:3px}
+.kanban.dense .kcard .age{font-size:10px;padding:0 4px}
+.kanban.dense .kcard.late{box-shadow:inset 3px 0 0 var(--bad)}
+
+/* HubSpot-style board: fixed-width columns side by side, horizontal scroll, totals at the bottom */
+.kanban.hs{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;padding-bottom:10px;align-items:stretch;scroll-snap-type:x proximity}
+.kanban.hs .kcol{flex:0 0 272px;min-height:0;height:calc(100vh - 300px);min-height:420px;background:var(--panel-2);border:1px solid var(--border);border-radius:8px;scroll-snap-align:start}
+.kanban.hs .kcol-h{flex-direction:row;align-items:center;gap:8px;padding:10px 12px;font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.02em;border-bottom:1px solid var(--border);background:var(--panel);border-radius:8px 8px 0 0}
+.kanban.hs .kcol-h .kl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kanban.hs .kcol-h .cnt{background:var(--panel-2);border:1px solid var(--border);color:var(--muted);border-radius:999px;padding:0 8px;font-size:11.5px;font-weight:700}
+.kanban.hs .kcol-h .late-n{color:var(--bad);font-size:11px;text-transform:none}
+.kanban.hs .kcol-b{flex:1;overflow-y:auto;padding:8px;gap:8px}
+.kanban.hs .kcol-f{border-top:1px solid var(--border);background:var(--panel);padding:8px 12px;font-size:12px;border-radius:0 0 8px 8px}
+.kanban.hs .kcol-f>div{display:flex;justify-content:space-between;gap:8px;color:var(--muted)}
+.kanban.hs .kcol-f b{color:var(--text)}
+.kanban.hs .kempty{color:var(--muted);font-size:12px;text-align:center;padding:14px 0}
+.kanban.hs .kcard{padding:10px 12px;border-radius:6px;box-shadow:0 1px 2px rgba(15,23,42,.06);font-size:12.5px}
+.kanban.hs .kcard:hover{border-color:var(--brand-2);box-shadow:0 2px 8px rgba(79,70,229,.15)}
+.kanban.hs .kcard.late{border-left:3px solid var(--bad)}
+.kc-name{color:var(--brand);font-weight:700;font-size:13.5px;margin-bottom:6px;line-height:1.3;overflow-wrap:break-word}
+.kc-row{color:var(--text);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kc-row>span{color:var(--muted)}
+.kc-assoc{color:var(--muted);margin-top:6px}
+.kanban.hs .kc-next{margin-top:6px}
+.kc-foot{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+.kc-foot .age{margin-left:auto}
+.avatar.xs.none{background:var(--border);color:var(--muted)}
+@media (max-width:700px){.kanban.hs .kcol{flex-basis:84vw;height:calc(100vh - 340px)}}
+#view:has(.kanban.hs){max-width:none}
