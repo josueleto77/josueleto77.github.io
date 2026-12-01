@@ -6,7 +6,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept('My test view'));
   await p.goto('http://localhost:8765/opsboss/?demo'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForFunction(() => localStorage.getItem('opsboss.v1'), null, { timeout: 30000 }); await p.waitForTimeout(800);
   await p.evaluate(() => location.hash = '#/pipeline'); await p.waitForTimeout(400);
-  ok(await p.$('.pv-bar'), 'filter bar shown');
+  ok(await p.$('.hs-head'), 'HubSpot-style header shown');
   ok(/\dd/.test(await p.textContent('.kcard .age')), 'cards show days in stage');
   // drawer
   await p.click('.kcard'); await p.waitForTimeout(300);
@@ -36,13 +36,27 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   const n2 = await p.$$eval('.pv-row', r => r.length); ok(n2 >= 1 && n2 <= n, `search narrows to ${n2}`);
   ok((await p.evaluate(() => document.activeElement.id)) === 'pvQ', 'search keeps focus');
   // save view
-  await p.selectOption('[data-act-input=pvViewSel]', '__save'); await p.waitForTimeout(300);
+  await p.click('[data-act=pvSaveView]'); await p.waitForTimeout(300);
   await p.click('[data-act=pvClear]'); await p.waitForTimeout(200);
-  await p.selectOption('[data-act-input=pvViewSel]', 'My test view'); await p.waitForTimeout(300);
+  await p.click('[data-act=pvApplyView][data-name="My test view"]'); await p.waitForTimeout(300);
   ok((await p.$eval('#pvQ', e => e.value)) === name.slice(0, 5), 'saved view restores filters');
   // filters
-  await p.click('[data-act=pvClear]'); await p.selectOption('[data-act-input=pvSet][data-k=task]', 'late'); await p.waitForTimeout(300);
+  await p.click('[data-act=pvClear]'); await p.click('button.hs-icon[data-act=pvToggle][data-k=adv]'); await p.waitForTimeout(200); await p.selectOption('[data-act-input=pvSet][data-k=task]', 'late'); await p.waitForTimeout(300);
   ok(true, 'overdue filter rows: ' + await p.$$eval('.pv-row', r => r.length));
+  // HubSpot header: views tab, sort, pipeline selector, quick filters, menus
+  ok(await p.$('.hs-tab[data-act=pvClear]') && /My test view/.test(await p.textContent('.hs-tabs')), 'saved view shows as a tab next to All deals');
+  await p.click('[data-act=pvClear]'); await p.click('[data-act=pvView][data-v=board]'); await p.waitForTimeout(200);
+  await p.selectOption('[data-act-input=pvSortSel]', 'value|-1'); await p.waitForTimeout(200);
+  const amts = await p.$$eval('.kcol', cs => cs.map(c => [...c.querySelectorAll('.kc-row b')].map(b => +b.textContent.replace(/[^\d.]/g, ''))));
+  ok(amts.every(a => a.every((v, i) => !i || a[i - 1] >= v)), 'Sort by amount orders board cards');
+  ok(await p.$('select.hs-pill[data-k=owner]') && await p.$('select.hs-pill[data-k=created]') && await p.$('select.hs-pill[data-k=activity]') && await p.$('select.hs-pill[data-k=close]'), 'quick filters: owner, create date, last activity, close date');
+  await p.selectOption('select.hs-pill[data-k=created]', 'year'); await p.waitForTimeout(200);
+  ok(/Filter \(1\)/.test(await p.textContent('.hs-row3')), 'filter count shown on the Filter button');
+  await p.click('[data-act=pvClear]'); await p.selectOption('[data-act-input=pvPipe]', 'hvac'); await p.waitForTimeout(200);
+  ok(/HVAC Pipeline/.test(await p.textContent('.hs-title')), 'pipeline selector switches pipeline');
+  await p.click('.hs-add'); await p.waitForTimeout(150); ok(/Create deal/.test(await p.textContent('.hs-dd')), 'Add deals menu');
+  await p.click('.hs-dd [data-act=newLead]'); await p.waitForTimeout(200); ok(await p.$('.modal'), 'Create deal opens the form'); await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+  await p.keyboard.press('/'); ok((await p.evaluate(() => document.activeElement.id)) === 'pvQ', '/ focuses the deal search');
   // mobile
   await p.setViewportSize({ width: 390, height: 800 }); await p.click('[data-act=pvClear]').catch(() => {}); await p.waitForTimeout(300);
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= 392), 'no page overflow on phone');

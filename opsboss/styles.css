@@ -406,3 +406,45 @@ nav{min-height:0}
 .avatar.xs.none{background:var(--border);color:var(--muted)}
 @media (max-width:700px){.kanban.hs .kcol{flex-basis:84vw;height:calc(100vh - 340px)}}
 #view:has(.kanban.hs){max-width:none}
+
+/* HubSpot-style deals header */
+.hs-head{margin-bottom:12px}
+.hs-row1{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
+.hs-title{font-size:24px;margin:0;font-weight:700}
+.hs-title .muted{font-weight:400}
+.hs-icon{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:999px;border:1px solid var(--border);background:var(--panel);color:var(--text);cursor:pointer;text-decoration:none;font-size:15px}
+.hs-icon:hover{border-color:var(--brand-2);color:var(--brand)}
+.hs-icon.sm{width:28px;height:28px;font-size:14px}
+.hs-add{border-radius:999px}
+.hs-menu{position:relative}
+.hs-dd{position:absolute;top:calc(100% + 6px);right:0;min-width:220px;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);padding:6px;z-index:50;display:flex;flex-direction:column}
+.hs-dd a,.hs-dd button{display:block;text-align:left;padding:8px 10px;border-radius:7px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13.5px;text-decoration:none;cursor:pointer}
+.hs-dd a:hover,.hs-dd button:hover{background:var(--panel-2)}
+.hs-tabs{display:flex;gap:4px;align-items:center;border-bottom:1px solid var(--border);margin-bottom:12px;flex-wrap:wrap}
+.hs-tab{display:inline-flex;align-items:center;gap:2px;padding:7px 12px;border:0;border-radius:8px 8px 0 0;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.hs-tab button{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0}
+.hs-tab.on{background:var(--panel-2);color:var(--text);border-bottom-color:var(--text)}
+.hs-tab .x{margin-left:6px;opacity:.5;font-size:14px}
+.hs-tab .x:hover{opacity:1;color:var(--bad)}
+.hs-tab.add{font-size:16px;padding:4px 10px}
+.hs-row3{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hs-search{width:220px;border-radius:999px!important;padding:7px 14px!important;font-size:13px!important}
+.hs-btn{border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+select.hs-btn{appearance:none;-webkit-appearance:none;padding-right:14px}
+.hs-btn.on{background:#d6f5f2;border-color:#6dd3c8;color:#0b5c55}
+.hs-right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.hs-pipe{max-width:280px}
+.hs-seg{display:inline-flex;border:1px solid var(--border);border-radius:999px;overflow:hidden}
+.hs-seg button{border:0;background:var(--panel);color:var(--muted);width:34px;height:32px;cursor:pointer;font-size:15px}
+.hs-seg button.on{background:var(--panel-2);color:var(--text);box-shadow:inset 0 0 0 2px var(--text);border-radius:999px}
+.hs-row4{display:flex;gap:4px 14px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.hs-pill{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:700;padding:4px 14px 4px 2px;cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 6px) 55%,calc(100% - 2px) 55%;background-size:4px 4px;background-repeat:no-repeat;max-width:260px}
+.hs-pill.on{color:var(--brand)}
+.hs-link{border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:700;cursor:pointer;padding:4px}
+.hs-link:hover{color:var(--brand)}
+.hs-sum{color:var(--muted);margin-top:10px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .hs-btn.on{background:#0b3b37;color:#9ff0e6;border-color:#145e57}}
+:root[data-theme="dark"] .hs-btn.on{background:#0b3b37;color:#9ff0e6;border-color:#145e57}
+@media (max-width:700px){.hs-search{width:100%}.hs-right{margin-left:0;width:100%;justify-content:space-between}.hs-pipe{flex:1}.hs-title{font-size:20px}}
+.hs-pill,select.hs-btn{field-sizing:content;width:auto}
+.hs-pill{padding-right:16px}

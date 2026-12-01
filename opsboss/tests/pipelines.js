@@ -28,16 +28,16 @@ const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode
   // rename a default pipeline stage
   await p.fill('[data-act-input="stageName"][data-p="2"][data-s="5"]', 'Insurance / adjuster'); await p.press('[data-act-input="stageName"][data-p="2"][data-s="5"]', 'Tab'); await p.waitForTimeout(200);
   // lead in new pipeline
-  await go('#/pipeline'); await p.click(`[data-act="filt"][data-f="pipe"][data-v="${bat.key}"]`); await p.waitForTimeout(200);
+  await go('#/pipeline'); await p.selectOption('[data-act-input=pvPipe]', bat.key); await p.waitForTimeout(200);
   const cols = await p.$$eval('.kcol-h span:first-child', c => c.map(x => x.textContent.replace(/\s+\d+$/, '').trim()));
   assert(cols.includes('Called') && cols.includes('Utility approval'), 'board shows the edited stages: ' + cols.join(' > '));
-  await p.click('[data-act="newLead"]'); await p.waitForTimeout(200);
+  await p.click('.hs-add'); await p.waitForTimeout(150); await p.click('.hs-dd [data-act="newLead"]'); await p.waitForTimeout(200);
   assert(await p.$eval('[name=pipeKey]', s => s.value) === bat.key, 'new lead defaults to the open pipeline');
   await p.selectOption('[name=customerId]', { index: 2 }); await p.fill('[name=title]', '13.5 kWh Powerwall'); await p.selectOption('[name=stage]', st[3][0]); await p.click('[data-save]'); await p.waitForTimeout(300);
   d = await DB(); const lead = d.leads.find(l => l.title === '13.5 kWh Powerwall');
   assert(lead && lead.pipeline === bat.key && lead.stage === st[3][0], 'lead saved in the custom pipeline and stage');
   assert(/13\.5 kWh Powerwall/.test(await p.textContent('.kanban')), 'lead appears on the custom board');
-  await go('#/pipeline'); await p.click('[data-act="filt"][data-f="pipe"][data-v="roofing"]'); await p.waitForTimeout(200);
+  await go('#/pipeline'); await p.selectOption('[data-act-input=pvPipe]', 'roofing'); await p.waitForTimeout(200);
   assert(/Insurance \/ adjuster/.test(await p.textContent('.kanban')), 'renamed default stage shown on Roofing board');
   // delete pipeline → move leads
   await go('#/pipelinesEdit'); await p.click(`[data-act="pipeDel"][data-p="${bi}"]`); await p.waitForTimeout(150); await p.selectOption('#pdTo', 'solar'); await p.click('#pdGo'); await p.waitForTimeout(300);

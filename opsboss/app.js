@@ -2230,6 +2230,7 @@ document.addEventListener('click', e => {
   if (nw) { $('#newMenu').classList.remove('open'); ({ lead: ACT.newLead, customer: ACT.newCustomer, estimate: ACT.newEstimate, job: ACT.newJob, invoice: ACT.newInvoice })[nw.dataset.new]({ dataset: {} }); return; }
   if (e.target.closest('#newBtn')) { $('#newMenu').classList.toggle('open'); return; }
   if (!e.target.closest('#newMenu')) $('#newMenu').classList.remove('open');
+  if (state.hsMenu && !e.target.closest('.hs-menu')) { state.hsMenu = ''; render(); }
   if (e.target.closest('#searchBtn')) openPalette();
   if (e.target.closest('#menuBtn')) $('#sidebar').classList.toggle('open');
   if (e.target.closest('#installBtn')) { doInstall(); return; }
@@ -2238,7 +2239,7 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
   if (e.key === 'Escape') { const m = $$('.modal-bg').pop(); if (m) m.remove(); }
-  if (e.key === '/' && !e.target.closest('input,textarea,select')) { e.preventDefault(); openPalette(); }
+  if (e.key === '/' && !e.target.closest('input,textarea,select')) { e.preventDefault(); const q = location.hash.startsWith('#/pipeline') && $('#pvQ'); if (q) q.focus(); else openPalette(); }
 });
 try { const th = localStorage.getItem('opsboss.theme'); if (th) document.documentElement.dataset.theme = th; } catch (e) { /* ignore */ }
 
@@ -4108,9 +4109,9 @@ const WF_SEQ_TEMPLATES = () => [
 ACT.wfFromTpl2 = el => { const t = [...wfTemplates(), ...WF_SEQ_TEMPLATES()].find(x => x.name === el.dataset.name); if (!t) return; const w = { id: uid(), ...JSON.parse(JSON.stringify(t)), active: false, createdAt: iso(new Date()), runs: 0, lastRun: null }; if (w.actions) { w.steps = w.actions.map(a => ({ id: uid(), type: 'action', action: a })); delete w.actions; } db.workflows.unshift(w); save(); state.wfDraft = null; location.hash = '#/workflow/' + w.id; toast('Template added (paused) — review it and click Save & turn on'); };
 
 /* ═════════════ PIPELINE v2: tablero + tabla, filtros, vistas guardadas, panel lateral ═════════════ */
-const PV = () => (state.pv = state.pv || { view: 'board', q: '', owner: '', src: '', age: '', task: '', sort: 'age', dir: -1, open: '', more: {}, rows: 200 });
+const PV = () => (state.pv = state.pv || { view: 'board', q: '', owner: '', src: '', age: '', task: '', created: '', activity: '', close: '', sort: 'age', dir: -1, open: '', more: {}, rows: 200, filters: true, adv: false });
 try { const v = localStorage.getItem('opsboss.pv.view'); if (v) PV().view = v; } catch (e) { /* ignore */ }
-const PV_KEYS = ['q', 'owner', 'src', 'age', 'task'];
+const PV_KEYS = ['q', 'owner', 'src', 'age', 'task', 'created', 'activity', 'close'];
 const pvViews = () => { try { return JSON.parse(localStorage.getItem('opsboss.pviews') || '[]'); } catch (e) { return []; } };
 const pvSaveViews = v => { try { localStorage.setItem('opsboss.pviews', JSON.stringify(v)); } catch (e) { /* ignore */ } };
 const daysIn = l => Math.max(0, Math.floor((Date.now() - new Date(l.stageAt || l.createdAt || Date.now()).getTime()) / 864e5));
@@ -4133,6 +4134,9 @@ function pvFilter(list) {
     if (f.owner && (f.owner === '__none' ? leadOwnerName(l) : leadOwnerName(l) !== f.owner)) return false;
     if (f.src && srcEN(l.source) !== f.src) return false;
     if (f.age && (CLOSED.includes(l.stage) || daysIn(l) < +f.age)) return false;
+    if (f.created && !inRange(l.createdAt, f.created)) return false;
+    if (f.activity) { const a = lastActivity(l); if (f.activity.startsWith('none') ? (Date.now() - new Date(a).getTime()) < +f.activity.slice(4) * 864e5 : !inRange(a, f.activity)) return false; }
+    if (f.close) { const c = (l.f && l.f.installDate) || l.closeDate || '', t = ymd(new Date()); if (f.close === 'none' ? c : !c) return false; if (f.close === 'overdue' && !(c < t && !CLOSED.includes(l.stage))) return false; if (f.close === 'month' && c.slice(0, 7) !== t.slice(0, 7)) return false; if (f.close === 'next30' && !(c >= t && c <= ymd(addDays(new Date(), 30)))) return false; }
     if (f.task) { const n = nextStep(l); if (f.task === 'late' && !(n && n.late)) return false; if (f.task === 'none' && (n || CLOSED.includes(l.stage))) return false; if (f.task === 'today' && !(n && n.due === ymd(new Date()))) return false; }
     return true;
   });
@@ -4158,26 +4162,60 @@ function moveLeadStage(l, to) {
   l.history = [{ ts: iso(new Date()), by: me(), text: `Stage ${from} → ${leadStageName(l)}` }, ...(l.history || [])].slice(0, 120);
   log(`Lead "${l.title}" → ${leadStageName(l)}`); emit('lead.stage', 'lead', l, { to: l.stage }); save(); return true;
 }
-function pvBar(pk, leads) {
-  const f = PV(), owners = [...new Set(leads.map(leadOwnerName).filter(Boolean))].sort(), srcs = [...new Set(leads.map(l => srcEN(l.source)).filter(Boolean))].sort();
-  const views = pvViews().filter(v => !v.pipe || v.pipe === pk), active = PV_KEYS.some(k => f[k]);
-  const sel = (k, opts, ph) => `<select class="inp" data-act-input="pvSet" data-k="${k}" style="width:auto">${[['', ph], ...opts].map(([v, t]) => `<option value="${esc(v)}" ${String(f[k]) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
-  return `<div class="pv-bar">
-    <div class="seg"><button data-act="pvView" data-v="board" class="${f.view === 'board' ? 'on' : ''}">▦ Board</button><button data-act="pvView" data-v="table" class="${f.view === 'table' ? 'on' : ''}">☰ Table</button></div>
-    <input class="inp pv-q" id="pvQ" placeholder="Search name, phone, email, address…" value="${esc(f.q)}">
-    ${sel('owner', [...owners.map(o => [o, o]), ['__none', 'Unassigned']], 'Any owner')}
-    ${sel('src', srcs.map(s => [s, s]), 'Any source')}
-    ${sel('age', [['7', 'In stage 7+ days'], ['14', 'In stage 14+ days'], ['30', 'In stage 30+ days']], 'Any time in stage')}
-    ${sel('task', [['late', 'Overdue next step'], ['today', 'Due today'], ['none', 'No next step']], 'Any next step')}
-    ${active ? '<button class="btn sm ghost" data-act="pvClear">✕ Clear</button>' : ''}
-    <select class="inp" data-act-input="pvViewSel" style="width:auto;margin-left:auto"><option value="">Saved views…</option>${views.map((v, i) => `<option value="${esc(v.name)}">${esc(v.name)}</option>`).join('')}<option value="__save">＋ Save current view…</option>${views.length ? '<option value="__del">Delete a view…</option>' : ''}</select>
+const lastActivity = l => [l.stageAt, l.createdAt, ...(l.history || []).map(h => h.ts)].filter(Boolean).sort().pop() || '';
+// Rango de fechas de los filtros: today, d7, d30, d90, year.
+const inRange = (ts, r) => { if (!ts) return false; const t = new Date(ts).getTime(), now = Date.now(); return r === 'today' ? ymd(new Date(ts)) === ymd(new Date()) : r === 'year' ? new Date(ts).getFullYear() === new Date().getFullYear() : t >= now - +r.slice(1) * 864e5; };
+const PV_SORTS = [['age', 'Time in stage', -1], ['created', 'Create date (newest)', -1], ['value', 'Amount (highest)', -1], ['close', 'Close date (soonest)', 1], ['activity', 'Last activity', -1], ['deal', 'Name (A–Z)', 1], ['owner', 'Deal owner', 1], ['next', 'Next step date', 1], ['stage', 'Stage', 1], ['src', 'Source', 1]];
+function pvSorter(P) {
+  const f = PV(), sv = {
+    deal: l => (l.title || cust(l.customerId).name).toLowerCase(), stage: l => P.stages.findIndex(s => s[0] === l.stage), value: l => num(l.value), owner: l => leadOwnerName(l).toLowerCase() || '~',
+    age: l => CLOSED.includes(l.stage) ? -1 : daysIn(l), next: l => { const n = nextStep(l); return n ? n.due || '9' : 'z'; }, src: l => srcEN(l.source), created: l => l.createdAt || '',
+    close: l => (l.f && l.f.installDate) || l.closeDate || '9999', activity: l => lastActivity(l) };
+  const g = sv[f.sort] || sv.age; return (a, b) => { const x = g(a), y = g(b); return (x > y ? 1 : x < y ? -1 : 0) * f.dir; };
+}
+// Encabezado al estilo HubSpot: título, vistas en pestañas, búsqueda / filtros / orden, selector de pipeline y filtros rápidos.
+function pvHeader(pk, P, all, leads) {
+  const f = PV(), views = pvViews().filter(v => !v.pipe || v.pipe === pk), active = PV_KEYS.some(k => f[k]);
+  const cur = views.find(v => PV_KEYS.every(k => String(v.f[k] || '') === String(f[k] || '')));
+  const owners = [...new Set(all.map(leadOwnerName).filter(Boolean))].sort(), srcs = [...new Set(all.map(l => srcEN(l.source)).filter(Boolean))].sort();
+  const dates = [['today', 'Today'], ['d7', 'Last 7 days'], ['d30', 'Last 30 days'], ['d90', 'Last 90 days'], ['year', 'This year']];
+  const pillSel = (k, label, opts) => `<select class="hs-pill${f[k] ? ' on' : ''}" data-act-input="pvSet" data-k="${k}" title="${esc(label)}"><option value="">${esc(label)}</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(f[k]) === String(v) ? 'selected' : ''}>${esc(label)}: ${esc(t)}</option>`).join('')}</select>`;
+  const open = leads.filter(l => !CLOSED.includes(l.stage)), stale = open.filter(l => ageCls(l) === 'bad').length, lateN = open.filter(l => { const n = nextStep(l); return n && n.late; }).length;
+  const pipes = Object.entries(PIPELINES).map(([k, v]) => [k, v.name, db.leads.filter(l => k === 'marketing' || !v.division ? divOK(l) : true).filter(l => leadPipe(l) === k && !CLOSED.includes(l.stage)).length]);
+  return `<div class="hs-head">
+    <div class="hs-row1"><h1 class="hs-title">Deals <span class="muted">·</span> ${esc(P.name)}</h1>
+      <div class="row" style="gap:8px"><div class="hs-menu"><button class="hs-icon" data-act="hsMenu" data-m="more" title="More">⋮</button>${state.hsMenu === 'more' ? `<div class="hs-dd">${canEditSettings() ? '<a href="#/pipelinesEdit">Edit pipelines & stages</a>' : ''}<button data-act="pvExport">Export these deals (CSV)</button>${['owner', 'admin'].includes(cloud.role) || !cloud.on ? '<a href="#/settings">Import from HubSpot…</a>' : ''}</div>` : ''}</div>
+      <div class="hs-menu"><button class="btn primary hs-add" data-act="hsMenu" data-m="add">Add deals ▾</button>${state.hsMenu === 'add' ? `<div class="hs-dd right"><button data-act="newLead" data-pipe="${pk}">Create deal</button>${['owner', 'admin'].includes(cloud.role) || !cloud.on ? '<a href="#/settings">Import from HubSpot</a>' : ''}</div>` : ''}</div></div></div>
+    <div class="hs-tabs"><button class="hs-tab ${!active ? 'on' : ''}" data-act="pvClear">▦ All deals</button>${views.map(v => `<span class="hs-tab ${cur === v ? 'on' : ''}"><button data-act="pvApplyView" data-name="${esc(v.name)}">${esc(v.name)}</button><button class="x" data-act="pvDelView" data-name="${esc(v.name)}" title="Delete view">×</button></span>`).join('')}<button class="hs-tab add" data-act="pvSaveView" title="Save the current filters as a view">＋</button></div>
+    <div class="hs-row3">
+      <input class="inp hs-search" id="pvQ" placeholder="Search ( / )" value="${esc(f.q)}">
+      <button class="hs-btn ${f.filters ? 'on' : ''}" data-act="pvToggle" data-k="filters">⏷ Filter${PV_KEYS.filter(k => k !== 'q' && f[k]).length ? ` (${PV_KEYS.filter(k => k !== 'q' && f[k]).length})` : ''}</button>
+      <select class="hs-btn" data-act-input="pvSortSel" title="Sort by">${PV_SORTS.map(([k, t, d]) => `<option value="${k}|${d}" ${f.sort === k && f.dir === d ? 'selected' : ''}>⇅ Sort by: ${t}</option>`).join('')}${PV_SORTS.some(([k, , d]) => f.sort === k && f.dir === d) ? '' : `<option selected>⇅ Sort by: ${esc((PV_SORTS.find(x => x[0] === f.sort) || [, f.sort])[1])} (${f.dir > 0 ? '↑' : '↓'})</option>`}</select>
+      <div class="hs-right">
+        <select class="hs-btn hs-pipe" data-act-input="pvPipe" title="Pipeline">${pipes.map(([k, n, c]) => `<option value="${k}" ${k === pk ? 'selected' : ''}>${esc(n)} (${c})</option>`).join('')}</select>
+        <div class="hs-seg"><button data-act="pvView" data-v="board" class="${f.view === 'board' ? 'on' : ''}" title="Board view">▥</button><button data-act="pvView" data-v="table" class="${f.view === 'table' ? 'on' : ''}" title="Table view">☰</button></div>
+        ${canEditSettings() ? '<a class="hs-icon" href="#/pipelinesEdit" title="Pipeline settings">⚙</a>' : ''}
+        <button class="hs-icon" data-act="pvToggle" data-k="filters" title="${f.filters ? 'Hide' : 'Show'} filters">${f.filters ? '⌃' : '⌄'}</button>
+      </div>
+    </div>
+    ${f.filters ? `<div class="hs-row4">
+      ${pillSel('owner', 'Deal owner', [...owners.map(o => [o, o]), ['__none', 'Unassigned']])}
+      ${pillSel('created', 'Create date', dates)}
+      ${pillSel('activity', 'Last activity date', [...dates, ['none30', 'No activity 30+ days'], ['none90', 'No activity 90+ days']])}
+      ${pillSel('close', 'Close date', [['overdue', 'Past due'], ['month', 'This month'], ['next30', 'Next 30 days'], ['none', 'No date']])}
+      ${f.adv ? `${pillSel('src', 'Source', srcs.map(x => [x, x]))}${pillSel('age', 'Time in stage', [['7', '7+ days'], ['14', '14+ days'], ['30', '30+ days']])}${pillSel('task', 'Next step', [['late', 'Overdue'], ['today', 'Due today'], ['none', 'None']])}` : ''}
+      <button class="hs-icon sm" data-act="pvToggle" data-k="adv" title="${f.adv ? 'Fewer filters' : 'More filters'}">${f.adv ? '−' : '+'}</button>
+      <button class="hs-link" data-act="pvToggle" data-k="adv">⏷ Advanced filters</button>
+      ${active ? '<button class="hs-link" data-act="pvClear">Clear all</button>' : ''}
+    </div>` : ''}
+    <div class="hs-sum small">${open.length} open${leads.length !== all.length ? ` (filtered from ${all.filter(l => !CLOSED.includes(l.stage)).length})` : ''} · ${money(open.reduce((s2, l) => s2 + num(l.value), 0))} in play${stale ? ` · <span class="down">${stale} stuck (2× stage limit)</span>` : ''}${lateN ? ` · <span class="down">${lateN} overdue next steps</span>` : ''}</div>
   </div>`;
 }
 function pvTable(pk, P, leads) {
   const f = PV(), sv = {
     deal: l => cust(l.customerId).name.toLowerCase(), stage: l => P.stages.findIndex(s => s[0] === l.stage), value: l => num(l.value), owner: l => leadOwnerName(l).toLowerCase(),
     age: l => CLOSED.includes(l.stage) ? -1 : daysIn(l), next: l => { const n = nextStep(l); return n ? n.due || '9' : 'z'; }, src: l => srcEN(l.source), created: l => l.createdAt || '' };
-  const rows = [...leads].sort((a, b) => { const x = sv[f.sort](a), y = sv[f.sort](b); return (x > y ? 1 : x < y ? -1 : 0) * f.dir; });
+  const rows = [...leads].sort(pvSorter(P));
   const th = (k, t, cls = '') => `<th class="${cls} sortable" data-act="pvSort" data-k="${k}">${t}${f.sort === k ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
   const techOpts = db.techs.map(t => [t.id, t.name]);
   return `<div class="card"><div class="table-wrap pv-table"><table><thead><tr>${th('deal', 'Customer / deal')}${th('stage', 'Stage')}${th('value', 'Value', 'right')}${th('owner', 'Owner')}${th('age', 'In stage', 'right')}${th('next', 'Next step')}${th('src', 'Source')}${th('created', 'Created')}</tr></thead><tbody>
@@ -4223,18 +4261,14 @@ ROUTES.pipeline = () => {
   const prob = k => { const i = P.stages.findIndex(s => s[0] === k); return CLOSED.includes(k) ? (k === 'won' ? 1 : 0) : P.stages.length > 1 ? (i + 1) / P.stages.length : 0.5; };
   const colHtml = {};
   const cols = colsDef.map(([k, label]) => {
-    const list = (k === '__other' ? odd : leads.filter(l => l.stage === k)).sort((a, b) => daysIn(b) - daysIn(a)), cap = f.more[k] || 40, tot = list.reduce((s, l) => s + num(l.value), 0);
+    const list = (k === '__other' ? odd : leads.filter(l => l.stage === k)).sort(pvSorter(P)), cap = f.more[k] || 40, tot = list.reduce((s, l) => s + num(l.value), 0);
     const late = list.filter(l => { const n = nextStep(l); return n && n.late; }).length;
     const pr = k === '__other' ? null : prob(k);
     return `<div class="kcol" data-stage="${k}"><div class="kcol-h"><span class="kl" title="${esc(label)}">${esc(label)}</span><span class="cnt">${list.length}</span>${late ? `<span class="late-n" title="Overdue next steps">⚠ ${late}</span>` : ''}</div><div class="kcol-b">${list.slice(0, cap).map(l => pvCard(l, P)).join('') || '<div class="kempty">No deals</div>'}${list.length > cap ? `<button class="btn sm ghost" data-act="pvMore" data-k="${k}">Load ${Math.min(100, list.length - cap)} more of ${list.length - cap}</button>` : ''}</div><div class="kcol-f"><div><span>Total</span><b>${money(tot)}</b></div>${pr !== null ? `<div><span>Weighted (${Math.round(pr * 100)}%)</span><b>${money(tot * pr)}</b></div>` : ''}</div></div>`;
   }).map((h, i) => (colHtml[colsDef[i][0]] = h)).join('');
-  const open = leads.filter(l => !CLOSED.includes(l.stage)), filtered = leads.length !== all.length;
-  const tabs = `<div class="tabs">${Object.entries(PIPELINES).map(([k, v]) => `<button data-act="filt" data-f="pipe" data-v="${k}" class="${pk === k ? 'on' : ''}">${v.division ? `<span class="div-dot d-${v.division}"></span> ` : ''}${esc(v.name)} <span class="muted">${db.leads.filter(l => k === 'marketing' || !v.division ? divOK(l) : true).filter(l => leadPipe(l) === k && !CLOSED.includes(l.stage)).length}</span></button>`).join('')}</div>`;
-  const stale = open.filter(l => ageCls(l) === 'bad').length, lateN = open.filter(l => { const n = nextStep(l); return n && n.late; }).length;
-  const sub = `${open.length} open${filtered ? ` (filtered from ${all.filter(l => !CLOSED.includes(l.stage)).length})` : ''} · ${money(open.reduce((s, l) => s + num(l.value), 0))} in play${stale ? ` · <span class="down">${stale} stuck (2× stage limit)</span>` : ''}${lateN ? ` · <span class="down">${lateN} overdue next steps</span>` : ''}`;
-  // Todas las etapas abiertas en una sola fila que cabe en la pantalla; en pipelines largos las tarjetas son compactas.
+  // Tablero al estilo HubSpot: todas las etapas abiertas en una fila con desplazamiento lateral.
   const body = f.view === 'table' ? pvTable(pk, P, leads) : `<div class="kanban hs" id="hsBoard">${cols}</div>`;
-  return head(P.name, sub, `${canEditSettings() ? '<a class="btn" href="#/pipelinesEdit">⚙ Edit pipelines</a>' : ''}<button class="btn primary" data-act="newLead" data-pipe="${pk}">＋ New Lead</button>`) + tabs + pvBar(pk, all) + body + pvDrawer();
+  return pvHeader(pk, P, all, leads) + body + pvDrawer();
 };
 ROUTES['pipeline:after'] = () => {
   $$('[data-lead]').forEach(el => {
@@ -4253,6 +4287,18 @@ ROUTES['pipeline:after'] = () => {
   const nf = $('#pvNoteForm'); if (nf && lead) nf.onsubmit = ev => { ev.preventDefault(); const t = nf.n.value.trim(); if (!t) return; lead.history = [{ ts: iso(new Date()), by: me(), text: t }, ...(lead.history || [])].slice(0, 120); save(); render(); toast('Note logged'); };
 };
 Object.assign(ACT, {
+  hsMenu: el => { state.hsMenu = state.hsMenu === el.dataset.m ? '' : el.dataset.m; render(); },
+  pvToggle: el => { PV()[el.dataset.k] = !PV()[el.dataset.k]; render(); },
+  pvSaveView: () => { const pk = PIPELINES[state.filters.pipe] ? state.filters.pipe : ''; const name = (prompt('Name for this view (e.g. "My deals", "Stuck in permitting")') || '').trim(); if (!name) return; const list = pvViews().filter(x => !(x.name === name && x.pipe === pk)); const f = {}; PV_KEYS.forEach(k => f[k] = PV()[k]); list.push({ name, pipe: pk, view: PV().view, f, sort: PV().sort, dir: PV().dir }); pvSaveViews(list); toast('View saved'); render(); },
+  pvApplyView: el => { const pk = PIPELINES[state.filters.pipe] ? state.filters.pipe : ''; const sv = pvViews().find(x => x.name === el.dataset.name && (!x.pipe || x.pipe === pk)); if (!sv) return; PV_KEYS.forEach(k => PV()[k] = sv.f[k] || ''); if (sv.view) PV().view = sv.view; if (sv.sort) { PV().sort = sv.sort; PV().dir = sv.dir; } render(); },
+  pvDelView: el => { const pk = PIPELINES[state.filters.pipe] ? state.filters.pipe : ''; if (!confirm(`Delete the view “${el.dataset.name}”?`)) return; pvSaveViews(pvViews().filter(x => !(x.name === el.dataset.name && (!x.pipe || x.pipe === pk)))); render(); },
+  pvExport: () => {
+    state.hsMenu = ''; const pk = PIPELINES[state.filters.pipe] ? state.filters.pipe : 'solar', P = PIPELINES[pk];
+    const all = db.leads.filter(l => pk === 'marketing' || !P.division ? divOK(l) : true).filter(l => leadPipe(l) === pk), rows = pvFilter(all).sort(pvSorter(P));
+    const csv = [['Deal', 'Customer', 'Phone', 'Email', 'Stage', 'Amount', 'Owner', 'Days in stage', 'Next step', 'Source', 'Created'], ...rows.map(l => { const c = cust(l.customerId), n = nextStep(l); return [l.title, c.name, c.phone, c.email, leadStageName(l), num(l.value), leadOwnerName(l), daysIn(l), n ? `${n.text} ${n.due || ''}` : '', srcEN(l.source), (l.createdAt || '').slice(0, 10)]; })]
+      .map(r => r.map(v => { const x = String(v ?? ''); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; }).join(',')).join('\n');
+    download(`opsboss-${pk}-deals-${ymd(new Date())}.csv`, csv, 'text/csv'); render();
+  },
   pvView: el => { PV().view = el.dataset.v; try { localStorage.setItem('opsboss.pv.view', el.dataset.v); } catch (e) { /* ignore */ } render(); },
   pvClear: () => { PV_KEYS.forEach(k => PV()[k] = ''); render(); },
   pvSort: el => { const f = PV(); if (f.sort === el.dataset.k) f.dir = -f.dir; else { f.sort = el.dataset.k; f.dir = ['deal', 'owner', 'src', 'next', 'stage'].includes(el.dataset.k) ? 1 : -1; } render(); },
@@ -4264,17 +4310,13 @@ Object.assign(ACT, {
   pvTaskDone: el => { const t = db.tasks.find(x => x.id === el.dataset.id); if (!t) return; t.done = true; t.doneAt = iso(new Date()); const l = db.leads.find(x => x.id === PV().open); if (l) l.history = [{ ts: iso(new Date()), by: me(), text: `Task done: ${t.title}` }, ...(l.history || [])].slice(0, 120); save(); render(); toast('Task completed'); },
 });
 Object.assign(INPUT, {
+  pvPipe: el => { state.filters.pipe = el.value; PV().more = {}; render(); },
+  pvSortSel: el => { const [k, d] = el.value.split('|'); if (!d) return; PV().sort = k; PV().dir = +d; render(); },
   pvSet: el => { PV()[el.dataset.k] = el.value; PV().rows = 200; render(); },
   pvStage: el => { const l = db.leads.find(x => x.id === el.dataset.id); if (!moveLeadStage(l, el.value)) { render(); return; } render(); toast('Moved to ' + leadStageName(l)); },
   pvOwner: el => { const l = db.leads.find(x => x.id === el.dataset.id); if (!l) return; l.owner = el.value; l.history = [{ ts: iso(new Date()), by: me(), text: `Owner → ${el.value ? tech(el.value).name : 'unassigned'}` }, ...(l.history || [])].slice(0, 120); save(); render(); },
   pvNext: el => { const l = db.leads.find(x => x.id === el.dataset.id); if (!l) return; l.next = el.value; save(); render(); },
-  pvViewSel: el => {
-    const v = el.value, pk = PIPELINES[state.filters.pipe] ? state.filters.pipe : ''; el.value = '';
-    if (v === '__save') { const name = (prompt('Name for this view (e.g. "My deals", "Stuck in permitting")') || '').trim(); if (!name) return; const list = pvViews().filter(x => !(x.name === name && x.pipe === pk)); const f = {}; PV_KEYS.forEach(k => f[k] = PV()[k]); list.push({ name, pipe: pk, view: PV().view, f }); pvSaveViews(list); toast('View saved'); render(); return; }
-    if (v === '__del') { const name = (prompt('Name of the view to delete') || '').trim(); if (!name) return; pvSaveViews(pvViews().filter(x => !(x.name === name && (!x.pipe || x.pipe === pk)))); toast('View deleted'); render(); return; }
-    const sv = pvViews().find(x => x.name === v && (!x.pipe || x.pipe === pk)); if (!sv) return;
-    PV_KEYS.forEach(k => PV()[k] = sv.f[k] || ''); PV().view = sv.view || PV().view; render();
-  },
+
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && PV().open && !$$('.modal-bg').length && location.hash.startsWith('#/pipeline')) { PV().open = ''; render(); } });
 
