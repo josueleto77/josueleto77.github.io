@@ -3643,7 +3643,7 @@ ROUTES.pipelinesEdit = () => {
   list.map((p, pi) => `<div class="card mb"><div class="card-h" style="gap:10px;flex-wrap:wrap"><input class="inp" style="max-width:280px;font-weight:700" data-act-input="pipeName" data-p="${pi}" value="${esc(p.name)}">
       ${p.marketing ? '<span class="pill">Marketing</span>' : p.builtin ? `<span class="pill">${divPill(p.division)} default for ${DIV[p.division].name}</span>` : `<select class="inp" style="width:auto" data-act-input="pipeDiv" data-p="${pi}"><option value="">Any service</option>${divOptions().map(([k, v]) => `<option value="${k}" ${p.division === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`}
       <span class="small muted">${count(p.key)} leads</span>${!p.builtin ? `<button class="btn sm ghost danger" data-act="pipeDel" data-p="${pi}" style="margin-left:auto">Delete pipeline</button>` : ''}</div>
-    <datalist id="phl-${pi}">${[...new Set(Object.values(p.phases || {}))].map(x => `<option value="${esc(x)}">`).join('')}</datalist><div class="card-b">${p.stages.map(([k, v], si) => `<div class="list-item" style="gap:8px"><span class="small muted" style="width:22px">${si + 1}</span><input class="inp" style="flex:1" data-act-input="stageName" data-p="${pi}" data-s="${si}" value="${esc(v)}">${SYSTEM_STAGES.includes(k) ? '<span title="System stage" class="small">🔒</span>' : ''}<input class="inp" style="width:150px" list="phl-${pi}" placeholder="Phase" title="Phase (stages with the same phase are grouped and can be collapsed on the board)" data-act-input="stagePhase" data-p="${pi}" data-s="${si}" value="${esc((p.phases || {})[k] || '')}"><input class="inp" type="number" min="1" style="width:78px" placeholder="7 d" title="Days limit: amber after this many days in the stage, red after twice as many" data-act-input="stageSla" data-p="${pi}" data-s="${si}" value="${esc((p.sla || {})[k] || '')}"><button class="btn sm ghost" data-act="stageRules" data-p="${pi}" data-s="${si}" title="Fields required to enter this stage">${((p.rules || {})[k] || []).length ? `Required: ${(p.rules || {})[k].length}` : '＋ Required'}</button><span class="small muted" style="width:70px">${count(p.key, k)} leads</span><button class="btn sm ghost" data-act="stageMove" data-p="${pi}" data-s="${si}" data-d="-1" ${si === 0 ? 'disabled' : ''}>↑</button><button class="btn sm ghost" data-act="stageMove" data-p="${pi}" data-s="${si}" data-d="1" ${si === p.stages.length - 1 ? 'disabled' : ''}>↓</button>${SYSTEM_STAGES.includes(k) ? '<span style="width:34px"></span>' : `<button class="btn sm ghost danger" data-act="stageDel" data-p="${pi}" data-s="${si}">✕</button>`}</div>`).join('')}
+    <div class="card-b">${p.stages.map(([k, v], si) => `<div class="list-item" style="gap:8px"><span class="small muted" style="width:22px">${si + 1}</span><input class="inp" style="flex:1" data-act-input="stageName" data-p="${pi}" data-s="${si}" value="${esc(v)}">${SYSTEM_STAGES.includes(k) ? '<span title="System stage" class="small">🔒</span>' : ''}<input class="inp" type="number" min="1" style="width:78px" placeholder="7 d" title="Days limit: amber after this many days in the stage, red after twice as many" data-act-input="stageSla" data-p="${pi}" data-s="${si}" value="${esc((p.sla || {})[k] || '')}"><button class="btn sm ghost" data-act="stageRules" data-p="${pi}" data-s="${si}" title="Fields required to enter this stage">${((p.rules || {})[k] || []).length ? `Required: ${(p.rules || {})[k].length}` : '＋ Required'}</button><span class="small muted" style="width:70px">${count(p.key, k)} leads</span><button class="btn sm ghost" data-act="stageMove" data-p="${pi}" data-s="${si}" data-d="-1" ${si === 0 ? 'disabled' : ''}>↑</button><button class="btn sm ghost" data-act="stageMove" data-p="${pi}" data-s="${si}" data-d="1" ${si === p.stages.length - 1 ? 'disabled' : ''}>↓</button>${SYSTEM_STAGES.includes(k) ? '<span style="width:34px"></span>' : `<button class="btn sm ghost danger" data-act="stageDel" data-p="${pi}" data-s="${si}">✕</button>`}</div>`).join('')}
       <form class="row mt" data-stage-add="${pi}"><input class="inp" name="stage" placeholder="New stage name" style="flex:1;max-width:320px"><select class="inp" name="after" style="width:auto">${p.stages.map(([k, v], si) => `<option value="${si}" ${si === p.stages.length - 3 ? 'selected' : ''}>after “${esc(v)}”</option>`).join('')}</select><button class="btn sm">＋ Add stage</button></form>
     </div></div>`).join('') + (db.settings.pipelines ? '<button class="btn ghost danger sm" data-act="pipeReset">Restore default pipelines</button>' : '');
 };
@@ -4138,13 +4138,15 @@ function pvFilter(list) {
   });
 }
 function pvCard(l, P) {
-  const c = cust(l.customerId), n = nextStep(l), on = leadOwnerName(l), d = daysIn(l), ac = ageCls(l);
-  return `<div class="kcard${PV().open === l.id ? ' sel' : ''}" draggable="true" data-lead="${l.id}">
-    <div class="kc-top"><div class="t">${esc(c.name)}</div>${on ? `<span class="avatar xs" title="${esc(on)}">${initials(on)}</span>` : ''}</div>
-    <div class="small kc-sub">${esc(l.title)}</div>
-    <div class="m"><b>${money(l.value)}</b>${CLOSED.includes(l.stage) ? '' : `<span class="age ${ac}" title="${d} days in this stage (limit ${stageLimit(l)})">${d}d</span>`}</div>
-    ${n ? `<div class="kc-next ${n.late ? 'late' : ''}" title="${esc(n.text)}">${n.late ? '⚠' : '→'} ${esc(n.text)}${n.due ? ' · ' + shortDay(n.due) : ''}</div>` : CLOSED.includes(l.stage) ? '' : '<div class="kc-next none">No next step</div>'}
-    ${P.division ? '' : `<div class="kc-div">${divPill(l.division)}</div>`}
+  const c = cust(l.customerId), n = nextStep(l), on = leadOwnerName(l), d = daysIn(l), ac = ageCls(l), closed = CLOSED.includes(l.stage);
+  const close = (l.f && l.f.installDate) || l.closeDate || '';
+  return `<div class="kcard${PV().open === l.id ? ' sel' : ''}${n && n.late ? ' late' : ''}" draggable="true" data-lead="${l.id}">
+    <div class="kc-name">${esc(l.title || c.name)}</div>
+    <div class="kc-row"><span>Amount:</span> <b>${money(l.value)}</b></div>
+    ${close ? `<div class="kc-row"><span>${l.f && l.f.installDate ? 'Install date' : 'Close date'}:</span> ${shortDay(close)}</div>` : ''}
+    <div class="kc-row kc-assoc" title="Contact">👤 ${esc(c.name)}</div>
+    ${n ? `<div class="kc-next ${n.late ? 'late' : ''}" title="${esc(n.text)}">${n.late ? '⚠' : '☐'} ${esc(n.text)}${n.due ? ' · ' + shortDay(n.due) : ''}</div>` : ''}
+    <div class="kc-foot">${on ? `<span class="avatar xs" title="Owner: ${esc(on)}">${initials(on)}</span>` : '<span class="avatar xs none" title="No owner">?</span>'}${P.division ? '' : divPill(l.division)}${closed ? '' : `<span class="age ${ac}" title="${d} days in this stage (limit ${stageLimit(l)})">${d}d in stage</span>`}</div>
   </div>`;
 }
 function moveLeadStage(l, to) {
@@ -4223,13 +4225,15 @@ ROUTES.pipeline = () => {
   const cols = colsDef.map(([k, label]) => {
     const list = (k === '__other' ? odd : leads.filter(l => l.stage === k)).sort((a, b) => daysIn(b) - daysIn(a)), cap = f.more[k] || 40, tot = list.reduce((s, l) => s + num(l.value), 0);
     const late = list.filter(l => { const n = nextStep(l); return n && n.late; }).length;
-    return `<div class="kcol" data-stage="${k}"><div class="kcol-h"><span class="kl" title="${esc(label)}">${esc(label)} <span class="muted">${list.length}</span></span><span class="sum">${kmoney(tot)}${tot && !CLOSED.includes(k) && k !== '__other' ? ` <span title="Weighted by stage">· ${kmoney(tot * prob(k))} w</span>` : ''}${late ? ` <span class="down" title="Overdue next steps">⚠${late}</span>` : ''}</span></div><div class="kcol-b">${list.slice(0, cap).map(l => pvCard(l, P)).join('')}${list.length > cap ? `<button class="btn sm ghost" data-act="pvMore" data-k="${k}">+${list.length - cap} more</button>` : ''}</div></div>`;
+    const pr = k === '__other' ? null : prob(k);
+    return `<div class="kcol" data-stage="${k}"><div class="kcol-h"><span class="kl" title="${esc(label)}">${esc(label)}</span><span class="cnt">${list.length}</span>${late ? `<span class="late-n" title="Overdue next steps">⚠ ${late}</span>` : ''}</div><div class="kcol-b">${list.slice(0, cap).map(l => pvCard(l, P)).join('') || '<div class="kempty">No deals</div>'}${list.length > cap ? `<button class="btn sm ghost" data-act="pvMore" data-k="${k}">Load ${Math.min(100, list.length - cap)} more of ${list.length - cap}</button>` : ''}</div><div class="kcol-f"><div><span>Total</span><b>${money(tot)}</b></div>${pr !== null ? `<div><span>Weighted (${Math.round(pr * 100)}%)</span><b>${money(tot * pr)}</b></div>` : ''}</div></div>`;
   }).map((h, i) => (colHtml[colsDef[i][0]] = h)).join('');
   const open = leads.filter(l => !CLOSED.includes(l.stage)), filtered = leads.length !== all.length;
   const tabs = `<div class="tabs">${Object.entries(PIPELINES).map(([k, v]) => `<button data-act="filt" data-f="pipe" data-v="${k}" class="${pk === k ? 'on' : ''}">${v.division ? `<span class="div-dot d-${v.division}"></span> ` : ''}${esc(v.name)} <span class="muted">${db.leads.filter(l => k === 'marketing' || !v.division ? divOK(l) : true).filter(l => leadPipe(l) === k && !CLOSED.includes(l.stage)).length}</span></button>`).join('')}</div>`;
   const stale = open.filter(l => ageCls(l) === 'bad').length, lateN = open.filter(l => { const n = nextStep(l); return n && n.late; }).length;
   const sub = `${open.length} open${filtered ? ` (filtered from ${all.filter(l => !CLOSED.includes(l.stage)).length})` : ''} · ${money(open.reduce((s, l) => s + num(l.value), 0))} in play${stale ? ` · <span class="down">${stale} stuck (2× stage limit)</span>` : ''}${lateN ? ` · <span class="down">${lateN} overdue next steps</span>` : ''}`;
-  const body = f.view === 'table' ? pvTable(pk, P, leads) : Object.keys(P.phases || {}).length ? pvPhased(pk, P, colsDef, leads, colHtml) : `<div class="kanban fit${colsDef.length > 13 ? ' two' : ''}" style="--n:${colsDef.length > 13 ? Math.ceil(colsDef.length / 2) : colsDef.length}">${cols}</div>`;
+  // Todas las etapas abiertas en una sola fila que cabe en la pantalla; en pipelines largos las tarjetas son compactas.
+  const body = f.view === 'table' ? pvTable(pk, P, leads) : `<div class="kanban hs" id="hsBoard">${cols}</div>`;
   return head(P.name, sub, `${canEditSettings() ? '<a class="btn" href="#/pipelinesEdit">⚙ Edit pipelines</a>' : ''}<button class="btn primary" data-act="newLead" data-pipe="${pk}">＋ New Lead</button>`) + tabs + pvBar(pk, all) + body + pvDrawer();
 };
 ROUTES['pipeline:after'] = () => {
@@ -4312,26 +4316,7 @@ function pvDetails(l, P) {
       : `<input class="inp" type="${type === 'number' ? 'number' : type}" data-act-input="pvField" data-k="${k}" data-id="${l.id}" value="${esc(v)}">`;
     return `<label class="f">${esc(label)}${inp}</label>`; }).join('')}</div>`;
 }
-const pvFolds = () => { try { return JSON.parse(localStorage.getItem('opsboss.pv.fold') || '{}'); } catch (e) { return {}; } };
-// Tablero agrupado por fases: cada fase se puede plegar en una sola columna; las filas se arman con hasta 13 columnas.
-function pvPhased(pk, P, colsDef, leads, colHtml) {
-  const folded = new Set(pvFolds()[pk] || []), groups = [];
-  colsDef.forEach(([k]) => { const name = k === '__other' ? 'Other' : (P.phases[k] || 'Other'); const g = groups[groups.length - 1]; if (g && g.name === name) g.keys.push(k); else groups.push({ name, keys: [k] }); });
-  const rows = [[]]; let used = 0;
-  groups.forEach(g => { g.fold = folded.has(g.name); g.units = g.fold ? 2 : g.keys.length; if (used && used + g.units > 12) { rows.push([]); used = 0; } rows[rows.length - 1].push(g); used += g.units; });
-  const P2 = P;
-  return rows.map(row => `<div class="kphase-row">${row.map(g => {
-    const list = leads.filter(l => g.keys.includes(l.stage) || (g.keys.includes('__other') && !P.stages.some(s => s[0] === l.stage)));
-    const tot = list.reduce((s, l) => s + num(l.value), 0), bad = list.filter(l => ageCls(l) === 'bad').length;
-    const hd = `<button class="kphase-h" data-act="pvFold" data-pk="${pk}" data-ph="${esc(g.name)}" title="${g.fold ? 'Expand' : 'Collapse'} this phase"><span>${g.fold ? '▸' : '▾'} ${esc(g.name)}</span><span class="small muted">${list.length} · ${kmoney(tot)}${bad ? ` · <span class="down">${bad} stuck</span>` : ''}</span></button>`;
-    const inner = g.fold
-      ? `<div class="kcol kfold"><div class="kcol-b">${list.sort((a, b) => daysIn(b) - daysIn(a)).slice(0, 40).map(l => pvCard(l, P2).replace('<div class="kc-top">', `<div class="kc-stage">${esc(leadStageName(l))}</div><div class="kc-top">`)).join('') || '<div class="small muted" style="padding:6px">No deals</div>'}${list.length > 40 ? `<div class="small muted" style="padding:6px">+${list.length - 40} more — expand the phase</div>` : ''}</div></div>`
-      : `<div class="kphase-cols" style="grid-template-columns:repeat(${g.keys.length},minmax(0,1fr))">${g.keys.map(k => colHtml[k]).join('')}</div>`;
-    return `<div class="kphase${g.fold ? ' folded' : ''}" style="flex:${g.units} 1 0">${hd}${inner}</div>`;
-  }).join('')}</div>`).join('');
-}
 Object.assign(ACT, {
-  pvFold: el => { const all = pvFolds(), pk = el.dataset.pk, s = new Set(all[pk] || []); s.has(el.dataset.ph) ? s.delete(el.dataset.ph) : s.add(el.dataset.ph); all[pk] = [...s]; try { localStorage.setItem('opsboss.pv.fold', JSON.stringify(all)); } catch (e) { /* ignore */ } render(); },
   stageRules: el => {
     const p = pipesEditable()[+el.dataset.p], [k, v] = p.stages[+el.dataset.s], cur = new Set(((p.rules || {})[k]) || []);
     modal({ title: `Required to enter “${esc(v)}”`, body: `<p class="small muted">When a deal is moved into this stage, OpsBoss asks for these fields first.</p>${Object.entries(STAGE_FIELDS).map(([fk, [label]]) => `<label class="check"><input type="checkbox" value="${fk}" ${cur.has(fk) ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('')}`,
@@ -4341,7 +4326,6 @@ Object.assign(ACT, {
 });
 Object.assign(INPUT, {
   pvField: el => { const l = db.leads.find(x => x.id === el.dataset.id); if (!l) return; l.f = l.f || {}; l.f[el.dataset.k] = el.value; if (el.dataset.k === 'contractValue') l.value = num(el.value); save(); render(); },
-  stagePhase: el => { const p = pipesEditable()[+el.dataset.p], k = p.stages[+el.dataset.s][0]; p.phases = p.phases || {}; if (el.value.trim()) p.phases[k] = el.value.trim(); else delete p.phases[k]; save(); },
   stageSla: el => { const p = pipesEditable()[+el.dataset.p], k = p.stages[+el.dataset.s][0]; p.sla = p.sla || {}; if (num(el.value) > 0) p.sla[k] = num(el.value); else delete p.sla[k]; save(); },
 });
 

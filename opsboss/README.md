@@ -103,11 +103,12 @@ Para traer los deals:
 
 Cada deal entra como lead en su pipeline y etapa, con su contacto (o empresa) como cliente sin duplicar, sus notas en el historial y sus tareas abiertas. Repetir la importación actualiza los mismos registros; si alguien movió un lead en OpsBoss, se respeta su etapa. No escribe nada en HubSpot. Función: `supabase/functions/opsboss-hubspot`.
 
-## Pipelines: fases, reglas y límites de días
+## Pipelines: tablero estilo HubSpot, reglas y límites de días
+
+El tablero funciona como el de HubSpot: todas las etapas abiertas en una fila de columnas de ancho fijo, con desplazamiento lateral dentro del tablero; cada columna muestra la cantidad de deals arriba y el total y el monto ponderado abajo. Las tarjetas muestran el deal, monto, fecha de cierre o instalación, contacto, responsable, próximo paso y días en la etapa.
 
 En **Edit pipelines**, cada etapa tiene:
-- **Phase**: las etapas seguidas con la misma fase se agrupan en el tablero y se pueden plegar (clic en el nombre de la fase). Si un pipeline tiene fases, el tablero se arma por filas de fases.
 - **Días límite** (por defecto 7): la tarjeta se pone ámbar al llegar al límite y roja al doble; el encabezado cuenta los atorados.
 - **＋ Required**: campos que se piden al mover un deal a esa etapa (valor del contrato, financiamiento, fecha de visita, número de permiso, fecha de aprobación, número de IC, fecha y equipo de instalación, inspección, PTO o una nota). Se guardan en el deal y se ven/editan en el panel lateral (“Project details”).
 
-Los pipelines de instalación de HubSpot ya vienen con fases, reglas y límites. Prueba: `node opsboss/tests/pipeline-phases.js`.
+Prueba: `node opsboss/tests/pipeline-phases.js`.

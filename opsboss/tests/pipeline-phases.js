@@ -1,5 +1,5 @@
 const { chromium } = require('playwright'); const fs = require('fs');
-// Pipeline phases (collapsible), stage rules (required fields on entry) and per-stage day limits.
+// Long pipelines in one row, stage rules (required fields on entry) and per-stage day limits.
 // Run: serve the repo root on :8765 (python3 -m http.server 8765) then `node opsboss/tests/pipeline-phases.js`.
 const S = __dirname + '/fixtures';
 const pipes = fs.readFileSync(S + '/hubspot-pipelines.json', 'utf8');
@@ -14,15 +14,12 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   await p.reload(); await p.waitForFunction(() => localStorage.getItem('opsboss.v1'), null, { timeout: 30000 }); await p.waitForTimeout(800);
   await p.evaluate(() => location.hash = '#/pipeline'); await p.waitForTimeout(300);
   await p.click('[data-act="filt"][data-f="pipe"][data-v="hs_29151873"]'); await p.waitForTimeout(300);
-  const phases = await p.$$eval('.kphase-h > span:first-child', e => e.map(x => x.textContent.trim()));
-  ok(phases.length === 5, 'phases shown: ' + phases.join(' | '));
-  ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow');
+  const cols = await p.$$eval('.kanban > .kcol', c => c.length);
+  ok(cols === 26 && await p.$('.kanban.hs') && !(await p.$('.kphase')), 'HubSpot-style board: all 26 stages open in one row');
+  ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'page itself does not overflow (the board scrolls sideways)');
+  ok(await p.evaluate(() => { const k = document.querySelector('.kanban'); return k.scrollWidth > k.clientWidth && getComputedStyle(k).overflowX === 'auto'; }), 'board scrolls horizontally');
+  ok(/Total/.test(await p.textContent('.kcol-f')) && /Amount:/.test(await p.textContent('.kcard')), 'column totals at the bottom and HubSpot-style cards');
   ok(/stuck/.test(await p.textContent('.page-head')), 'permit 50 days (limit 21) counted as stuck');
-  // fold
-  await p.click('.kphase-h[data-ph="Permits & utility"]'); await p.waitForTimeout(300);
-  ok(await p.$('.kphase.folded'), 'phase collapses');
-  ok(/Permit Submitted/i.test(await p.textContent('.kphase.folded')), 'collapsed phase lists deals with their stage');
-  await p.click('.kphase-h[data-ph="Permits & utility"]'); await p.waitForTimeout(300);
   // rule: move n1 (Ready to Install) -> Install Scheduled requires date + crew
   await p.click('.kcard[data-lead="n1"]'); await p.waitForTimeout(300);
   await p.selectOption('.pv-drawer [data-act-input=pvStage]', 'hs_66453548'); await p.waitForTimeout(300);
@@ -44,18 +41,11 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   await p.keyboard.press('Escape');
   // editor
   await p.evaluate(() => location.hash = '#/pipelinesEdit'); await p.waitForTimeout(400);
-  ok(await p.$('[data-act-input=stagePhase]') && await p.$('[data-act=stageRules]'), 'editor has phase, days limit and required fields');
+  ok(await p.$('[data-act-input=stageSla]') && await p.$('[data-act=stageRules]'), 'editor has days limit and required fields');
   const i = await p.$$eval('.card', cs => cs.findIndex(c => /Solar Pipeline/.test(c.querySelector('input')?.value || '')));
   await p.click('[data-act=stageRules][data-p="0"][data-s="3"]'); await p.waitForTimeout(200);
   await p.check('.modal input[value=surveyDate]'); await p.click('#srSave'); await p.waitForTimeout(300);
   d = await p.evaluate(() => JSON.parse(localStorage.getItem('opsboss.v1')));
   ok((d.settings.pipelines[0].rules || {}).visit?.[0] === 'surveyDate', 'rule saved from editor');
-  await p.fill('[data-act-input=stagePhase][data-p="0"][data-s="0"]', 'Prospecting'); await p.press('[data-act-input=stagePhase][data-p="0"][data-s="0"]', 'Tab'); await p.waitForTimeout(200);
-  d = await p.evaluate(() => JSON.parse(localStorage.getItem('opsboss.v1')));
-  ok(d.settings.pipelines[0].phases.new === 'Prospecting', 'phase saved from editor');
-  // lead modal enforcement
-  await p.evaluate(() => location.hash = '#/pipeline'); await p.waitForTimeout(300);
-  await p.click('[data-act="filt"][data-f="pipe"][data-v="solar"]'); await p.waitForTimeout(300);
-  ok(await p.$('.kphase'), 'solar board grouped once a phase is set');
   ok(!errs.length, 'no page errors ' + errs.join('|'));
   await b.close(); })();
