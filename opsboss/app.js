@@ -317,6 +317,7 @@ async function sync() {
           cloud.shadow.set(u._k, u._v); if (e1) rejected.push(u);
         }
       } else chunk.forEach(u => cloud.shadow.set(u._k, u._v));
+      if (chunk.some(u => u.coll === 'jobs' || u.coll === 'appts')) gcalSoon();
     }
     for (const [coll, ids] of Object.entries(dels)) for (let i = 0; i < ids.length; i += 200) {
       const part = ids.slice(i, i + 200);
@@ -1712,7 +1713,8 @@ ROUTES['job:after'] = async id => {
 };
 const canEditSettings = () => !cloud.on || ['owner', 'admin', 'finance'].includes(cloud.role);
 ROUTES['settings:after'] = async () => {
-  hubspotStatus();
+  hubspotStatus(); gcalStatus();
+  { const q = new URLSearchParams(location.hash.split('?')[1] || ''); if (q.get('gcal')) { const okc = q.get('gcal') === 'connected'; toast(okc ? 'Google Calendar connected ✓ — copying your projects' : 'Google Calendar: ' + q.get('gcal')); history.replaceState(null, '', location.pathname + location.search + '#/settings'); if (okc) { gcalState = null; gcalSoon(500); setTimeout(() => gcalStatus(true), 6000); } } }
   if (!canEditSettings()) { $$('#view [data-act-input]').forEach(el => { if (el.dataset.actInput !== 'memberRole') el.disabled = true; }); const h = $('#view .page-head'); if (h && !$('#roNote')) h.insertAdjacentHTML('afterend', `<div class="auth-msg mb" id="roNote">Settings are read-only for your role (${esc(ROLE_LABEL[cloud.role] || cloud.role)}). Owner, admin and finance can change them.</div>`); }
   const box = $('#acl'); if (!box) return;
   if (cloud.aclAt && Date.now() - cloud.aclAt < 15000 && cloud.aclHtml && !cloud.aclForce) { box.innerHTML = cloud.aclHtml; const f0 = $('#inviteForm'); if (f0) f0.onsubmit = async ev => { ev.preventDefault(); await inviteLinkModal(f0.email.value.trim().toLowerCase(), f0.role.value, f0.name.value.trim()); }; return; }
@@ -1753,7 +1755,7 @@ ROUTES.settings = () => {
         ${cloud.ghl && cloud.ghl.webhookKey ? `<details class="mt"><summary class="b small">Webhook URLs for HighLevel workflows</summary><p class="small muted">In HighLevel, add a <b>Webhook</b> action (method POST) to a workflow and paste the URL for that event:</p>${[['lead', 'New lead → Marketing Leads · Warm Leads (trigger: Contact Created / Form Submitted)'], ['reply', 'Customer replied → task to reply (trigger: Customer Replied)'], ['call', 'Call logged → activity, task if missed (trigger: Call Status)']].map(([ev, label]) => `<label class="f mt">${label}<input class="inp" readonly onclick="this.select()" value="${esc(CFG.url + '/functions/v1/opsboss-ghl-webhook?event=' + ev + '&key=' + cloud.ghl.webhookKey)}"></label>`).join('')}<p class="small muted mt">Optional: add <code>&division=solar</code>, <code>roofing</code> or <code>hvac</code> to the lead URL so leads land in the right division.</p></details>` : ''}`
         : `<p class="small muted">${ghlOn() ? 'Messages and calls sync with HighLevel.' : 'Ask an admin to connect HighLevel.'}</p>`}
       </div></div>` : ''}
-      ${p3SettingsCards()}${p4SettingsCard()}${aiSettingsCard()}${hubspotSettingsCard()}
+      ${p3SettingsCards()}${p4SettingsCard()}${gcalCard()}${aiSettingsCard()}${hubspotSettingsCard()}
       <div class="card mt"><div class="card-h"><h3>Data & backup</h3></div><div class="card-b"><p class="small muted">${cloud.on ? 'Data is stored in Supabase and shared live with your team. Export a backup from time to time.' : 'Local mode: data is stored only in this browser. Export backups often.'}</p><div class="row"><button class="btn" data-act="exportJson">⇩ Export backup (JSON)</button>${canAdmin() ? `<label class="btn">⇧ Import backup<input type="file" accept="application/json" hidden data-act-input="importJson"></label><button class="btn danger" data-act="resetDemo">Reset demo data</button><button class="btn danger" data-act="wipe">Start blank</button>` : ''}</div></div></div>
       ${cloud.on ? `<div class="card mt"><div class="card-h"><h3>Team & access</h3><span class="pill brand">Your role: ${ROLE_LABEL[cloud.role] || cloud.role}</span></div><div class="card-b" id="acl"><span class="muted small">Loading…</span></div></div>` : ''}
     </div>
@@ -2895,7 +2897,7 @@ ROUTES.schedule = () => {
   const i = html.indexOf('<div class="card mb"><div class="card-h"><h3>Unscheduled'); return i > 0 ? html.slice(0, i) + extra + html.slice(i) : html + extra;
 };
 const _schedAfter = ROUTES['schedule:after'];
-ROUTES['schedule:after'] = () => { _schedAfter(); const ids = new Set(calConflicts().flatMap(c => c.jobs)); $$('[data-job]').forEach(el => { if (ids.has(el.dataset.job)) { el.style.outline = '2px solid var(--bad)'; el.title = '⚠ Conflict · ' + el.title; } }); };
+ROUTES['schedule:after'] = () => { _schedAfter(); gcalOverlay(); const ids = new Set(calConflicts().flatMap(c => c.jobs)); $$('[data-job]').forEach(el => { if (ids.has(el.dataset.job)) { el.style.outline = '2px solid var(--bad)'; el.title = '⚠ Conflict · ' + el.title; } }); };
 const _customer = ROUTES.customer;
 ROUTES.customer = id => { const html = _customer(id), c = byId('customers', id); if (!c) return html; const cs = { sms: true, email: true, call: true, ...(c.consent || {}) }; const strip = `<div class="card mb"><div class="card-b row" style="flex-wrap:wrap;gap:14px"><span class="small b">Communication preferences</span>${['sms', 'email', 'call'].map(ch => `<label class="check small"><input type="checkbox" data-act-input="custConsent" data-id="${c.id}" data-ch="${ch}" ${cs[ch] ? 'checked' : ''}><span>${ch.toUpperCase()}</span></label>`).join('')}<label class="small row" style="gap:6px">Language<select class="inp" style="width:auto;padding:4px 8px" data-act-input="custLang" data-id="${c.id}">${[['', '—'], ['en', 'English'], ['es', 'Spanish'], ['pt', 'Portuguese']].map(([k, v]) => `<option value="${k}" ${(c.lang || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>${(c.consentLog || [])[0] ? `<span class="small muted">Last change: ${esc(c.consentLog[0].text)} · ${esc(c.consentLog[0].by)} · ${fDate(c.consentLog[0].ts)}</span>` : ''}</div></div>`; const i = html.indexOf('<div class="tabs">'); return i > 0 ? html.slice(0, i) + strip + html.slice(i) : html; };
 
@@ -4492,6 +4494,64 @@ Object.assign(INPUT, {
   },
 });
 
+
+/* ═════════════ Google Calendar: cada persona conecta su cuenta; sus proyectos y citas se copian a su calendario ═════════════ */
+let gcalState = null, gcalBusy = { key: '', data: {} };
+async function gcalCall(action, payload = {}) {
+  const { data: { session } } = await cloud.sb.auth.getSession();
+  const r = await fetch(`${CFG.url}/functions/v1/opsboss-gcal`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.key, Authorization: `Bearer ${session ? session.access_token : ''}` }, body: JSON.stringify({ action, ...payload }) });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok || out.error) throw new Error(out.message || out.error || 'Google Calendar error ' + r.status);
+  return out;
+}
+function gcalCard() {
+  if (!cloud.on) return `<div class="card mt"><div class="card-h"><h3>📅 Google Calendar</h3></div><div class="card-b"><p class="small muted">Sign in to connect your Google Calendar.</p></div></div>`;
+  return `<div class="card mt"><div class="card-h"><h3>📅 Google Calendar</h3><span class="pill" id="gcPill">…</span></div><div class="card-b" id="gcBox"><p class="small muted">Checking…</p></div></div>`;
+}
+async function gcalStatus(force) {
+  const box = $('#gcBox'); if (!box) return;
+  try {
+    if (force || !gcalState || Date.now() - gcalState.at > 30000) gcalState = { at: Date.now(), s: await gcalCall('status') };
+    const s = gcalState.s; if (!$('#gcBox')) return;
+    $('#gcPill').className = 'pill ' + (s.connected ? 'ok' : ''); $('#gcPill').textContent = s.connected ? 'Connected' : 'Not connected';
+    const when = s.lastSync ? ` · last sync ${new Date(s.lastSync).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '';
+    box.innerHTML = !s.configured
+      ? `<p class="small">Google Calendar isn’t set up yet. ${canAdmin() ? 'Add the <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> secrets in Supabase → Edge Functions → Secrets (see the README).' : 'Ask an admin to set it up.'}</p>`
+      : `${s.connected
+        ? `<p class="small">Connected as <b>${esc(s.googleEmail)}</b>. Projects and visits assigned to you are copied to your Google Calendar and kept up to date${when}.</p>${s.lastError ? `<div class="auth-msg bad small">Last sync error: ${esc(s.lastError)}</div>` : ''}<div class="row mt" style="gap:8px"><button class="btn sm" data-act="gcalSync">↻ Sync now</button><button class="btn sm ghost danger" data-act="gcalDisconnect">Disconnect</button></div>`
+        : `<p class="small">Connect your Google account to get your assigned projects and visits in your Google Calendar (with phone notifications), and to show when you’re busy in the schedule.</p><button class="btn primary" data-act="gcalConnect">Connect Google Calendar</button>`}
+        ${cloud.techId ? '' : `<p class="small muted mt">Your login isn’t linked to a Team profile yet${canAdmin() ? ' — add your email as “Login email” in Team' : ' — ask an admin to add your email in Team'}; until then nothing is copied to your calendar.</p>`}
+        ${s.team ? `<div class="mt"><div class="small b">Team</div>${s.team.map(m => `<div class="list-item small"><span style="flex:1">${esc(m.name || m.email)}</span><span class="pill ${m.connected ? 'ok' : ''}">${m.connected ? 'Connected' : 'Not connected'}</span></div>`).join('')}</div>` : ''}`;
+  } catch (e) { if ($('#gcBox')) $('#gcBox').innerHTML = `<div class="auth-msg bad">${esc(e.message)}</div>`; }
+}
+// Sincroniza cuando cambian proyectos o citas (espera unos segundos para agrupar cambios).
+let gcalT = null;
+function gcalSoon(ms = 5000) { if (!cloud.on) return; clearTimeout(gcalT); gcalT = setTimeout(() => gcalCall('sync').then(() => { gcalBusy.key = ''; }).catch(() => {}), ms); }
+Object.assign(ACT, {
+  gcalConnect: async () => { try { const r = await gcalCall('connect'); location.href = r.url; } catch (e) { toast(e.message); } },
+  gcalDisconnect: () => confirmDlg('Disconnect your Google Calendar? Events already copied stay in Google.', async () => { try { await gcalCall('disconnect'); gcalState = null; toast('Google Calendar disconnected'); gcalStatus(true); } catch (e) { toast(e.message); } }),
+  gcalSync: async el => {
+    el.disabled = true;
+    try { const r = await gcalCall('sync'); const txt = (r.people || []).map(p => p.error ? `${p.name}: ${p.error}` : `${p.name}: ${p.made} new, ${p.changed} updated, ${p.removed} taken off`).join(' · '); toast(txt || 'Nothing to sync'); gcalState = null; gcalStatus(true); }
+    catch (e) { toast(e.message); }
+    el.disabled = false;
+  },
+});
+// Horas ocupadas en Google: se muestran en la agenda, en la celda de cada persona y día.
+async function gcalOverlay() {
+  if (!cloud.on || !$('.board [data-drop]')) return;
+  const ws = state.week, we = addDays(ws, 7), key = ymd(ws);
+  try {
+    if (gcalBusy.key !== key || Date.now() - (gcalBusy.at || 0) > 120000) { const r = await gcalCall('busy', { from: iso(ws), to: iso(we) }); gcalBusy = { key, at: Date.now(), data: r.busy || {} }; }
+  } catch (e) { return; }
+  const fmt = d => new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  $$('.board [data-drop]').forEach(cell => {
+    const [tid, day] = cell.dataset.drop.split('|'), list = (gcalBusy.data[tid] || []).filter(b => ymd(new Date(b.start)) === day);
+    const ours = db.jobs.filter(j => j.start && (j.techIds || []).includes(tid) && sameDay(j.start, parseLocal(day)));
+    const clash = list.filter(b => ours.some(j => { const s0 = new Date(j.start).getTime(), e0 = s0 + num(j.duration) * 36e5; return s0 < new Date(b.end).getTime() && e0 > new Date(b.start).getTime(); }));
+    list.forEach(b => cell.insertAdjacentHTML('beforeend', `<div class="gbusy ${clash.includes(b) ? 'clash' : ''}" title="Busy in Google Calendar${clash.includes(b) ? ' — overlaps a project' : ''}">${clash.includes(b) ? '⚠ ' : ''}Google busy ${fmt(b.start)}–${fmt(b.end)}</div>`));
+  });
+}
 
 boot();
 })();

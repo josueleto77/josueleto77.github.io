@@ -121,3 +121,16 @@ Prueba: `node opsboss/tests/pipeline-phases.js`.
 - **Documentos**: en el panel de cada deal y en la pestaña Documents de cada proyecto (hasta 25 MB por archivo).
 
 Las reglas viven en el servidor (`supabase/access.sql`). Prueba: `node opsboss/tests/roles.js`.
+
+## Google Calendar
+
+Cada persona conecta su propia cuenta en **Settings → Google Calendar**. Los proyectos agendados y las visitas asignadas a esa persona se copian a su calendario de Google (de 7 días atrás a 120 adelante) y se actualizan solos cuando se reagenda, se reasigna o se cancela. En **Schedule & Dispatch** se ve cuándo cada persona está ocupada en Google y se marca en rojo si choca con un proyecto.
+
+Configuración (una vez, admin):
+1. https://console.cloud.google.com → crear proyecto “OpsBoss”.
+2. APIs & Services → Library → habilitar **Google Calendar API**.
+3. OAuth consent screen (Google Auth Platform): tipo **Internal** si usan Google Workspace (solo cuentas de la empresa).
+4. Clients → Create client → **Web application**. Authorized redirect URI: `https://nkmgpsbqmqwlsaxtbgaq.supabase.co/functions/v1/opsboss-gcal`
+5. Copiar Client ID y Client secret a Supabase → Edge Functions → Secrets como `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
+
+Función: `supabase/functions/opsboss-gcal`. La persona debe tener su correo como “Login email” en Team.
