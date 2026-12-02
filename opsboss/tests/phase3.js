@@ -66,10 +66,12 @@ const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode
   await p.fill('#cmRep', 'Carlos Rivera'); await p.click('#cmOk'); await p.waitForTimeout(200);
   d = await DB(); const cm = ((d.comp || []).find(c => c.id === cj.id) || { commissions: [] }).commissions[0]; assert(!('commissions' in d.jobs.find(j => j.id === cj.id).fin), 'commissions are stored apart from the project record');
   assert(cm && cm.status === 'approved' && cm.amount > 0, `commission approved: $${cm && cm.amount}`);
-  await go('#/commissions'); await p.click('[data-act="commRuleVersion"]'); await p.waitForTimeout(200);
+  const firstRule = d.settings.commRules[0].id;
+  await go('#/commissions'); await p.click(`[data-act="commRuleVersion"][data-r="${firstRule}"]`); await p.waitForTimeout(200);
   await p.fill('[name=rate]', '12'); await p.fill('[name=from]', '2026-12-01'); await p.click('[data-save]'); await p.waitForTimeout(200);
-  d = await DB(); const rules = d.settings.commRules;
-  assert(rules.length === 2 && rules[0].to === '2026-11-30' && rules[1].from === '2026-12-01', 'new rule version closes the previous one the day before');
+  d = await DB(); const rules = d.settings.commRules, r0 = rules.find(r => r.id === firstRule), r1 = rules.find(r => r.prevId === firstRule);
+  assert(r0.to === '2026-11-30' && r1 && r1.from === '2026-12-01' && r1.rate === 12, 'new rule version closes the previous one the day before');
+  assert(rules.some(r => r.division === 'solar' && r.basis === 'epc') && rules.some(r => r.division === 'hvac' && r.rate === 8), 'default solar EPC and HVAC 8% rules are added');
   // alerts + escalation
   await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('opsboss.v1')); d.tasks.unshift({ id: 'old1', title: 'Send permit package', due: '2026-11-01', done: false, assignee: '', createdAt: '2026-10-30T10:00:00Z' }); d.settings.alertRules = { ...(d.settings.alertRules || {}), escalateTo: d.techs[0].name }; localStorage.setItem('opsboss.v1', JSON.stringify(d)); });
   await p.reload(); await p.waitForTimeout(1500);

@@ -283,7 +283,7 @@ const ROLE_LABEL = { owner: 'Owner', admin: 'Admin (direction)', sales: 'Sales',
 const cloud = { on: false, sb: null, user: null, role: null, shadow: new Map(), timer: null, busy: false, again: false, pendingRender: false };
 const canon = v => JSON.stringify(v, (k, val) => val && typeof val === 'object' && !Array.isArray(val) ? Object.keys(val).sort().reduce((o, key) => (o[key] = val[key], o), {}) : val);
 const SEP = '\u0001';
-const PRIVATE_SETTINGS = ['commRules', 'techRates'];
+const PRIVATE_SETTINGS = ['commRules', 'techRates', 'repPlans'];
 function snapshot() {
   const m = new Map();
   COLLS.forEach(c => { if (c === 'comp' && !canRates()) return; (db[c] || []).forEach(r => { if (r && r.id) m.set(c + SEP + r.id, canon(r)); }); });
@@ -478,7 +478,7 @@ const confirmDlg = (msg, yes) => { return modal({ title: 'Confirm', body: `<p>${
 /* ───────────── Navegación ───────────── */
 const NAV = [
   ['sec', 'Operations'], ['mywork', '★', 'My Work'], ['alerts', '🔔', 'Alerts'], ['dashboard', '◧', 'Dashboard'], ['boards', '▥', 'Team dashboards'], ['tasks', '☑', 'Tasks'], ['field', '📱', 'Field work orders'], ['schedule', '▦', 'Schedule & Dispatch'], ['pipeline', '⇶', 'Pipelines'], ['customers', '☺', 'Customers'],
-  ['sec', 'Sales & Jobs'], ['estimates', '✎', 'Estimates'], ['jobs', '⚒', 'Projects'], ['invoices', '$', 'Invoices & Payments'], ['plans', '↻', 'Memberships'], ['service', '🛠', 'Service & warranties'],
+  ['sec', 'Sales & Jobs'], ['estimates', '✎', 'Estimates'], ['jobs', '⚒', 'Projects'], ['mycomm', '$', 'My commissions'], ['invoices', '$', 'Invoices & Payments'], ['plans', '↻', 'Memberships'], ['service', '🛠', 'Service & warranties'],
   ['sec', 'Projects'], ['permits', '⚑', 'Permits & Inspections'], ['tools', '∑', 'Calculators'],
   ['sec', 'Business'], ['finance', '◔', 'Finance'], ['accounting', '⚖', 'Accounting (QuickBooks)'], ['exceptions', '⚠', 'Exceptions'], ['purchasing', '⛟', 'Purchasing & Bills'], ['commissions', '%', 'Commissions'], ['workflows', '⚡', 'Workflows'], ['runs', '⟳', 'Automation log'], ['audit', '🛡', 'Audit log'], ['reports', '▤', 'Reports'], ['pricebook', '☰', 'Price Book'], ['team', '◎', 'Team'], ['settings', '⚙', 'Settings'],
 ];
@@ -497,11 +497,11 @@ const ROUTES = {};
 const ROLE_ALLOW = { sub: ['mywork', 'alerts', 'tasks', 'field', 'wo', 'photos', 'schedule'] };
 const ROLE_DENY = {
   tech: ['finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'reports', 'audit'],
-  sales: ['accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'finance', 'audit', 'workflows', 'boards', 'duplicates'],
+  sales: ['accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'finance', 'audit', 'workflows', 'boards', 'duplicates', 'field', 'wo', 'photos'],
   office: ['accounting', 'exceptions', 'commissions', 'runs', 'audit'],
   ops: ['accounting', 'commissions', 'audit'], purchasing: ['accounting', 'commissions', 'audit'],
 };
-const routeAllowed = r => { if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
+const routeAllowed = r => { if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
 function render() {
   const [route, id] = (location.hash.slice(2).split('?')[0] || 'mywork').split('/');
   applyPipelines(); renderNav(); renderBell();
@@ -1010,8 +1010,8 @@ function photoReqs(division) {
   return lines.map(l => { const t = String(l).trim(), opt = t.startsWith('?'), label = t.replace(/^\?\s*/, ''); return { id: pslug(label), label, required: !opt }; })
     .filter(r => r.label && !seen.has(r.id) && seen.add(r.id));
 }
-function photoStatus(j) {
-  const reqs = photoReqs(j.division), shots = j.reqPhotos || [];
+function photoStatus(j, pack) {
+  const pk = pack || (PHOTO_PACKS[j.division] ? j.division : 'solar'), reqs = photoReqs(pk), shots = (j.reqPhotos || []).filter(s => shotPack(j, s) === pk);
   const has = r => shots.some(s => s.reqId === r.id);
   return { reqs, shots, done: reqs.filter(has).length, total: reqs.length, required: reqs.filter(r => r.required).length, requiredDone: reqs.filter(r => r.required && has(r)).length, missing: reqs.filter(r => r.required && !has(r)) };
 }
@@ -1039,12 +1039,13 @@ function stampPhoto(file, lines, max = 1600) {
   });
 }
 const blobToDataUrl = b => new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
-async function savePhoto(j, req, file) {
+async function savePhoto(j, req, file, pack) {
   const c = cust(j.customerId), when = new Date();
-  const blob = await stampPhoto(file, [`${j.number} · ${req.label}`, `${[c.address, c.city].filter(Boolean).join(', ')} · ${when.toLocaleString('en-US')}`], cloud.on ? 1600 : 1000);
-  const shot = { id: uid(), reqId: req.id, label: req.label, takenAt: iso(when), by: cloud.user ? cloud.user.email : 'local' };
+  const blob = await stampPhoto(file, [`${j.number} · ${PHOTO_PACKS[pack || j.division] || ''} · ${req.label}`, `${[c.address, c.city].filter(Boolean).join(', ')} · ${when.toLocaleString('en-US')}`], cloud.on ? 1600 : 1000);
+  pack = pack || (PHOTO_PACKS[j.division] ? j.division : 'solar');
+  const shot = { id: uid(), pack, reqId: req.id, label: req.label, takenAt: iso(when), by: cloud.user ? cloud.user.email : 'local' };
   if (cloud.on) {
-    const path = `jobs/${j.id}/${req.id}-${shot.id}.jpg`;
+    const path = `jobs/${j.id}/${pack}-${req.id}-${shot.id}.jpg`;
     shot.path = path;
     let err = null;
     if (navigator.onLine === false) err = new Error('offline');
@@ -1091,17 +1092,17 @@ ROUTES['field:after'] = () => { const i = $('#fq'); if (!i) return; i.oninput = 
 
 ROUTES.photos = id => {
   const j = db.jobs.find(x => x.id === id); if (!j) return '<div class="empty">Job not found</div>';
-  const c = cust(j.customerId), st = photoStatus(j), known = new Set(st.reqs.map(r => r.id));
+  const c = cust(j.customerId), pack = photoPackOf(j), st = photoStatus(j, pack), known = new Set(st.reqs.map(r => r.id));
   const thumbs = list => list.map(s => `<div style="position:relative"><img data-photo="${s.id}" alt="${esc(s.label)}" style="width:112px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--border);background:var(--panel-2)"><button class="btn sm" style="position:absolute;top:3px;right:3px;padding:0 6px" data-act="delReqPhoto" data-job="${j.id}" data-shot="${s.id}" title="Delete photo">✕</button></div>`).join('');
   const other = st.shots.filter(s => !known.has(s.reqId));
   return `<div class="small muted mb"><a href="#/field">Field Photos</a> / ${j.number}</div>` + head(`📷 ${j.number} · ${esc(j.title)}`, `${esc(c.name)} · ${esc([c.address, c.city].filter(Boolean).join(', '))} · ${divPill(j.division)}`,
-    `<a class="btn" href="#/job/${j.id}">Job details</a><button class="btn primary" data-act="photoPdf" data-id="${j.id}">⇩ Download PDF</button>`) + `
+    `<a class="btn" href="#/job/${j.id}">Job details</a><button class="btn primary" data-act="photoPdf" data-id="${j.id}" data-pack="${pack}">⇩ Download ${PHOTO_PACKS[pack]} PDF</button>`) + photoPackTabs(j, pack) + `
   <div class="card mb"><div class="card-b"><div class="row" style="justify-content:space-between;margin-bottom:8px"><b>${st.done}/${st.total} photos · ${st.requiredDone}/${st.required} required</b><span class="small ${st.missing.length ? 'down b' : 'up b'}">${st.missing.length ? `${st.missing.length} required photos missing — the job can’t be completed yet` : '✓ Ready for the financier'}</span></div>${photoProgress(st)}</div></div>
   <div class="card">${st.reqs.map((r, i) => { const mine = st.shots.filter(s => s.reqId === r.id); return `<div class="list-item" style="padding:12px 16px;align-items:flex-start;flex-wrap:wrap">
     <div style="width:28px" class="b ${mine.length ? 'up' : r.required ? 'down' : 'muted'}">${mine.length ? '✓' : i + 1}</div>
     <div style="flex:1;min-width:200px"><div class="b">${esc(r.label)}</div><div class="small">${r.required ? '<span class="pill warn" style="font-size:11px">Required</span>' : '<span class="pill" style="font-size:11px">Optional</span>'} ${mine.length ? `<span class="muted">${mine.length} photo${mine.length > 1 ? 's' : ''}</span>` : ''}</div><div class="row mt">${thumbs(mine)}</div></div>
-    <label class="btn ${mine.length ? '' : 'primary'}" style="align-self:center">📷 ${mine.length ? 'Add another' : 'Take photo'}<input type="file" accept="image/*" capture="environment" hidden data-act-input="reqPhoto" data-job="${j.id}" data-req="${r.id}"></label>
-  </div>`; }).join('') || '<div class="empty">No photo checklist for this division. Add one in Settings → Required photos.</div>'}</div>
+    <label class="btn ${mine.length ? '' : 'primary'}" style="align-self:center">📷 ${mine.length ? 'Add another' : 'Take photo'}<input type="file" accept="image/*" capture="environment" hidden data-act-input="reqPhoto" data-job="${j.id}" data-pack="${pack}" data-req="${r.id}"></label>
+  </div>`; }).join('') || '<div class="empty">No checklist for this photo package yet. Add one in Settings → Required photos.</div>'}</div>
   ${other.length ? `<div class="card mt"><div class="card-h"><h3>Other photos</h3><span class="small muted">From items no longer on the checklist</span></div><div class="card-b"><div class="row">${thumbs(other)}</div></div></div>` : ''}`;
 };
 ROUTES['photos:after'] = async id => {
@@ -1114,14 +1115,14 @@ async function imageForPdf(url, max = 1400) {
   const blob = await (await fetch(url)).blob(), data = await blobToDataUrl(blob);
   return await new Promise((res, rej) => { const im = new Image(); im.onload = () => { const s = Math.min(1, max / Math.max(im.width, im.height)), cv = document.createElement('canvas'); cv.width = Math.round(im.width * s); cv.height = Math.round(im.height * s); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); res({ data: cv.toDataURL('image/jpeg', 0.78), w: cv.width, h: cv.height }); }; im.onerror = rej; im.src = data; });
 }
-async function photoPdf(j) {
+async function photoPdf(j, pack) {
   await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
-  const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'pt', format: 'letter' }), _t = doc.text.bind(doc), pt = x => String(x ?? '').replace(/[—–]/g, '-').replace(/·/g, '|').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x00-\xFF]/g, ''), W = 612, H = 792, M = 40, c = cust(j.customerId), st = photoStatus(j), s = db.settings;
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'pt', format: 'letter' }), _t = doc.text.bind(doc), pt = x => String(x ?? '').replace(/[—–]/g, '-').replace(/·/g, '|').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x00-\xFF]/g, ''), W = 612, H = 792, M = 40, c = cust(j.customerId), st = photoStatus(j, pack), s = db.settings;
   doc.text = (t, ...a) => _t(Array.isArray(t) ? t.map(pt) : pt(t), ...a);
   // Portada
   doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.text(s.company || 'OpsBoss', M, 70);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(100); doc.text([s.license || '', [s.address, s.phone, s.email].filter(Boolean).join(' · ')], M, 88);
-  doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text('Project Photo Report', M, 140);
+  doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(`${PHOTO_PACKS[pack || j.division] || 'Project'} Photo Report`, M, 140);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(11);
   const info = [['Job', `${j.number} — ${j.title}`], ['Division', DIV[j.division] ? DIV[j.division].name : ''], ['Customer', c.name], ['Address', [c.address, c.city, c.zip].filter(Boolean).join(', ')], ['Install date', j.start ? fDate(j.start) : '—'], ['Generated', new Date().toLocaleString('en-US')], ['Photos', `${st.done}/${st.total} items · ${st.requiredDone}/${st.required} required`]];
   info.forEach(([k, v], i) => { doc.setFont('helvetica', 'bold'); doc.text(k, M, 170 + i * 18); doc.setFont('helvetica', 'normal'); doc.text(String(v || ''), M + 90, 170 + i * 18, { maxWidth: W - M * 2 - 90 }); });
@@ -1153,7 +1154,7 @@ async function photoPdf(j) {
       doc.addImage(im.data, 'JPEG', M + (boxW - im.w * sc) / 2, top + 32, im.w * sc, im.h * sc);
     } catch (e) { doc.setTextColor(200, 40, 40); doc.text('Photo could not be loaded', M, top + 50); }
   }
-  doc.save(`${j.number}-photo-report.pdf`);
+  doc.save(`${j.number}-${pack || j.division}-photos.pdf`);
   log(`⇩ Photo report PDF downloaded — ${j.number}`);
 }
 
@@ -1744,7 +1745,7 @@ ROUTES.settings = () => {
         <label class="f">Other payment methods (shown in the portal)<textarea class="inp" data-act-input="setting" data-k="payInstructions" placeholder="e.g. Zelle: payments@nexispower.com · Checks payable to Nexis Power">${esc(s.payInstructions || '')}</textarea></label>
       </div></div>
       <div class="card mb"><div class="card-h"><h3>📷 Required photos</h3></div><div class="card-b"><p class="small muted">One photo per line. Start a line with <code>?</code> to make it optional. Jobs can’t be completed until every required photo is taken. Adjust to your financier’s checklist (PPA / lease / loan).</p>
-        ${['solar', 'hvac', 'roofing'].map(k => `<label class="f mt">${DIV[k].name}<textarea class="inp" style="min-height:${k === 'roofing' ? 70 : 150}px;font-size:12.5px" data-act-input="photoReqs" data-k="${k}" ${canAdmin() ? '' : 'disabled'} placeholder="${k === 'roofing' ? 'No checklist yet — add lines to enable one' : ''}">${esc(((db.settings.photoReqs && db.settings.photoReqs[k]) || PHOTO_DEFAULTS[k] || []).join('\n'))}</textarea></label>`).join('')}
+        ${['survey', 'solar', 'hvac', 'roofing'].map(k => `<label class="f mt">${PHOTO_PACKS[k]}<textarea class="inp" style="min-height:${k === 'roofing' ? 70 : 150}px;font-size:12.5px" data-act-input="photoReqs" data-k="${k}" ${canAdmin() ? '' : 'disabled'} placeholder="${k === 'roofing' ? 'No checklist yet — add lines to enable one' : ''}">${esc(((db.settings.photoReqs && db.settings.photoReqs[k]) || PHOTO_DEFAULTS[k] || []).join('\n'))}</textarea></label>`).join('')}
       </div></div>
       <div class="card"><div class="card-h"><h3>Tax & financing</h3></div><div class="card-b form">${f('taxRate', 'Sales tax (%)', 'number', '0.01')}${f('apr', 'Financing APR (%)', 'number', '0.01')}${f('term', 'Term (months)', 'number')}</div></div>
       ${cloud.on ? `<div class="card mt"><div class="card-h"><h3>HighLevel (SMS, email & calls)</h3><span class="pill ${ghlOn() ? 'ok' : ''}">${ghlOn() ? 'Connected' : 'Not connected'}</span></div><div class="card-b">
@@ -2132,7 +2133,7 @@ const ACT = {
   },
   ghlTest: async el => { el.disabled = true; try { const r = await ghlCall('status'); toast(`✓ Connected to ${r.name}`); } catch (e) { toast('HighLevel: ' + e.message); } el.disabled = false; },
   delReqPhoto: el => confirmDlg('Delete this photo?', async () => { const j = byId('jobs', el.dataset.job), shot = (j.reqPhotos || []).find(x => x.id === el.dataset.shot); if (!shot) return; if (shot.path && cloud.on) await cloud.sb.storage.from('opsboss-photos').remove([shot.path]); j.reqPhotos = j.reqPhotos.filter(x => x.id !== shot.id); save(); render(); }),
-  photoPdf: async el => { const j = byId('jobs', el.dataset.id), t = el.textContent; el.disabled = true; el.textContent = 'Building PDF…'; try { await photoPdf(j); } catch (e) { toast('PDF error: ' + e.message); } el.disabled = false; el.textContent = t; },
+  photoPdf: async el => { const j = byId('jobs', el.dataset.id), t = el.textContent; el.disabled = true; el.textContent = 'Building PDF…'; try { await photoPdf(j, el.dataset.pack); } catch (e) { toast('PDF error: ' + e.message); } el.disabled = false; el.textContent = t; },
   inviteLink: el => inviteLinkModal(el.dataset.email, el.dataset.role, el.dataset.name),
   projNext: el => { const j = byId('jobs', el.dataset.id); form({ title: 'Next action', fields: [{ k: 'nextAction', label: 'Next action', full: true, value: j.nextAction || '', required: true }, { k: 'nextDue', label: 'Due date', type: 'date', value: j.nextDue || ymd(new Date()) }, { k: 'owner', label: 'Owner', value: j.owner || ownerName(j) }], onSave(v) { Object.assign(j, v); hist(j, `Next action: ${v.nextAction} (due ${v.nextDue}, ${v.owner || 'no owner'})`); } }); },
   addBlocker: el => { const j = projInit(byId('jobs', el.dataset.id)); form({ title: 'Add blocker', fields: [{ k: 'reason', label: 'What is blocking?', full: true, required: true }, { k: 'owner', label: 'Who resolves it', value: j.owner || '' }, { k: 'followUp', label: 'Follow up on', type: 'date', value: ymd(addDays(new Date(), 2)) }], onSave(v) { j.blockers.push({ id: uid(), ...v, createdAt: iso(new Date()), by: me() }); hist(j, `⛔ Blocked: ${v.reason}`); db.tasks.unshift({ id: uid(), title: `Unblock ${j.number}: ${v.reason}`, due: v.followUp || ymd(new Date()), done: false, assignee: '', customerId: j.customerId, link: { kind: 'job', id: j.id }, wf: 'Blocker', createdAt: iso(new Date()) }); } }); },
@@ -2190,11 +2191,11 @@ const INPUT = {
   setting: el => { db.settings[el.dataset.k] = el.type === 'number' ? num(el.value) : el.value; save(); },
   calc: el => { const [g, k] = el.dataset.k.split('.'); state.tools[g][k] = num(el.value); const pos = el.dataset.k; render(); const n = $(`[data-k="${pos}"]`); if (n) { n.focus(); } },
   reqPhoto: async el => {
-    const j = byId('jobs', el.dataset.job), req = photoReqs(j.division).find(r => r.id === el.dataset.req), files = [...el.files];
+    const j = byId('jobs', el.dataset.job), pack = el.dataset.pack || (PHOTO_PACKS[j.division] ? j.division : 'solar'), req = photoReqs(pack).find(r => r.id === el.dataset.req), files = [...el.files];
     if (!req || !files.length) return;
     const lbl = el.closest('label'); if (lbl) lbl.firstChild.textContent = '⏳ Uploading… ';
-    let n = 0; for (const f of files) { try { await savePhoto(j, req, f); n++; } catch (e) { toast('Photo not saved: ' + (e.message || e)); } }
-    if (n) toast(`📷 ${n} photo${n > 1 ? 's' : ''} saved to ${j.number}`);
+    let n = 0; for (const f of files) { try { await savePhoto(j, req, f, pack); n++; } catch (e) { toast('Photo not saved: ' + (e.message || e)); } }
+    if (n) toast(`📷 ${n} photo${n > 1 ? 's' : ''} saved to ${j.number} · ${PHOTO_PACKS[pack]}`);
     render();
   },
   photoReqs: el => { db.settings.photoReqs = db.settings.photoReqs || {}; db.settings.photoReqs[el.dataset.k] = el.value.split('\n').map(x => x.trim()).filter(Boolean); save(); toast('Photo checklist saved'); },
@@ -2526,48 +2527,69 @@ function commPayable(j, r) {
   if (r.payWhen === 'collected50') return { ok: F.collected >= F.revenue * 0.5 - 0.01, why: `Collected ${pct(F.revenue ? F.collected / F.revenue : 0)} of 50%` };
   return { ok: F.revenue > 0 && F.collected >= F.revenue - 0.01, why: `Collected ${pct(F.revenue ? F.collected / F.revenue : 0)} of 100%` };
 }
+// Plan de cada vendedor (privado: owner/admin/finance): baseline de EPC para solar y % para HVAC.
+const REP_TIERS = [['rep', 'Representative (new)', 3.30], ['elite', 'Elite', 3.00], ['exec', 'Executive', 2.65], ['ct', 'Connecticut', 3.25], ['custom', 'Custom', null]];
+const repKey = rep => { const t = db.techs.find(x => String(x.name || '').trim().toLowerCase() === String(rep || '').trim().toLowerCase()); return t ? t.id : 'n:' + String(rep || '').trim().toLowerCase(); };
+const repPlan = rep => ((db.settings.repPlans || {})[repKey(rep)]) || {};
+// Monto de adders del proyecto (techo, eléctrico, árboles…): se restan de la comisión solar.
+const projAdders = j => sumBy((j.items || []).filter(it => itemGroup(it) === 'adders'), it => num(it.qty) * num(it.price));
 function commSimulate(j, rep) {
   projInit(j);
   const r = commRuleFor(j); if (!r) return null;
-  const F = finOf(j), existing = sumBy(commsOf(j).filter(c => c.status !== 'void'), c => c.amount);
+  const F = finOf(j), existing = sumBy(commsOf(j).filter(c => c.status !== 'void'), c => c.amount), plan = repPlan(rep), inp = j.commIn || {};
+  if (r.basis === 'epc') {
+    const watts = num(inp.watts) || Math.round(num(j.specs && j.specs.dcKw) * 1000);
+    const sold = num(inp.soldEpc) || (watts ? Math.round(F.revenue / watts * 1000) / 1000 : 0);
+    const base = plan.epc != null && plan.epc !== '' ? num(plan.epc) : (num(r.epc) || 3.30);
+    const adders = projAdders(j), extra = num(inp.deduct), bonus = num(inp.bonus), share = inp.companyLead ? (num(r.companyPct) || 30) / 100 : 1;
+    const over = Math.round((sold - base) * watts * 100) / 100;
+    const amount = Math.max(0, Math.round((over * share - adders - extra + bonus) * 100) / 100);
+    const trace = `(Sold EPC ${sold.toFixed(3)} − baseline ${base.toFixed(2)}) × ${watts.toLocaleString('en-US')} W = ${money2(over)}${share < 1 ? ` × ${Math.round(share * 100)}% (company-generated lead)` : ''}${adders ? ` − adders ${money2(adders)}` : ''}${extra ? ` − other deductions ${money2(extra)}` : ''}${bonus ? ` + bonus ${money2(bonus)}` : ''} = ${money2(amount)} · rule "${r.name}" effective ${r.from}`;
+    return { rule: r, basisAmt: over, amount, rep, pay: commPayable(j, r), trace, epc: { watts, sold, base, adders, extra, bonus, share, over } };
+  }
+  const rate = plan.pct != null && plan.pct !== '' && r.basis === 'contract' && j.division === 'hvac' ? num(plan.pct) : num(r.rate);
   const basisAmt = r.basis === 'gross' ? F.gross + existing : F.revenue;
-  const amount = Math.max(0, Math.round((basisAmt * num(r.rate) / 100 + num(r.flat)) * 100) / 100);
-  return { rule: r, basisAmt, amount, rep, pay: commPayable(j, r), trace: `${r.basis === 'gross' ? 'Projected gross profit (before commissions)' : 'Approved contract value'} ${money2(basisAmt)} × ${num(r.rate)}%${num(r.flat) ? ' + ' + money2(r.flat) : ''} = ${money2(amount)} · rule "${r.name}" effective ${r.from}${r.to ? ' → ' + r.to : ''}` };
+  const amount = Math.max(0, Math.round((basisAmt * rate / 100 + num(r.flat)) * 100) / 100);
+  return { rule: r, basisAmt, amount, rep, rate, pay: commPayable(j, r), trace: `${r.basis === 'gross' ? 'Projected gross profit (before commissions)' : 'Approved contract value'} ${money2(basisAmt)} × ${rate}%${rate !== num(r.rate) ? ' (rep’s rate)' : ''}${num(r.flat) ? ' + ' + money2(r.flat) : ''} = ${money2(amount)} · rule "${r.name}" effective ${r.from}` };
 }
+
 function commModal(j) {
   if (!canRates()) { toast('Only owner, admin or finance can see commissions'); return; }
   const reps = memberNames();
-  modal({ title: `Commission · ${j.number}`, body: `<label class="f">Sales rep<input class="inp" id="cmRep" list="cmReps" value="${esc(j.salesRep || '')}"><datalist id="cmReps">${reps.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label><div id="cmOut" class="mt"></div>`, foot: `<button class="btn" data-dismiss>Close</button>${canApprove() ? '<button class="btn primary" id="cmOk">Approve commission</button>' : ''}`, onMount(bg, close) {
+  modal({ title: `Commission · ${j.number}`, body: `<label class="f">Sales rep<input class="inp" id="cmRep" list="cmReps" value="${esc(j.salesRep || '')}"><datalist id="cmReps">${reps.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label><div id="cmIn"></div><div id="cmOut" class="mt"></div>`, foot: `<button class="btn" data-dismiss>Close</button>${canApprove() ? '<button class="btn primary" id="cmOk">Approve commission</button>' : ''}`, onMount(bg, close) {
     const draw = () => { const s = commSimulate(j, $('#cmRep', bg).value); $('#cmOut', bg).innerHTML = s ? `<div class="card"><div class="card-b"><div class="kpi"><div class="l">Simulated commission</div><div class="v">${money2(s.amount)}</div></div><p class="small">${esc(s.trace)}</p><p class="small">Payable when: <b>${COMM_PAY[s.rule.payWhen]}</b> — ${s.pay.ok ? '<span class="pill ok">condition met</span>' : `<span class="pill warn">not yet (${esc(s.pay.why)})</span>`}</p><p class="small muted">Approving adds it to the project as a pending commission cost; marking it paid moves it to actual cost.</p></div></div>` : '<div class="auth-msg bad">No commission rule is effective for this project’s contract date and service. Add one in Commissions.</div>'; };
     $('#cmRep', bg).oninput = draw; draw();
-    const okb = $('#cmOk', bg); if (okb) okb.onclick = () => { const rep = $('#cmRep', bg).value.trim(); if (!rep) { toast('Choose the sales rep'); return; } const s = commSimulate(j, rep); if (!s) return; j.salesRep = rep; compOf(j, true).commissions.push({ id: uid(), rep, ruleId: s.rule.id, ruleName: s.rule.name, ruleFrom: s.rule.from, basis: s.rule.basis, basisAmt: s.basisAmt, rate: s.rule.rate, flat: s.rule.flat, amount: s.amount, payWhen: s.rule.payWhen, status: 'approved', approvedBy: me(), approvedAt: iso(new Date()), trace: s.trace }); hist(j, `Commission approved for ${rep}: ${money2(s.amount)} (${s.rule.name})`); runLog('commission.approve', `${j.number} · ${rep} · ${money2(s.amount)}`); close(); save(); render(); toast('Commission approved'); };
+    const cmIn = $('#cmIn', bg); cmIn.innerHTML = commEpcInputs(j, commSimulate(j, $('#cmRep', bg).value));
+    cmIn.oninput = cmIn.onchange = e => { const el = e.target.closest('[data-cm]'); if (!el) return; j.commIn = j.commIn || {}; j.commIn[el.dataset.cm] = el.type === 'checkbox' ? el.checked : (el.value === '' ? '' : num(el.value)); save(); draw(); };
+    const okb = $('#cmOk', bg); if (okb) okb.onclick = () => { const rep = $('#cmRep', bg).value.trim(); if (!rep) { toast('Choose the sales rep'); return; } const s = commSimulate(j, rep); if (!s) return; j.salesRep = rep; const repT = db.techs.find(t => String(t.name || '').trim().toLowerCase() === rep.toLowerCase()); if (repT) j.salesRepId = repT.id; compOf(j, true).commissions.push({ id: uid(), rep, repId: repT ? repT.id : '', ruleId: s.rule.id, ruleName: s.rule.name, ruleFrom: s.rule.from, basis: s.rule.basis, basisAmt: s.basisAmt, rate: s.rate != null ? s.rate : s.rule.rate, epc: s.epc || null, flat: s.rule.flat, amount: s.amount, payWhen: s.rule.payWhen, status: 'approved', approvedBy: me(), approvedAt: iso(new Date()), trace: s.trace }); hist(j, `Commission approved for ${rep}: ${money2(s.amount)} (${s.rule.name})`); runLog('commission.approve', `${j.number} · ${rep} · ${money2(s.amount)}`); close(); save(); render(); toast('Commission approved'); };
   } });
 }
 ROUTES.commissions = () => {
   if (!canRates()) return head('Commissions', '') + '<div class="card"><div class="empty">Restricted: only owner, admin and finance can see compensation.</div></div>';
-  p3Init();
+  p3Init(); ensureCommDefaults();
   const rows = db.jobs.flatMap(j => commsOf(projInit(j)).map(c => ({ j, c, pay: commPayable(j, c) })));
   const rules = [...db.settings.commRules].sort((a, b) => a.name.localeCompare(b.name) || b.from.localeCompare(a.from));
   return head('Commissions', 'Versioned rules by effective date · simulate before approving · payable when the rule’s condition is met', '<button class="btn primary" data-act="commRuleNew">＋ Rule</button>') + `
   <div class="grid g4 mb">${kpi('Approved, not paid', money(sumBy(rows.filter(r => r.c.status === 'approved'), r => r.c.amount)))}${kpi('Payable now', money(sumBy(rows.filter(r => r.c.status === 'approved' && r.pay.ok), r => r.c.amount)))}${kpi('Paid', money(sumBy(rows.filter(r => r.c.status === 'paid'), r => r.c.amount)))}${kpi('Rules (all versions)', rules.length)}</div>
-  <div class="card mb"><div class="card-h"><h3>Project commissions</h3></div><div class="table-wrap"><table><thead><tr><th>Project</th><th>Rep</th><th>Rule</th><th class="right">Amount</th><th>Payable</th><th>Status</th><th></th></tr></thead><tbody>
-  ${rows.map(({ j, c, pay }) => `<tr><td><a href="#/job/${j.id}">${j.number}</a> · ${esc(cust(j.customerId).name)}</td><td>${esc(c.rep)}</td><td class="small">${esc(c.ruleName)} (from ${esc(c.ruleFrom)})<div class="muted">${esc(c.trace || '')}</div></td><td class="right b">${money2(c.amount)}</td><td>${c.status === 'paid' ? '' : pay.ok ? '<span class="pill ok">Yes</span>' : `<span class="pill warn">${esc(pay.why)}</span>`}</td><td><span class="pill ${c.status === 'paid' ? 'ok' : c.status === 'void' ? '' : 'info'}">${c.status}</span></td><td class="right">${c.status === 'approved' && canApprove() ? `<button class="btn sm ok" data-act="commPaid" data-id="${j.id}" data-c="${c.id}" ${pay.ok ? '' : 'title="Condition not met yet"'}>Mark paid</button><button class="btn sm ghost" data-act="commVoid" data-id="${j.id}" data-c="${c.id}">Void</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No commissions yet. Open a project → Financials → Commission to simulate and approve.</td></tr>'}
+  ${repPlansCard()}${commRepSummary()}<div class="card mb"><div class="card-h"><h3>Project commissions</h3></div><div class="table-wrap"><table><thead><tr><th>Project</th><th>Rep</th><th>Rule</th><th class="right">Amount</th><th>Payable</th><th>Status</th><th></th></tr></thead><tbody>
+  ${rows.map(({ j, c, pay }) => `<tr><td><a href="#/job/${j.id}">${j.number}</a> · ${esc(cust(j.customerId).name)}</td><td>${esc(c.rep)}</td><td class="small">${esc(c.ruleName)} (from ${esc(c.ruleFrom)})<div class="muted">${esc(c.trace || '')}</div></td><td class="right b">${money2(c.amount)}</td><td>${c.status === 'paid' ? '' : pay.ok ? '<span class="pill ok">Yes</span>' : `<span class="pill warn">${esc(pay.why)}</span>`}</td><td><span class="pill ${c.status === 'paid' ? 'ok' : c.status === 'void' ? '' : 'info'}">${c.status === 'approved' ? 'owed' : c.status}</span>${c.status === 'paid' ? `<div class="small muted">${c.paidAt ? esc(String(c.paidAt).slice(0, 10)) : ''}${c.payMethod ? ' · ' + esc(c.payMethod) : ''}${c.payRef ? ' · ' + esc(c.payRef) : ''}</div>` : ''}</td><td class="right">${c.status === 'approved' && canApprove() ? `<button class="btn sm ok" data-act="commPaid" data-id="${j.id}" data-c="${c.id}" ${pay.ok ? '' : 'title="Condition not met yet"'}>Mark paid</button><button class="btn sm ghost" data-act="commVoid" data-id="${j.id}" data-c="${c.id}">Void</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No commissions yet. Open a project → Financials → Commission to simulate and approve.</td></tr>'}
   </tbody></table></div></div>
   <div class="card"><div class="card-h"><h3>Rules & versions</h3></div><div class="table-wrap"><table><thead><tr><th>Rule</th><th>Service</th><th>Basis</th><th class="right">Rate</th><th class="right">Flat</th><th>Payable when</th><th>Effective</th><th></th></tr></thead><tbody>
-  ${rules.map(r => `<tr><td class="b">${esc(r.name)}</td><td>${r.division === 'any' ? 'All' : DIV[r.division] ? DIV[r.division].name : r.division}</td><td>${r.basis === 'gross' ? 'Gross profit' : 'Contract value'}</td><td class="right">${num(r.rate)}%</td><td class="right">${money2(r.flat)}</td><td>${COMM_PAY[r.payWhen]}</td><td>${esc(r.from)} → ${esc(r.to || 'open')}</td><td class="right">${!r.to ? `<button class="btn sm" data-act="commRuleVersion" data-r="${r.id}">New version</button>` : '<span class="small muted">superseded</span>'}</td></tr>`).join('')}
+  ${rules.map(r => `<tr><td class="b">${esc(r.name)}</td><td>${r.division === 'any' ? 'All' : DIV[r.division] ? DIV[r.division].name : r.division}</td><td>${r.basis === 'epc' ? `EPC over baseline (${(num(r.epc) || 3.3).toFixed(2)})` : r.basis === 'gross' ? 'Gross profit' : 'Contract value'}</td><td class="right">${r.basis === 'epc' ? '—' : num(r.rate) + '%'}</td><td class="right">${money2(r.flat)}</td><td>${COMM_PAY[r.payWhen]}</td><td>${esc(r.from)} → ${esc(r.to || 'open')}</td><td class="right">${!r.to ? `<button class="btn sm" data-act="commRuleVersion" data-r="${r.id}">New version</button>` : '<span class="small muted">superseded</span>'}</td></tr>`).join('')}
   </tbody></table></div><div class="card-b small muted">Rules are never edited in place: “New version” closes the current one the day before the new effective date, so past commissions keep the rule that applied when the contract was signed.</div></div>`;
 };
 function commRuleModal(base) {
   form({ title: base ? `New version · ${base.name}` : 'New commission rule', fields: [
     { k: 'name', label: 'Name', value: base ? base.name : '', required: true }, { k: 'division', label: 'Service', type: 'select', options: [['any', 'All services'], ...divOptions()], value: base ? base.division : 'any' },
-    { k: 'basis', label: 'Basis', type: 'select', options: [['contract', 'Approved contract value'], ['gross', 'Projected gross profit']], value: base ? base.basis : 'contract' },
+    { k: 'basis', label: 'Basis', type: 'select', options: [['contract', 'Approved contract value × rate'], ['gross', 'Projected gross profit × rate'], ['epc', 'Solar: (sold EPC − rep baseline) × watts − adders']], value: base ? base.basis : 'contract' },
+    { k: 'epc', label: 'Default baseline EPC ($/W) — EPC basis', type: 'number', step: '0.01', value: base && base.epc ? base.epc : 3.30 }, { k: 'companyPct', label: 'Rep share on company-generated leads (%) — EPC basis', type: 'number', value: base && base.companyPct ? base.companyPct : 30 },
     { k: 'rate', label: 'Rate (%)', type: 'number', step: '0.01', value: base ? base.rate : 5 }, { k: 'flat', label: 'Flat amount ($)', type: 'number', step: '0.01', value: base ? base.flat : 0 },
     { k: 'payWhen', label: 'Payable when', type: 'select', options: Object.entries(COMM_PAY), value: base ? base.payWhen : 'installed' },
     { k: 'from', label: 'Effective from', type: 'date', value: ymd(new Date()), required: true },
   ], onSave(v) {
     if (base && v.from <= base.from) { toast('The new version must start after ' + base.from); return false; }
     if (base) base.to = ymd(addDays(parseLocal(v.from), -1));
-    db.settings.commRules.push({ id: uid(), ...v, rate: num(v.rate), flat: num(v.flat), to: '', createdAt: iso(new Date()), createdBy: me(), prevId: base ? base.id : null });
+    db.settings.commRules.push({ id: uid(), ...v, rate: num(v.rate), flat: num(v.flat), epc: num(v.epc), companyPct: num(v.companyPct), to: '', createdAt: iso(new Date()), createdBy: me(), prevId: base ? base.id : null });
     runLog('commission.rule', `${base ? 'New version of' : 'New'} commission rule "${v.name}" from ${v.from}`);
   } });
 }
@@ -3068,7 +3090,7 @@ ROUTES.wo = id => {
     <div class="small mt">${j.fin.labor.length ? j.fin.labor.slice(-6).map(l => `<div class="list-item small"><div style="flex:1">${esc((tech(l.techId) || {}).name || l.who || '')} · ${fDate(parseLocal(l.date))}</div><b>${num(l.hours)} h</b></div>`).join('') : '<span class="muted">No hours logged yet.</span>'}</div>
     <div class="row mt"><span class="small b">Today: ${hoursToday} h</span><button class="btn sm" data-act="woHours" data-id="${j.id}">＋ Add hours</button></div>`)}
   ${sec('✓ Tasks — ' + esc(stageLabel(j)), tasks.map(t => `<label class="check" style="padding:8px 0"><input type="checkbox" data-act-input="opsTask" data-id="${j.id}" data-s="${stage}" data-t="${t.id}" ${t.done ? 'checked' : ''}><span>${esc(t.t)}${t.doneBy ? ` <span class="small muted">· ${esc(t.doneBy)}</span>` : ''}</span></label>`).join('') + ((j.checklist || []).length ? `<details class="mt"><summary class="small b">Job checklist (${j.checklist.filter(t => t.done).length}/${j.checklist.length})</summary>${j.checklist.map(t => `<label class="check" style="padding:8px 0"><input type="checkbox" data-act-input="check" data-id="${j.id}" data-c="${t.id}" ${t.done ? 'checked' : ''}><span>${esc(t.t)}</span></label>`).join('')}</details>` : '') || '<span class="muted small">No tasks for this stage.</span>')}
-  ${sec('📷 Photos', `${photoProgress(st)}<div class="row mt" style="justify-content:space-between"><span class="small">${st.done}/${st.total} photos · ${st.missing.length ? `<b class="down">${st.missing.length} required missing</b>` : '<b class="up">All required ✓</b>'}${(j.reqPhotos || []).some(s => s.pending) ? ` · ⏳ ${(j.reqPhotos || []).filter(s => s.pending).length} uploading` : ''}</span><a class="btn primary" href="#/photos/${j.id}">Open checklist</a></div>`)}
+  ${sec('📷 Photos', `${photoProgress(st)}<div class="row mt" style="justify-content:space-between"><span class="small">${st.done}/${st.total} photos · ${st.missing.length ? `<b class="down">${st.missing.length} required missing</b>` : '<b class="up">All required ✓</b>'}${(j.reqPhotos || []).some(s => s.pending) ? ` · ⏳ ${(j.reqPhotos || []).filter(s => s.pending).length} uploading` : ''}</span><a class="btn primary" href="#/photos/${j.id}">Open checklist</a></div>${photoPackSummary(j)}`)}
   ${sec('🔧 Scope', (j.items || []).map(i => `<div class="list-item small"><div style="flex:1">${esc(i.name)}</div><b>× ${num(i.qty)}</b></div>`).join('') || '<span class="muted small">No line items.</span>')}
   ${sec('📦 Materials used', (j.materials || []).map(m => `<div class="list-item small"><div style="flex:1">${esc(m.name)}${m.serial ? ` · S/N ${esc(m.serial)}` : ''}<div class="muted">${esc(m.by || '')} · ${fDate(m.ts)}</div></div><b>× ${num(m.qty)} ${esc(m.unit || '')}</b><button class="btn ghost sm danger" data-act="woMatDel" data-id="${j.id}" data-m="${m.id}">✕</button></div>`).join('') || '<span class="muted small">Nothing logged yet.</span>', `<button class="btn sm" data-act="woMat" data-id="${j.id}">＋ Material</button>`)}
   ${sec('🏷 Equipment & serial numbers', `${reqSerials.map(t => { const e = (j.installedEquip || []).find(x => x.type === t); return `<div class="list-item small"><span class="pill ${e && e.serial ? 'ok' : 'warn'}">${e && e.serial ? '✓' : 'Needed'}</span><div style="flex:1"><b>${esc(t)}</b>${e ? `<div class="muted">${esc([e.brand, e.model].filter(Boolean).join(' '))} · S/N ${esc(e.serial || '—')}</div>` : ''}</div><button class="btn sm" data-act="woEquip" data-id="${j.id}" data-t="${esc(t)}">${e ? 'Edit' : 'Add'}</button></div>`; }).join('')}${(j.installedEquip || []).filter(e => !reqSerials.includes(e.type)).map(e => `<div class="list-item small"><span class="pill ok">✓</span><div style="flex:1"><b>${esc(e.type)}</b><div class="muted">${esc([e.brand, e.model].filter(Boolean).join(' '))} · S/N ${esc(e.serial || '—')}</div></div><button class="btn sm" data-act="woEquip" data-id="${j.id}" data-e="${e.id}">Edit</button></div>`).join('')}`, `<button class="btn sm" data-act="woEquip" data-id="${j.id}">＋ Other</button>`)}
@@ -4551,6 +4573,122 @@ async function gcalOverlay() {
     const clash = list.filter(b => ours.some(j => { const s0 = new Date(j.start).getTime(), e0 = s0 + num(j.duration) * 36e5; return s0 < new Date(b.end).getTime() && e0 > new Date(b.start).getTime(); }));
     list.forEach(b => cell.insertAdjacentHTML('beforeend', `<div class="gbusy ${clash.includes(b) ? 'clash' : ''}" title="Busy in Google Calendar${clash.includes(b) ? ' — overlaps a project' : ''}">${clash.includes(b) ? '⚠ ' : ''}Google busy ${fmt(b.start)}–${fmt(b.end)}</div>`));
   });
+}
+
+/* ═════════════ Paquetes de fotos por tipo (site survey, solar, HVAC, roofing) ═════════════ */
+const PHOTO_PACKS = { survey: 'Site survey', solar: 'Solar install', hvac: 'HVAC install', roofing: 'Roofing' };
+PHOTO_DEFAULTS.survey = PHOTO_DEFAULTS.survey || [
+  'Front of house (address visible)',
+  'Roof — each plane / array area',
+  'Roof condition close-up (shingles, flashing)',
+  '? Attic — rafters and decking',
+  'Main electrical panel — door open, label visible',
+  'Main breaker and bus rating',
+  'Electric meter (number visible)',
+  'Proposed equipment location (inverter / battery / condenser)',
+  '? Shading and obstructions',
+  '? Existing HVAC equipment and nameplate',
+  '? Ductwork / air handler',
+];
+const shotPack = (j, s) => s.pack || (PHOTO_PACKS[j.division] ? j.division : 'solar');
+// Paquetes que se ofrecen en un proyecto: site survey, solar y HVAC siempre; roofing si es de techo o ya tiene fotos.
+const photoPacksFor = j => Object.keys(PHOTO_PACKS).filter(k => k !== 'roofing' || j.division === 'roofing' || (j.reqPhotos || []).some(s => shotPack(j, s) === 'roofing'));
+const photoPackOf = j => { const p = (state.tabs.ppack || {})[j.id]; return p && PHOTO_PACKS[p] ? p : (PHOTO_PACKS[j.division] ? j.division : 'survey'); };
+function photoPackTabs(j, cur) {
+  return `<div class="tabs mb">${photoPacksFor(j).map(k => { const st = photoStatus(j, k); return `<button data-act="photoPack" data-id="${j.id}" data-v="${k}" class="${k === cur ? 'on' : ''}">${k === 'survey' ? '🏠' : k === 'hvac' ? '❄' : k === 'roofing' ? '🏚' : '☀'} ${PHOTO_PACKS[k]} <span class="muted">${st.shots.length ? `${st.done}/${st.total}` : '—'}</span></button>`; }).join('')}</div>`;
+}
+function photoPackSummary(j) {
+  return `<div class="row mt" style="flex-wrap:wrap;gap:6px">${photoPacksFor(j).map(k => { const st = photoStatus(j, k); return `<a class="pill ${st.shots.length ? (st.missing.length ? 'warn' : 'ok') : ''}" href="#/photos/${j.id}" data-act="photoPack" data-id="${j.id}" data-v="${k}" data-go="1">${PHOTO_PACKS[k]} · ${st.shots.length} photo${st.shots.length === 1 ? '' : 's'}${st.shots.length && st.missing.length ? ` · ${st.missing.length} missing` : ''}</a>`; }).join('')}</div>`;
+}
+Object.assign(ACT, {
+  photoPack: el => { state.tabs.ppack = state.tabs.ppack || {}; state.tabs.ppack[el.dataset.id] = el.dataset.v; if (el.dataset.go) location.hash = '#/photos/' + el.dataset.id; else render(); },
+});
+
+/* ═════════════ Comisiones: pago con fecha y forma de pago, resumen por vendedor y “My commissions” ═════════════ */
+const COMM_PAY_METHODS = ['Payroll', 'Direct deposit / ACH', 'Check', 'Zelle', 'Cash', 'Other'];
+function commPayModal(j, c, warn) {
+  form({ title: `Mark commission paid · ${esc(c.rep)}`, saveLabel: 'Mark as paid', fields: [
+    { k: 'paidAt', label: 'Payment date', type: 'date', value: ymd(new Date()), required: true },
+    { k: 'payMethod', label: 'Paid by', type: 'select', options: COMM_PAY_METHODS.map(x => [x, x]), value: 'Payroll' },
+    { k: 'payRef', label: 'Reference (check #, payroll run…)', value: '' },
+    ...(warn ? [{ k: '_w', label: `Note: the payment condition isn’t met yet (${warn})`, type: 'textarea', value: 'Paid anyway — reason:', full: true }] : []),
+  ], onSave(v) {
+    c.status = 'paid'; c.paidAt = v.paidAt; c.payMethod = v.payMethod; c.payRef = v.payRef; c.paidBy = me(); if (v._w) c.payNote = v._w;
+    hist(j, `Commission paid to ${c.rep}: ${money2(c.amount)} · ${v.payMethod}${v.payRef ? ' ' + v.payRef : ''} · ${v.paidAt}`);
+    runLog('commission.paid', `${j.number} · ${c.rep} · ${money2(c.amount)} · ${v.payMethod}`);
+  } });
+}
+Object.assign(ACT, {
+  commPaid: el => { const j = projInit(byId('jobs', el.dataset.id)), c = commsOf(j).find(x => x.id === el.dataset.c); if (!c) return; const pay = commPayable(j, c); commPayModal(j, c, pay.ok ? '' : pay.why); },
+  commUnpay: el => { const j = projInit(byId('jobs', el.dataset.id)), c = commsOf(j).find(x => x.id === el.dataset.c); if (!c) return; confirmDlg(`Undo the payment of ${money2(c.amount)} to ${esc(c.rep)}? It goes back to owed.`, () => { c.status = 'approved'; ['paidAt', 'payMethod', 'payRef', 'paidBy', 'payNote'].forEach(k => delete c[k]); hist(j, `Commission payment undone (${c.rep})`); }); },
+});
+// Resumen por vendedor en la página de comisiones (owner/admin/finance).
+function commRepSummary() {
+  const rows = db.jobs.flatMap(j => commsOf(projInit(j)).filter(c => c.status !== 'void').map(c => ({ j, c, pay: commPayable(j, c) })));
+  const reps = [...new Set(rows.map(r => r.c.rep))].sort();
+  if (!reps.length) return '';
+  return `<div class="card mb"><div class="card-h"><h3>By sales rep</h3><span class="small muted">Earned = approved + paid · Owed = approved, not paid yet</span></div><div class="table-wrap"><table><thead><tr><th>Rep</th><th class="right">Projects</th><th class="right">Earned</th><th class="right">Paid</th><th class="right">Owed</th><th class="right">Payable now</th><th>Last payment</th></tr></thead><tbody>
+    ${reps.map(rep => { const r = rows.filter(x => x.c.rep === rep), paid = r.filter(x => x.c.status === 'paid'), owed = r.filter(x => x.c.status === 'approved'), last = paid.map(x => x.c.paidAt || '').sort().pop();
+      return `<tr><td class="b">${esc(rep)}</td><td class="right">${new Set(r.map(x => x.j.id)).size}</td><td class="right">${money2(sumBy(r, x => x.c.amount))}</td><td class="right up">${money2(sumBy(paid, x => x.c.amount))}</td><td class="right b ${owed.length ? 'down' : ''}">${money2(sumBy(owed, x => x.c.amount))}</td><td class="right">${money2(sumBy(owed.filter(x => x.pay.ok), x => x.c.amount))}</td><td class="small">${last ? shortDay(String(last).slice(0, 10)) : '—'}</td></tr>`; }).join('')}
+  </tbody></table></div></div>`;
+}
+// “My commissions” para el vendedor: lo que ha ganado, lo que se le ha pagado y lo que se le debe.
+let myCommCache = null;
+ROUTES.mycomm = () => head('My commissions', 'What you’ve earned, what has been paid and what is still owed to you') + `<div id="mcBox"><div class="card"><div class="card-b small muted">Loading…</div></div></div>`;
+ROUTES['mycomm:after'] = async () => {
+  const box = $('#mcBox'); if (!box) return;
+  let list = [];
+  try {
+    if (cloud.on) { const { data, error } = await cloud.sb.rpc('opsboss_my_commissions'); if (error) throw error; list = data || []; }
+    else list = db.jobs.flatMap(j => commsOf(projInit(j)).filter(c => c.status !== 'void').map(c => ({ ...c, jobId: j.id, number: j.number, title: j.title, customer: cust(j.customerId).name })));
+  } catch (e) { box.innerHTML = `<div class="auth-msg bad">${esc(e.message)}</div>`; return; }
+  myCommCache = list; if (!$('#mcBox')) return;
+  const paid = list.filter(c => c.status === 'paid'), owed = list.filter(c => c.status === 'approved'), yr = String(new Date().getFullYear());
+  const linked = !cloud.on || cloud.techId;
+  $('#mcBox').innerHTML = `${linked ? '' : '<div class="auth-msg bad mb">Your login isn’t linked to a Team profile yet — ask an admin to add your email in Team.</div>'}
+  <div class="grid g4 mb">${kpi('Earned (all time)', money2(sumBy(list, c => num(c.amount))))}${kpi('Paid to you', money2(sumBy(paid, c => num(c.amount))), `${paid.length} payment${paid.length === 1 ? '' : 's'}`)}${kpi('Owed to you', money2(sumBy(owed, c => num(c.amount))), `${owed.length} project${owed.length === 1 ? '' : 's'}`)}${kpi(`Paid in ${yr}`, money2(sumBy(paid.filter(c => String(c.paidAt || '').startsWith(yr)), c => num(c.amount))))}</div>
+  <div class="card"><div class="card-h"><h3>Commission by project</h3></div><div class="table-wrap"><table><thead><tr><th>Project</th><th>Customer</th><th class="right">Commission</th><th>Status</th><th>Approved</th><th>Paid</th></tr></thead><tbody>
+  ${list.map(c => `<tr><td>${c.jobId && routeAllowed('job') ? `<a href="#/job/${c.jobId}">${esc(c.number || '')}</a>` : esc(c.number || '')} <span class="small muted">${esc(c.title || '')}</span></td><td>${esc(c.customer || '')}</td><td class="right b">${money2(num(c.amount))}</td>
+    <td>${c.status === 'paid' ? '<span class="pill ok">Paid</span>' : '<span class="pill warn">Owed</span>'}</td><td class="small">${c.approvedAt ? shortDay(String(c.approvedAt).slice(0, 10)) : ''}</td>
+    <td class="small">${c.status === 'paid' ? `${c.paidAt ? shortDay(String(c.paidAt).slice(0, 10)) : ''}${c.payMethod ? ` · ${esc(c.payMethod)}` : ''}${c.payRef ? ` · ${esc(c.payRef)}` : ''}` : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">No commissions yet. They appear here once a manager approves the commission on your project.</div></td></tr>'}
+  </tbody></table></div></div>`;
+};
+
+/* ═════════════ Comisiones solar por EPC y HVAC por porcentaje, con plan por vendedor ═════════════ */
+// Reglas por defecto (una vez): Solar = EPC vendido sobre el baseline del rep (3.30) menos adders; HVAC = 8% del contrato.
+function ensureCommDefaults() {
+  const s = db.settings; if (!s.commRules) return;
+  const today = ymd(new Date()), live = d => s.commRules.some(r => r.division === d && (!r.to || r.to >= today));
+  if (!live('solar')) s.commRules.push({ id: uid(), name: 'Solar — EPC over rep baseline', division: 'solar', basis: 'epc', epc: 3.30, companyPct: 30, rate: 0, flat: 0, payWhen: 'installed', from: '2026-01-01', to: '', createdAt: iso(new Date()), createdBy: me() });
+  if (!live('hvac')) s.commRules.push({ id: uid(), name: 'HVAC — % of contract', division: 'hvac', basis: 'contract', rate: 8, flat: 0, payWhen: 'installed', from: '2026-01-01', to: '', createdAt: iso(new Date()), createdBy: me() });
+  s.repPlans = s.repPlans || {};
+}
+function repPlansCard() {
+  const plans = db.settings.repPlans || {}, reps = memberNames();
+  const solarRule = commRuleFor({ division: 'solar', createdAt: new Date() }), hvacRule = commRuleFor({ division: 'hvac', createdAt: new Date() });
+  const defEpc = solarRule && solarRule.basis === 'epc' ? num(solarRule.epc) || 3.30 : 3.30, defPct = hvacRule ? num(hvacRule.rate) : 8;
+  return `<div class="card mb"><div class="card-h"><h3>Sales rep plans</h3><span class="small muted">Solar: (sold EPC − rep baseline) × watts − adders · HVAC: % of contract</span></div><div class="table-wrap"><table><thead><tr><th>Rep</th><th>Plan</th><th class="right">Solar baseline EPC ($/W)</th><th class="right">HVAC %</th></tr></thead><tbody>
+    ${reps.map(n => { const k = repKey(n), p = plans[k] || {}; return `<tr><td class="b">${esc(n)}</td>
+      <td><select class="inp sm" data-act-input="repTier" data-k="${esc(k)}">${REP_TIERS.map(([t, l, e]) => `<option value="${t}" ${(p.tier || 'rep') === t ? 'selected' : ''}>${l}${e ? ` (${e.toFixed(2)})` : ''}</option>`).join('')}</select></td>
+      <td class="right"><input class="inp sm" style="width:90px;text-align:right" type="number" step="0.01" data-act-input="repPlan" data-k="${esc(k)}" data-f="epc" value="${p.epc != null && p.epc !== '' ? esc(p.epc) : ''}" placeholder="${defEpc.toFixed(2)}"></td>
+      <td class="right"><input class="inp sm" style="width:70px;text-align:right" type="number" step="0.1" data-act-input="repPlan" data-k="${esc(k)}" data-f="pct" value="${p.pct != null && p.pct !== '' ? esc(p.pct) : ''}" placeholder="${defPct}"></td></tr>`; }).join('') || '<tr><td colspan="4"><div class="empty">Add your sales reps in Team first.</div></td></tr>'}
+  </tbody></table></div><div class="card-b small muted">Empty fields use the rule’s default (solar baseline ${defEpc.toFixed(2)}, HVAC ${defPct}%). New reps start on Representative (3.30). Changes apply to commissions approved from now on; approved ones keep their amount.</div></div>`;
+}
+Object.assign(INPUT, {
+  repTier: el => { const all = db.settings.repPlans = db.settings.repPlans || {}, p = all[el.dataset.k] = all[el.dataset.k] || {}; p.tier = el.value; const t = REP_TIERS.find(x => x[0] === el.value); if (t && t[2] != null) p.epc = t[2]; runLog('settings', `Rep plan ${el.dataset.k}: ${t ? t[1] : el.value} (${me()})`); save(); render(); },
+  repPlan: el => { const all = db.settings.repPlans = db.settings.repPlans || {}, p = all[el.dataset.k] = all[el.dataset.k] || {}; p[el.dataset.f] = el.value === '' ? '' : num(el.value); if (el.dataset.f === 'epc') p.tier = (REP_TIERS.find(x => x[2] != null && Math.abs(x[2] - num(el.value)) < 1e-9) || ['custom'])[0]; runLog('settings', `Rep plan ${el.dataset.k}: ${el.dataset.f} = ${el.value || 'default'} (${me()})`); save(); render(); },
+});
+// Datos del proyecto para la comisión por EPC (en la ventana de comisión).
+function commEpcInputs(j, s) {
+  if (!s || s.rule.basis !== 'epc') return '';
+  const i = j.commIn || {}, e = s.epc;
+  return `<div class="grid g2 mt" style="gap:8px">
+    <label class="f">System size (W)<input class="inp" type="number" data-cm="watts" value="${esc(i.watts || '')}" placeholder="${e.watts || 'from specs (DC kW)'}"></label>
+    <label class="f">Sold EPC ($/W)<input class="inp" type="number" step="0.001" data-cm="soldEpc" value="${esc(i.soldEpc || '')}" placeholder="${e.sold ? e.sold.toFixed(3) : ''}"></label>
+    <label class="f">Other deductions ($)<input class="inp" type="number" step="0.01" data-cm="deduct" value="${esc(i.deduct || '')}" placeholder="0"></label>
+    <label class="f">Bonus, e.g. battery ($)<input class="inp" type="number" step="0.01" data-cm="bonus" value="${esc(i.bonus || '')}" placeholder="0"></label>
+    <label class="check" style="grid-column:1/-1"><input type="checkbox" data-cm="companyLead" ${i.companyLead ? 'checked' : ''}><span>Company-generated lead (rep gets ${num(s.rule.companyPct) || 30}%)</span></label>
+  </div><p class="small muted">Baseline ${e.base.toFixed(2)} from ${esc(s.rep || 'the rule')}’s plan · adders on this project ${money2(e.adders)}.</p>`;
 }
 
 boot();

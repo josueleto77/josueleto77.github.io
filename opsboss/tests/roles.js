@@ -22,7 +22,7 @@ async function session(b, role, deny = [], perms = null, extra = []) {
       range: async () => ({ data: JSON.parse(JSON.stringify(list)), error: null }), maybeSingle: async () => { const r = list.find(x => f.every(([k, v]) => x[k] === v)); return { data: r ? JSON.parse(JSON.stringify(r)) : null }; }, then: (res, rej) => Promise.resolve({ data: list, error: null }).then(res, rej) }; return o; };
     const client = {
       auth: { getSession: async () => ({ data: { session: { user: { id: 'u1', email: 'me@test.local' }, access_token: 't' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => ({}) },
-      rpc: async n => ({ data: n === 'opsboss_claim' ? role : n === 'opsboss_my_access' ? { role, perms: perms || null, techId: 't1' } : n === 'opsboss_ghl_config' ? {} : n === 'opsboss_lock' ? true : null, error: null }),
+      rpc: async n => ({ data: n === 'opsboss_claim' ? role : n === 'opsboss_my_access' ? { role, perms: perms || null, techId: 't1' } : n === 'opsboss_my_commissions' ? [{ id: 'k1', jobId: 'j1', number: 'J-1', title: 'Solar 8 kW', customer: 'Maria Lopez', amount: 1200, status: 'approved', approvedAt: '2026-11-20T00:00:00Z' }, { id: 'k2', jobId: 'j1', number: 'J-1', title: 'Solar 8 kW', customer: 'Maria Lopez', amount: 800, status: 'paid', paidAt: '2026-11-28', payMethod: 'Check', payRef: '#55' }] : n === 'opsboss_ghl_config' ? {} : n === 'opsboss_lock' ? true : null, error: null }),
       from: t => t !== 'opsboss_records' ? q([]) : ({ select: () => q(store),
         upsert: async arr => { window.__ups.push(...arr.map(r => JSON.parse(JSON.stringify(r)))); if (window.__denyOn && arr.some(r => deny.includes(r.coll))) return { error: { code: '42501', message: 'new row violates row-level security policy for table "opsboss_records"' } }; arr.forEach(r => { const i = store.findIndex(x => x.coll === r.coll && x.id === r.id); if (i >= 0) store[i] = r; else store.push(r); }); return { error: null }; },
         delete: () => ({ eq: () => ({ in: async () => ({ error: null }) }) }) }),
@@ -79,7 +79,7 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   await p.evaluate(() => location.hash = '#/job/j1'); await p.waitForTimeout(300); await p.click('[data-act="tab"][data-v="financials"]'); await p.waitForTimeout(200);
   assert(/10h × \$80\.00/.test(await p.textContent('#view')), 'finance sees the individual labor rate');
   await p.evaluate(() => location.hash = '#/commissions'); await p.waitForTimeout(300);
-  await p.click('[data-act="commPaid"]'); await p.waitForTimeout(400); const cf = await p.$('#cfYes'); if (cf) { await cf.click(); await p.waitForTimeout(300); }
+  await p.click('[data-act="commPaid"]'); await p.waitForTimeout(400); await p.click('.modal [data-save]'); await p.waitForTimeout(300);
   await p.waitForTimeout(1000);
   ups = await p.evaluate(() => window.__ups);
   const compUp = ups.filter(u => u.coll === 'comp').pop();
@@ -106,7 +106,12 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   const lead = { coll: 'leads', id: 'L1', data: { id: 'L1', customerId: 'c1', division: 'solar', title: 'Solar deal', value: 20000, stage: 'new', pipeline: 'solar', owner: 't1', createdAt: '2026-11-20T00:00:00Z', stageAt: '2026-11-20T00:00:00Z', history: [] } };
   ({ p, errs } = await session(b, 'sales', [], null, [lead]));
   nav = await navItems(p);
-  assert(nav.includes('pipeline') && !nav.includes('workflows') && !nav.includes('accounting') && !nav.includes('commissions'), `sales menu: ${nav.join(', ')}`);
+  assert(nav.includes('pipeline') && nav.includes('mycomm') && !nav.includes('workflows') && !nav.includes('accounting') && !nav.includes('commissions') && !nav.includes('field'), `sales menu: ${nav.join(', ')}`);
+  await p.evaluate(() => location.hash = '#/mycomm'); await p.waitForTimeout(500);
+  const mc = await p.textContent('#view');
+  assert(/Earned \(all time\)\$2,000\.00/.test(mc) && /Paid to you\$800\.00/.test(mc) && /Owed to you\$1,200\.00/.test(mc) && /Check · #55/.test(mc), 'sales rep sees earned, paid and owed commissions with payment details');
+  await p.evaluate(() => location.hash = '#/photos/j1'); await p.waitForTimeout(250);
+  assert(/isn’t available for your role/.test(await p.textContent('#view')), 'sales rep cannot open photo checklists (technicians only)');
   await p.evaluate(() => location.hash = '#/pipeline'); await p.waitForTimeout(300);
   await p.click('.kcard[data-lead="L1"]'); await p.waitForTimeout(300);
   assert(await p.$eval('.pv-drawer [data-act-input=pvOwner]', e => e.disabled), 'sales cannot reassign the deal owner');
