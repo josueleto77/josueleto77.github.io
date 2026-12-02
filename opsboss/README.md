@@ -134,3 +134,18 @@ Configuración (una vez, admin):
 5. Copiar Client ID y Client secret a Supabase → Edge Functions → Secrets como `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
 
 Función: `supabase/functions/opsboss-gcal`. La persona debe tener su correo como “Login email” en Team.
+
+## Comisiones: plan por vendedor (EPC para solar, % para HVAC) y pagos
+
+- **Solar**: (EPC vendido − baseline del rep) × watts del sistema − adders del proyecto (techo, eléctrico, árboles…) − otras deducciones + bono (p. ej. batería). Leads generados por la empresa: el rep recibe el % de la regla (30% por defecto). Mismo cálculo que HubSpot.
+- **HVAC**: % del contrato, 8% por defecto; cada rep puede tener su propio %.
+- **Commissions → Sales rep plans**: plan de cada rep — Representative 3.30 (nuevos), Elite 3.00, Executive 2.65, Connecticut 3.25 o Custom — y su % de HVAC. Es privado (owner/admin/finance).
+- En el proyecto, **Simulate / approve** pide watts, EPC vendido, deducciones, bono y si fue lead de la empresa, y muestra el cálculo.
+- **Mark paid** guarda fecha, forma de pago y referencia; “By sales rep” resume ganado, pagado y adeudado.
+- El vendedor ve **My commissions**: ganado, pagado (con fecha y forma de pago) y lo que se le debe.
+
+## Fotos por paquete
+
+Cada proyecto tiene paquetes de fotos separados: **Site survey**, **Solar install**, **HVAC install** (y Roofing). El técnico elige el paquete y toma las fotos de su checklist; el PDF se genera por paquete. Las listas se editan en Settings → Required photos. Tomar fotos es solo para técnicos (permiso “Field work orders & photos”); los vendedores no tienen acceso.
+
+Prueba: `node opsboss/tests/commissions-photos.js`.

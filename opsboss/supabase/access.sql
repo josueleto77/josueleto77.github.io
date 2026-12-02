@@ -193,3 +193,37 @@ end;
 $$;
 drop trigger if exists opsboss_member_perms on public.opsboss_members;
 create trigger opsboss_member_perms before insert on public.opsboss_members for each row execute function opsboss_private.member_perms_from_invite();
+
+-- Comisiones del vendedor: sus líneas (por repId o por nombre igual al de su ficha de equipo), sin anuladas.
+create or replace function public.opsboss_my_commissions() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare t text := opsboss_private.my_tech_id(); n text;
+begin
+  if t is null or opsboss_private.opsboss_role() is null then return '[]'::jsonb; end if;
+  select lower(trim(data->>'name')) into n from public.opsboss_records where coll = 'techs' and id = t;
+  return coalesce((select jsonb_agg(jsonb_build_object(
+      'id', c->>'id', 'jobId', cp.id, 'number', j.data->>'number', 'title', j.data->>'title', 'division', j.data->>'division',
+      'customer', cu.data->>'name', 'amount', nullif(c->>'amount', '')::numeric, 'status', c->>'status', 'approvedAt', c->>'approvedAt',
+      'paidAt', c->>'paidAt', 'payMethod', c->>'payMethod', 'payRef', c->>'payRef', 'ruleName', c->>'ruleName', 'payWhen', c->>'payWhen')
+      order by c->>'approvedAt' desc)
+    from public.opsboss_records cp
+    cross join lateral jsonb_array_elements(coalesce(cp.data->'commissions', '[]'::jsonb)) c
+    left join public.opsboss_records j on j.coll = 'jobs' and j.id = cp.id
+    left join public.opsboss_records cu on cu.coll = 'customers' and cu.id = j.data->>'customerId'
+    where cp.coll = 'comp' and coalesce(c->>'status', '') <> 'void'
+      and (c->>'repId' = t or (n is not null and lower(trim(c->>'rep')) = n))), '[]'::jsonb);
+end;
+$$;
+grant execute on function public.opsboss_my_commissions() to authenticated;
+
+-- Las fotos de campo son solo de técnicos: el vendedor solo sube documentos (leads/<id>/ y jobs/<id>/docs/).
+create or replace function opsboss_private.can_file(p_name text, p_write boolean) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare r text := opsboss_private.opsboss_role(); a text := (storage.foldername(p_name))[1]; b text := (storage.foldername(p_name))[2]; c text := (storage.foldername(p_name))[3];
+begin
+  if r is null then return false; end if;
+  if r in ('sub', 'tech') then return a = 'jobs' and b in (select opsboss_private.sub_jobs()); end if;
+  if r = 'sales' then return (a = 'leads' and b in (select opsboss_private.sales_leads())) or (a = 'jobs' and c = 'docs' and b in (select opsboss_private.sales_jobs())); end if;
+  return true;
+end;
+$$;
