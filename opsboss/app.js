@@ -479,14 +479,14 @@ const confirmDlg = (msg, yes) => { return modal({ title: 'Confirm', body: `<p>${
 const NAV = [
   ['sec', 'Operations'], ['mywork', '★', 'My Work'], ['alerts', '🔔', 'Alerts'], ['dashboard', '◧', 'Dashboard'], ['boards', '▥', 'Team dashboards'], ['tasks', '☑', 'Tasks'], ['field', '📱', 'Field work orders'], ['schedule', '▦', 'Schedule & Dispatch'], ['pipeline', '⇶', 'Pipelines'], ['customers', '☺', 'Customers'],
   ['sec', 'Sales & Jobs'], ['estimates', '✎', 'Estimates'], ['jobs', '⚒', 'Projects'], ['mycomm', '$', 'My commissions'], ['invoices', '$', 'Invoices & Payments'], ['plans', '↻', 'Memberships'], ['service', '🛠', 'Service & warranties'],
-  ['sec', 'Projects'], ['permits', '⚑', 'Permits & Inspections'], ['tools', '∑', 'Calculators'],
+  ['sec', 'Projects'], ['permits', '⚑', 'Permits & Inspections'], ['rebates', '🏷', 'Rebates & incentives'], ['tools', '∑', 'Calculators'],
   ['sec', 'Business'], ['finance', '◔', 'Finance'], ['accounting', '⚖', 'Accounting (QuickBooks)'], ['exceptions', '⚠', 'Exceptions'], ['purchasing', '⛟', 'Purchasing & Bills'], ['commissions', '%', 'Commissions'], ['workflows', '⚡', 'Workflows'], ['runs', '⟳', 'Automation log'], ['audit', '🛡', 'Audit log'], ['reports', '▤', 'Reports'], ['pricebook', '☰', 'Price Book'], ['team', '◎', 'Team'], ['setup', '✓', 'Setup'], ['settings', '⚙', 'Settings'],
 ];
 const ROUTES = {};
 // Páginas por rol (el servidor aplica los mismos límites a los datos).
 const ROLE_ALLOW = { sub: ['mywork', 'alerts', 'tasks', 'field', 'wo', 'photos', 'schedule'] };
 const ROLE_DENY = {
-  tech: ['finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'reports', 'audit', 'money'],
+  tech: ['finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'reports', 'audit', 'money', 'rebates'],
   sales: ['accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'finance', 'audit', 'workflows', 'boards', 'duplicates', 'field', 'wo', 'photos', 'money'],
   office: ['accounting', 'exceptions', 'commissions', 'runs', 'audit'],
   ops: ['accounting', 'commissions', 'audit'], purchasing: ['accounting', 'commissions', 'audit'],
@@ -1260,7 +1260,7 @@ function projSummary(j) {
     <div class="row mt"><button class="btn sm" data-act="projNext" data-id="${j.id}">✎ Next action</button><button class="btn sm" data-act="addBlocker" data-id="${j.id}">⛔ Add blocker</button><button class="btn sm" data-act="addDep" data-id="${j.id}">⇢ Depends on…</button>${cloud.role !== 'sub' ? `<button class="btn sm" data-act="aiOpen" data-id="${j.id}">✨ AI</button>` : ''}<a class="btn sm" href="#/sheet/${j.id}">🗂 Project sheet</a><a class="btn sm" href="#/wo/${j.id}">📱 Work order</a><button class="btn sm" data-act="projPortal" data-id="${j.id}">🌐 Customer portal</button><button class="btn sm" data-act="handoverPdf" data-id="${j.id}">⇩ Handover</button></div>
   </div></div>`;
 }
-const PROJ_TABS = [['overview', 'Overview'], ['scope', 'Scope & materials'], ['workflow', 'Workflow'], ['specs', 'Specs & financing'], ['docs', 'Documents'], ['financials', 'Financials'], ['billing', 'Billing'], ['history', 'History']];
+const PROJ_TABS = [['overview', 'Overview'], ['scope', 'Scope & materials'], ['workflow', 'Workflow'], ['specs', 'Specs & financing'], ['docs', 'Documents'], ['rebates', 'Rebates'], ['financials', 'Financials'], ['billing', 'Billing'], ['history', 'History']];
 function projTabs(j, tab) { return `<div class="tabs">${PROJ_TABS.filter(([k]) => canMoney() || !['financials', 'billing'].includes(k)).map(([k, v]) => `<button data-act="tab" data-t="proj" data-v="${k}" class="${tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>`; }
 
 function projWorkflow(j) {
@@ -1444,7 +1444,7 @@ ROUTES.job = id => {
   let tab = state.tabs.proj || 'overview'; if (!canMoney() && ['financials', 'billing'].includes(tab)) tab = 'overview';
   if (tab === 'overview') { const html = jobOverview(id); const cut = html.indexOf('<div class="card mb"><div class="card-b"><div class="steps">'); return cut > 0 ? html.slice(0, cut) + projSummary(j) + projTabs(j, tab) + html.slice(cut) : html; }
   return `<div class="small muted mb"><a href="#/jobs">Projects</a> / ${j.number}</div>` + head(`${j.number} · ${esc(j.title)}`, `${custLink(j.customerId)} · ${divPill(j.division)}`, pill(JOB_ST, j.status)) + projSummary(j) + projTabs(j, tab) +
-    ({ docs: j2 => docsCard('job', j2), scope: projScope, workflow: projWorkflow, specs: projSpecs, financials: projFinancials, billing: projBilling, history: projHistory }[tab] || projWorkflow)(j);
+    ({ rebates: projRebates, docs: j2 => docsCard('job', j2), scope: projScope, workflow: projWorkflow, specs: projSpecs, financials: projFinancials, billing: projBilling, history: projHistory }[tab] || projWorkflow)(j);
 };
 
 /* ───────────── TRABAJOS ───────────── */
@@ -2303,7 +2303,7 @@ function renderUserBox() {
   else if (CFG.url) b.innerHTML = `<div>Local demo mode · <button data-act="exitDemo">Sign in</button></div>`;
   else b.innerHTML = '';
 }
-function start() { p3Init(); p4Init(); setTimeout(() => permitSweep().catch(() => {}), 4000); if (!window.__psTimer) window.__psTimer = setInterval(() => permitSweep().catch(() => {}), 600000); if (cloud.on) { setTimeout(() => { uqRefresh(); uqFlush(); }, 2500); if (!window.__uqTimer) window.__uqTimer = setInterval(() => uqFlush(), 120000); } if (cloud.on) cloud.sb.from('opsboss_members').select('name,email').then(({ data }) => { cloud.members = data || []; }); setTimeout(alertScan, 4000); if (!window.__alTimer) window.__alTimer = setInterval(alertScan, 30 * 60 * 1000); renderUserBox(); renderInstall(); render(); setTimeout(processPortal, 1200); setTimeout(processGhlLeads, 1400); setTimeout(wfTimers, 1500); if (!window.__wfTimer) window.__wfTimer = setInterval(wfTimers, 60 * 1000); }
+function start() { p3Init(); p4Init(); setTimeout(() => permitSweep().then(rebateSweep).catch(() => {}), 4000); if (!window.__psTimer) window.__psTimer = setInterval(() => permitSweep().then(rebateSweep).catch(() => {}), 600000); if (cloud.on) { setTimeout(() => { uqRefresh(); uqFlush(); }, 2500); if (!window.__uqTimer) window.__uqTimer = setInterval(() => uqFlush(), 120000); } if (cloud.on) cloud.sb.from('opsboss_members').select('name,email').then(({ data }) => { cloud.members = data || []; }); setTimeout(alertScan, 4000); if (!window.__alTimer) window.__alTimer = setInterval(alertScan, 30 * 60 * 1000); renderUserBox(); renderInstall(); render(); setTimeout(processPortal, 1200); setTimeout(processGhlLeads, 1400); setTimeout(wfTimers, 1500); if (!window.__wfTimer) window.__wfTimer = setInterval(wfTimers, 60 * 1000); }
 function authScreen(mode = 'login', msg = '', kind = 'bad') {
   const el = $('#auth'); el.hidden = false;
   const logo = '<div class="logo" style="width:44px;height:44px;font-size:22px">O<span></span></div>';
@@ -4802,7 +4802,7 @@ ROUTES['home:after'] = async () => {
 ROUTES.money = () => {
   const ar = db.invoices.filter(i => !['void', 'draft'].includes(i.status) && invBal(i) > 0.009), overdue = ar.filter(i => invStatus(i) === 'overdue');
   let exN = 0; try { exN = exceptionsOpen().length; } catch (e) { exN = 0; }
-  const tiles = [['finance', '◔', 'Finance', 'Project profitability, budgets and cash'], ['invoices', '$', 'Invoices & payments', `${money(sumBy(ar, invBal))} receivable · ${overdue.length} overdue`], ['commissions', '%', 'Commissions', 'Rep plans, approvals and payments'], ['purchasing', '⛟', 'Purchasing & bills', 'Purchase orders and vendor bills'], ['accounting', '⚖', 'Accounting (QuickBooks)', 'Ledger and exports'], ['exceptions', '⚠', 'Exceptions', exN ? `${exN} open` : 'All clear']].filter(t => routeAllowed(t[0]));
+  const tiles = [['finance', '◔', 'Finance', 'Project profitability, budgets and cash'], ['invoices', '$', 'Invoices & payments', `${money(sumBy(ar, invBal))} receivable · ${overdue.length} overdue`], ['commissions', '%', 'Commissions', 'Rep plans, approvals and payments'], ['purchasing', '⛟', 'Purchasing & bills', 'Purchase orders and vendor bills'], ['rebates', '🏷', 'Rebates & incentives', 'Mass Save, HEAT Loan, SMART — applied to paid'], ['accounting', '⚖', 'Accounting (QuickBooks)', 'Ledger and exports'], ['exceptions', '⚠', 'Exceptions', exN ? `${exN} open` : 'All clear']].filter(t => routeAllowed(t[0]));
   return head('Money', 'Everything about money in one place') + `<div class="grid g3">${tiles.map(([k, ic, t, s]) => `<a class="card money-tile" href="#/${k}"><div class="card-b"><div class="money-ic">${ic}</div><div class="b">${t}</div><div class="small muted">${s}</div></div></a>`).join('')}</div>`;
 };
 Object.assign(ACT, { homeDeal: el => { const l = db.leads.find(x => x.id === el.dataset.id); if (!l) return; state.filters.pipe = leadPipe(l); PV().open = l.id; location.hash = '#/pipeline'; render(); } });
@@ -5111,6 +5111,126 @@ const _homeRouteV1 = ROUTES.home;
 ROUTES.home = () => { const html = _homeRouteV1(); if (['tech', 'sub'].includes(myRole())) return html; const i = html.indexOf('<div class="grid g4 mb">'); return i > 0 ? html.slice(0, i) + briefCard() + html.slice(i) : html + briefCard(); };
 const _homeAfterV1 = ROUTES['home:after'];
 ROUTES['home:after'] = async () => { if (_homeAfterV1) _homeAfterV1(); if (['tech', 'sub'].includes(myRole())) return; if (!briefState || briefState.key !== briefKey()) { await briefLoad(false); briefState.key = briefKey(); } if ($('#briefCard')) $('#briefCard').outerHTML = briefCard(); };
+
+/* ═════════════ Rebates e incentivos (Mass Save, HEAT Loan, SMART, ConnectedSolutions…) ═════════════ */
+// Cada rebate vive en su proyecto (j.rebates), así hereda los mismos permisos.
+const REBATE_PROGRAMS_DEFAULT = [
+  { key: 'ms_hp', name: 'Mass Save heat pump rebate', division: 'hvac', payee: 'nexis', days: 60, amount: 0, note: 'Whole-home or partial heat pump rebate (often assigned to the contractor).' },
+  { key: 'heat_loan', name: 'Mass Save HEAT Loan (0%)', division: 'hvac', payee: 'nexis', days: 30, amount: 0, note: 'Loan approval and disbursement to the contractor.' },
+  { key: 'smart', name: 'SMART solar incentive', division: 'solar', payee: 'customer', days: 90, amount: 0, note: 'Statement of Qualification; paid to the system owner by the utility.' },
+  { key: 'connected', name: 'ConnectedSolutions (battery)', division: 'solar', payee: 'customer', days: 60, amount: 0, note: 'Battery demand-response enrollment; yearly payments to the customer.' },
+  { key: 'itc', name: 'Federal tax credit', division: 'any', payee: 'customer', days: 0, amount: 0, note: 'Customer claims it on their taxes — we only provide the paperwork.' },
+];
+const REBATE_ST = { todo: ['To apply', 'warn'], applied: ['Applied', 'info'], approved: ['Approved — waiting payment', 'brand'], paid: ['Paid / received', 'ok'], denied: ['Denied', 'bad'], info: ['Paperwork sent', ''] };
+const rebatePrograms = () => (db.settings.rebatePrograms && db.settings.rebatePrograms.length ? db.settings.rebatePrograms : REBATE_PROGRAMS_DEFAULT);
+const rebateProgram = r => rebatePrograms().find(p => p.key === r.program) || { name: r.programName || r.program || 'Rebate', days: 60, payee: r.payee || 'customer' };
+const allRebates = () => db.jobs.flatMap(j => (j.rebates || []).map(r => ({ j, r })));
+const rebateSince = r => r.status === 'approved' ? (r.approvedAt || r.appliedAt) : r.appliedAt;
+const rebateDays = r => { const s = rebateSince(r); return s ? Math.max(0, Math.floor((Date.now() - parseLocal(String(s).slice(0, 10))) / DAY)) : 0; };
+// Lo que suele tardar cada programa (3+ casos pagados) o el límite del programa.
+function rebateTurnaround() {
+  const m = {};
+  allRebates().filter(({ r }) => r.appliedAt && r.paidAt).forEach(({ r }) => { const k = r.program; (m[k] = m[k] || []).push(Math.max(0, Math.round((parseLocal(r.paidAt) - parseLocal(r.appliedAt)) / DAY))); });
+  return Object.entries(m).map(([k, d]) => ({ program: k, name: (rebatePrograms().find(p => p.key === k) || {}).name || k, n: d.length, avg: Math.round(d.reduce((s, x) => s + x, 0) / d.length), max: Math.max(...d) }));
+}
+const rebateLimit = r => { const t = rebateTurnaround().find(x => x.program === r.program && x.n >= 3); return t ? t.avg : num(rebateProgram(r).days) || 60; };
+const rebateWaiting = r => ['applied', 'approved'].includes(r.status);
+const rebateLate = r => rebateWaiting(r) && rebateLimit(r) > 0 && rebateDays(r) > rebateLimit(r);
+// Sugeridos por servicio y datos del proyecto (sin duplicar).
+function suggestRebates(j) {
+  projInit(j); j.rebates = j.rebates || [];
+  const have = new Set(j.rebates.map(r => r.program)), specs = j.specs || {}, fin = j.financing || {};
+  const want = rebatePrograms().filter(p => (p.division === j.division || p.division === 'any') && !have.has(p.key)).filter(p => p.key !== 'heat_loan' || /heat/i.test(fin.mode + ' ' + (specs.heatLoan || ''))).filter(p => p.key !== 'connected' || /batter|powerwall|enphase iq/i.test(specs.batteries || '') || (j.items || []).some(i => /batter/i.test(i.name)));
+  want.forEach(p => j.rebates.push({ id: uid(), program: p.key, payee: p.payee, amount: num(p.amount), status: p.key === 'itc' ? 'todo' : 'todo', createdAt: iso(new Date()) }));
+  if (want.length) hist(j, `Rebates added: ${want.map(p => p.name).join(', ')}`);
+  return want.length;
+}
+function rebateRow({ j, r }, opts = {}) {
+  const P = rebateProgram(r), lim = rebateLimit(r), d = rebateDays(r), late = rebateLate(r), pct = lim ? Math.min(100, Math.round(d / lim * 100)) : 0, fu = (r.followUps || [])[0];
+  return `<tr class="${late ? 'prow-late' : ''}"><td><div class="b">${esc(P.name)}</div><div class="small muted">${r.payee === 'nexis' ? 'Paid to Nexis' : 'Paid to the customer'}${r.ref ? ' · #' + esc(r.ref) : ''}</div></td>
+    ${opts.noProject ? '' : `<td>${`<a href="#/job/${j.id}">${esc(j.number || '')}</a> · ${esc(cust(j.customerId).name)}`}</td>`}
+    <td class="right">${canMoney() || r.payee === 'customer' ? `<b>${money(num(r.amount))}</b>${r.status === 'paid' && num(r.received) && num(r.received) !== num(r.amount) ? `<div class="small muted">received ${money(num(r.received))}</div>` : ''}` : '—'}</td>
+    <td style="min-width:150px">${rebateWaiting(r) && lim ? `<div class="small ${late ? 'down b' : ''}">${d} of ~${lim} days${late ? ' · late' : ''}</div><div class="progress"><div style="width:${pct}%;background:${late ? 'var(--bad)' : pct > 75 ? 'var(--warn)' : 'var(--ok)'}"></div></div>` : r.status === 'paid' ? `<span class="small up">${r.paidAt ? 'Paid ' + shortDay(r.paidAt) : 'Paid'}${r.appliedAt && r.paidAt ? ` · ${Math.round((parseLocal(r.paidAt) - parseLocal(r.appliedAt)) / DAY)} days` : ''}</span>` : '<span class="small muted">—</span>'}</td>
+    <td class="small">${fu ? `${shortDay(ymd(new Date(fu.ts)))}: ${esc(fu.text).slice(0, 50)}` : '<span class="muted">—</span>'}</td>
+    <td><select class="inp sm" data-act-input="rebateSt" data-job="${j.id}" data-id="${r.id}">${Object.entries(REBATE_ST).map(([k, v]) => `<option value="${k}" ${r.status === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></td>
+    <td class="right" style="white-space:nowrap"><button class="btn sm" data-act="rebateFollow" data-job="${j.id}" data-id="${r.id}" title="Log a follow-up">☎</button><button class="btn sm ghost" data-act="rebateEdit" data-job="${j.id}" data-id="${r.id}" title="Edit">✎</button></td></tr>`;
+}
+const rebTable = (rows, empty, opts) => `<div class="table-wrap"><table><thead><tr><th>Program</th>${opts && opts.noProject ? '' : '<th>Project</th>'}<th class="right">Amount</th><th>Waiting</th><th>Last follow-up</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(x => rebateRow(x, opts)).join('') || `<tr><td colspan="7"><div class="empty">${empty}</div></td></tr>`}</tbody></table></div>`;
+ROUTES.rebates = () => {
+  const all = allRebates().filter(({ j }) => divOK(j));
+  const todo = all.filter(x => x.r.status === 'todo'), wait = all.filter(x => rebateWaiting(x.r)).sort((a, b) => rebateDays(b.r) / (rebateLimit(b.r) || 1) - rebateDays(a.r) / (rebateLimit(a.r) || 1));
+  const paid = all.filter(x => x.r.status === 'paid' && (!x.r.paidAt || daysSince(x.r.paidAt) <= 60)), late = wait.filter(x => rebateLate(x.r)), yr = String(new Date().getFullYear());
+  const owedUs = wait.filter(x => x.r.payee === 'nexis'), ta = rebateTurnaround();
+  return head('Rebates & incentives', 'Mass Save, HEAT Loan, SMART, ConnectedSolutions and more — from application to payment', `<button class="btn" data-act="rebatePrograms">Programs</button>`) + `
+  <div class="grid g4 mb">${kpi('To apply', todo.length)}${kpi('Waiting on programs', wait.length, late.length ? `<span class="down">${late.length} late</span>` : 'all within time')}${canMoney() ? kpi('Owed to Nexis', money(sumBy(owedUs, x => num(x.r.amount))), `${owedUs.length} rebate${owedUs.length === 1 ? '' : 's'}`) : ''}${canMoney() ? kpi(`Received in ${yr}`, money(sumBy(all.filter(x => x.r.status === 'paid' && x.r.payee === 'nexis' && String(x.r.paidAt || '').startsWith(yr)), x => num(x.r.received || x.r.amount)))) : kpi('Customers’ incentives in progress', wait.filter(x => x.r.payee === 'customer').length)}</div>
+  <div class="card mb"><div class="card-h"><h3>⚑ To apply <span class="muted small">${todo.length}</span></h3></div>${rebTable(todo, 'Nothing to apply for.')}</div>
+  <div class="card mb"><div class="card-h"><h3>⏳ Waiting on the program <span class="muted small">${wait.length}</span></h3><span class="small muted">Applied or approved, not paid yet · sorted by how late</span></div>${rebTable(wait, 'Nothing waiting.')}</div>
+  <div class="grid g2"><div class="card"><div class="card-h"><h3>✓ Paid (last 60 days) <span class="muted small">${paid.length}</span></h3></div>${rebTable(paid, 'None yet.')}</div>
+  <div class="card"><div class="card-h"><h3>How long each program takes</h3></div><div class="table-wrap"><table><thead><tr><th>Program</th><th class="right">Paid cases</th><th class="right">Avg days</th><th class="right">Slowest</th></tr></thead><tbody>${ta.map(t => `<tr><td>${esc(t.name)}</td><td class="right">${t.n}</td><td class="right b">${t.avg}</td><td class="right">${t.max}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty">Builds up as rebates get paid. With 3+ cases, the real average becomes the program’s day limit.</div></td></tr>'}</tbody></table></div></div></div>`;
+};
+// Pestaña en el proyecto.
+function projRebates(j) {
+  projInit(j); const list = (j.rebates || []).map(r => ({ j, r }));
+  return `<div class="card"><div class="card-h"><h3>Rebates & incentives <span class="muted small">${list.length}</span></h3><div class="row" style="gap:6px"><button class="btn sm" data-act="rebateSuggest" data-job="${j.id}">＋ Suggested for this project</button><button class="btn sm" data-act="rebateNew" data-job="${j.id}">＋ Rebate</button></div></div>${rebTable(list, 'No rebates yet — use “Suggested for this project”.', { noProject: true })}</div>`;
+}
+function rebateModal(j, r) {
+  const isNew = !r; r = r || { status: 'todo', payee: 'customer' };
+  form({ title: isNew ? 'New rebate / incentive' : 'Edit rebate', fields: [
+    { k: 'program', label: 'Program', type: 'select', options: rebatePrograms().map(p => [p.key, p.name]), value: r.program || rebatePrograms()[0].key, full: true },
+    { k: 'payee', label: 'Paid to', type: 'select', options: [['nexis', 'Nexis (assigned to us)'], ['customer', 'The customer']], value: r.payee },
+    { k: 'amount', label: 'Expected amount ($)', type: 'number', value: r.amount || '' },
+    { k: 'status', label: 'Status', type: 'select', options: Object.entries(REBATE_ST).map(([k, v]) => [k, v[0]]), value: r.status },
+    { k: 'ref', label: 'Application / reference #', value: r.ref || '' },
+    { k: 'appliedAt', label: 'Applied on', type: 'date', value: r.appliedAt || '' },
+    { k: 'received', label: 'Amount received ($)', type: 'number', value: r.received || '' },
+    { k: 'notes', label: 'Notes', type: 'textarea', full: true, value: r.notes || '' },
+  ], onSave(v) {
+    v.amount = num(v.amount); v.received = num(v.received);
+    if (v.status === 'applied' && !v.appliedAt) v.appliedAt = ymd(new Date());
+    if (v.status === 'approved' && !r.approvedAt) v.approvedAt = ymd(new Date());
+    if (v.status === 'paid' && !r.paidAt) v.paidAt = ymd(new Date());
+    if (isNew) { j.rebates = j.rebates || []; j.rebates.push({ id: uid(), ...v, createdAt: iso(new Date()) }); hist(j, `Rebate added: ${rebateProgram(v).name}`); }
+    else { const was = r.status; Object.assign(r, v); if (was !== v.status) hist(j, `${rebateProgram(r).name} → ${REBATE_ST[v.status][0]}`); }
+  } });
+}
+const findReb = el => { const j = byId('jobs', el.dataset.job); return { j, r: j && (j.rebates || []).find(x => x.id === el.dataset.id) }; };
+Object.assign(ACT, {
+  rebateSuggest: el => { const j = byId('jobs', el.dataset.job); if (!j) return; const n = suggestRebates(j); save(); render(); toast(n ? `${n} rebate${n > 1 ? 's' : ''} added` : 'No new rebates suggested for this project'); },
+  rebateNew: el => { const j = byId('jobs', el.dataset.job); if (j) rebateModal(j, null); },
+  rebateEdit: el => { const { j, r } = findReb(el); if (r) rebateModal(j, r); },
+  rebateFollow: el => { const { j, r } = findReb(el); if (!r) return; form({ title: `Follow up · ${esc(rebateProgram(r).name)}`, saveLabel: 'Log follow-up', fields: [{ k: 'text', label: 'What happened', type: 'textarea', full: true, required: true }, { k: 'next', label: 'Next follow-up', type: 'date', value: ymd(addDays(new Date(), 7)) }, { k: 'ref', label: 'Application / reference #', value: r.ref || '' }], onSave(v) { r.followUps = [{ ts: iso(new Date()), by: (tech(cloud.techId) || {}).name || me(), text: v.text }, ...(r.followUps || [])].slice(0, 100); r.nextFollowUp = v.next; if (v.ref) r.ref = v.ref; hist(j, `${rebateProgram(r).name} follow-up: ${v.text}`); const t = (db.tasks || []).find(x => x.id === r.fuTaskId && !x.done); if (t) { t.done = true; t.doneAt = iso(new Date()); } } }); },
+  rebatePrograms: () => {
+    const list = rebatePrograms();
+    modal({ title: 'Rebate programs', wide: true, body: `<p class="small muted">Day limit = how long the program usually takes from application to payment (0 = no tracking). Default amount is pre-filled on new rebates.</p><div class="table-wrap"><table><thead><tr><th>Program</th><th>Service</th><th>Paid to</th><th class="right">Days</th><th class="right">Default $</th></tr></thead><tbody>${list.map((p, i) => `<tr><td><input class="inp sm" style="max-width:none;width:100%" data-rp="${i}" data-f="name" value="${esc(p.name)}"></td><td><select class="inp sm" data-rp="${i}" data-f="division">${[['any', 'Any'], ...divOptions()].map(([k, v]) => `<option value="${k}" ${p.division === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td><td><select class="inp sm" data-rp="${i}" data-f="payee"><option value="nexis" ${p.payee === 'nexis' ? 'selected' : ''}>Nexis</option><option value="customer" ${p.payee === 'customer' ? 'selected' : ''}>Customer</option></select></td><td class="right"><input class="inp sm" style="width:70px" type="number" data-rp="${i}" data-f="days" value="${num(p.days)}"></td><td class="right"><input class="inp sm" style="width:90px" type="number" data-rp="${i}" data-f="amount" value="${num(p.amount) || ''}"></td></tr>`).join('')}</tbody></table></div><button class="btn sm mt" id="rpAdd">＋ Program</button>`,
+      foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="rpSave">Save</button>`,
+      onMount(bg, close) {
+        const draft = JSON.parse(JSON.stringify(list));
+        bg.addEventListener('input', e => { const el = e.target.closest('[data-rp]'); if (!el) return; const p = draft[+el.dataset.rp]; p[el.dataset.f] = ['days', 'amount'].includes(el.dataset.f) ? num(el.value) : el.value; });
+        bg.addEventListener('change', e => { const el = e.target.closest('[data-rp]'); if (!el) return; const p = draft[+el.dataset.rp]; p[el.dataset.f] = ['days', 'amount'].includes(el.dataset.f) ? num(el.value) : el.value; });
+        $('#rpAdd', bg).onclick = () => { const name = (prompt('Program name') || '').trim(); if (!name) return; draft.push({ key: 'p_' + uid().slice(0, 6), name, division: 'any', payee: 'customer', days: 60, amount: 0 }); db.settings.rebatePrograms = draft; save(); close(); ACT.rebatePrograms(); };
+        $('#rpSave', bg).onclick = () => { db.settings.rebatePrograms = draft; runLog('settings', `Rebate programs updated by ${me()}`); save(); close(); render(); toast('Programs saved'); };
+      } });
+  },
+});
+Object.assign(INPUT, {
+  rebateSt: el => { const { j, r } = findReb(el); if (!r) return; const was = r.status; r.status = el.value; const t = ymd(new Date());
+    if (el.value === 'applied' && !r.appliedAt) r.appliedAt = t; if (el.value === 'approved' && !r.approvedAt) r.approvedAt = t; if (el.value === 'paid' && !r.paidAt) { r.paidAt = t; if (!num(r.received)) r.received = num(r.amount); }
+    hist(j, `${rebateProgram(r).name}: ${REBATE_ST[was] ? REBATE_ST[was][0] : was} → ${REBATE_ST[r.status][0]}`); save(); render(); },
+});
+// Una tarea de seguimiento cuando un rebate pasa su tiempo usual (como los permisos).
+async function rebateSweep() {
+  for (const { j, r } of allRebates().filter(x => rebateLate(x.r))) {
+    if (r.fuTaskId && (db.tasks || []).some(t => t.id === r.fuTaskId)) continue;
+    if (cloud.on) { try { const { data: mine } = await cloud.sb.rpc('opsboss_lock', { p_key: `rebate-fu:${r.id}:${r.status}` }); if (!mine) continue; } catch (e) { continue; } }
+    const id = uid(), P = rebateProgram(r);
+    db.tasks.unshift({ id, title: `Follow up on ${P.name} for ${cust(j.customerId).name} — ${rebateDays(r)} days, usually ~${rebateLimit(r)}`, due: ymd(new Date()), assignee: '', done: false, customerId: j.customerId, link: { kind: 'job', id: j.id }, wf: 'Rebate follow-up', createdAt: iso(new Date()) });
+    r.fuTaskId = id; hist(j, `⏳ ${P.name} is past the usual ${rebateLimit(r)} days — follow-up task created`); save();
+  }
+}
+// Alertas, resumen diario y línea de tiempo.
+p4Alerts = (base => add => { base(add); allRebates().filter(x => rebateLate(x.r)).forEach(({ j, r }) => add({ key: 'reb:' + r.id + ':' + r.status, kind: 'Rebate late', sev: rebateDays(r) > rebateLimit(r) * 1.5 ? 'bad' : 'warn', title: `${rebateProgram(r).name} for ${cust(j.customerId).name} — ${rebateDays(r)} days (usually ~${rebateLimit(r)})`, text: `${j.number || ''}${canMoney() ? ' · ' + money(num(r.amount)) : ''}`, href: '#/rebates', age: rebateDays(r) })); })(p4Alerts);
+briefSignals = (base => () => { const out = base(); if (['owner', 'admin', 'office', 'ops', 'finance'].includes(myRole())) allRebates().filter(x => rebateLate(x.r)).forEach(({ j, r }) => { const c = cust(j.customerId); out.push({ id: 's' + out.length, key: 'rebate_late:' + r.id, type: 'late_rebate', ref: { kind: 'job', id: j.id }, title: `${rebateProgram(r).name} for ${String(c.name || '').split(/\s+/)[0]} is late`, firstName: String(c.name || '').split(/\s+/)[0], stage: REBATE_ST[r.status][0], days: rebateDays(r), value: canMoney() ? num(r.amount) : undefined, detail: `Usually ~${rebateLimit(r)} days`, canMessage: false, score: 62 }); }); return out.sort((a, b) => b.score - a.score).slice(0, 25).map((s, i) => ({ ...s, id: 's' + i })); })(briefSignals);
+custEvents = (base => c => { const ev = base(c); db.jobs.filter(j => j.customerId === c.id).forEach(j => (j.rebates || []).forEach(r => { const n = rebateProgram(r).name; [[r.appliedAt, '🏷', `${n} applied`], [r.approvedAt, '✓', `${n} approved`], [r.paidAt, '$', `${n} paid`]].forEach(([ts, ic, t]) => { if (ts) ev.push({ ts: String(ts), cat: 'money', ic, title: t, sub: `${j.number || ''}${canMoney() ? ' · ' + money(num(r.received || r.amount)) : ''}`, href: `#/job/${j.id}` }); }); (r.followUps || []).forEach(f => ev.push({ ts: f.ts, cat: 'money', ic: '☎', title: `${n} follow-up · ${f.by || ''}`, sub: f.text, href: '#/rebates' })); })); return ev.sort((a, b) => b.ts.localeCompare(a.ts)); })(custEvents);
 
 boot();
 })();

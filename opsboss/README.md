@@ -190,3 +190,12 @@ En **Home** (owner/admin, ventas, oficina/operaciones, finanzas) aparece **Today
 - Sin IA funciona con reglas. Con el asistente de IA activado (Settings → AI assistant), Claude ordena las prioridades y redacta los mensajes; solo recibe nombre de pila, etapa, días y montos — nunca teléfonos, correos ni direcciones — y nada se envía sin aprobación. Se actualiza cuando cambia lo pendiente (IA como mucho cada 30 minutos) y con **Refresh**.
 
 Prueba: `node opsboss/tests/briefing.js`.
+
+## Rebates e incentivos
+
+- **Rebates & incentives** (en More y en Money): por aplicar, esperando al programa (días vs. límite, ordenados por atraso), pagados, y cuánto tarda cada programa en la realidad (con 3+ casos pagados, su promedio pasa a ser su límite).
+- Programas incluidos (editables con **Programs**): Mass Save heat pump rebate (a Nexis, 60 días), Mass Save HEAT Loan (a Nexis, 30), SMART (al cliente, 90), ConnectedSolutions para baterías (al cliente, 60) y crédito fiscal federal (al cliente, solo papeleo).
+- En cada proyecto, pestaña **Rebates** → **＋ Suggested for this project**: HVAC agrega Mass Save y, si el financiamiento es HEAT Loan, el préstamo; solar agrega SMART, ConnectedSolutions si lleva batería, y el crédito fiscal.
+- Estados con fechas (aplicado, aprobado, pagado con monto recibido), seguimiento con número de referencia, una tarea automática y una alerta cuando un rebate se atrasa, y aparece en la línea de tiempo del cliente y en el resumen diario. Lo que se le debe a Nexis se ve en “Owed to Nexis”.
+
+Prueba: `node opsboss/tests/rebates.js`.
