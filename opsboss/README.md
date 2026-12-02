@@ -160,3 +160,10 @@ Prueba: `node opsboss/tests/commissions-photos.js`.
   - **Finanzas**: cuentas por cobrar, vencidas, comisiones por pagar y facturas de proveedor.
 - El menú muestra solo lo esencial de cada rol (6–7 opciones); lo demás queda en **More**.
 - **Money** reúne Finance, Invoices, Commissions, Purchasing, Accounting y Exceptions en un solo lugar.
+
+## Línea de tiempo del cliente y avance del proyecto
+
+- Cada cliente abre en **Timeline**: todo lo que pasó con él en un solo lugar — deals y cambios de etapa, notas, llamadas y mensajes registrados, estimados (creado, enviado, aprobado), proyectos y su historial, visitas agendadas, fotos por paquete, documentos, facturas y pagos, tareas y tickets. Filtros: Notes & calls, Sales, Projects, Money, Photos & docs. Arriba se registra una llamada, texto, visita o nota en un clic.
+- Cada proyecto muestra una **barra de avance** (paso actual, días en el paso, fecha en que llegó a cada paso), también en la línea de tiempo del cliente.
+
+Prueba: `node opsboss/tests/timeline.js`.
