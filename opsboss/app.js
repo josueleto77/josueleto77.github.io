@@ -2131,7 +2131,7 @@ const ACT = {
   addDep: el => { const j = projInit(byId('jobs', el.dataset.id)); form({ title: 'Depends on another project', fields: [{ k: 'projectId', label: 'Project that must go first', type: 'select', options: projOptions().filter(([id]) => id !== j.id), full: true }, { k: 'stage', label: 'Until it finishes stage (blank = until completed)', value: '', ph: 'e.g. install' }], onSave(v) { const o = db.jobs.find(x => x.id === v.projectId); if (!o) return false; const st = flowOf(o).find(s => s[0] === v.stage || s[1].toLowerCase() === String(v.stage).toLowerCase()); j.dependsOn.push({ projectId: o.id, stage: st ? st[0] : '' }); hist(j, `Depends on ${o.number}${st ? ' finishing ' + st[1] : ''}`); } }); },
   stageAdvance: el => {
     const j = projInit(byId('jobs', el.dataset.id)), f = flowOf(j), i = stageIdx(j), [k, l] = f[i], open = (j.ops.tasks[k] || []).filter(t => !t.done), bl = blockersOf(j);
-    const go = reason => { if (reason) j.ops.exceptions.push({ stage: l, reason, by: me(), ts: iso(new Date()) }); if (i === f.length - 1) { j.ops.closed = true; hist(j, `Project closed${reason ? ' (exception: ' + reason + ')' : ''}`); } else { j.ops.stage = f[i + 1][0]; hist(j, `Stage: ${l} → ${f[i + 1][1]}${reason ? ' (exception: ' + reason + ')' : ''}`); emit('job.status', 'job', j, { to: 'stage:' + f[i + 1][0] }); } save(); render(); };
+    const go = reason => { if (reason) j.ops.exceptions.push({ stage: l, reason, by: me(), ts: iso(new Date()) }); if (i === f.length - 1) { j.ops.closed = true; hist(j, `Project closed${reason ? ' (exception: ' + reason + ')' : ''}`); } else { j.ops.stage = f[i + 1][0]; j.ops.stageAt = iso(new Date()); hist(j, `Stage: ${l} → ${f[i + 1][1]}${reason ? ' (exception: ' + reason + ')' : ''}`); emit('job.status', 'job', j, { to: 'stage:' + f[i + 1][0] }); } save(); render(); };
     if (!open.length && !bl.length) return go('');
     modal({ title: 'Advance with exception?', body: `<p>${open.length ? `${open.length} task(s) in <b>${esc(l)}</b> are not done: ${open.map(t => esc(t.t)).join(', ')}.` : ''} ${bl.length ? `The project has ${bl.length} open blocker(s).` : ''}</p>${canApprove() || cloud.role === 'ops' ? '<label class="f">Reason (recorded in history)<textarea class="inp" id="excReason"></textarea></label>' : '<p class="small muted">Only Operations, Finance or Admin can authorize exceptions.</p>'}`, foot: `<button class="btn" data-dismiss>Cancel</button>${canApprove() || cloud.role === 'ops' ? '<button class="btn primary" id="excGo">Advance with exception</button>' : ''}`, onMount(bg, close) { const b = $('#excGo', bg); if (b) b.onclick = () => { const r = $('#excReason', bg).value.trim(); if (!r) { toast('A reason is required'); return; } close(); go(r); }; } });
   },
@@ -4806,6 +4806,92 @@ ROUTES.money = () => {
   return head('Money', 'Everything about money in one place') + `<div class="grid g3">${tiles.map(([k, ic, t, s]) => `<a class="card money-tile" href="#/${k}"><div class="card-b"><div class="money-ic">${ic}</div><div class="b">${t}</div><div class="small muted">${s}</div></div></a>`).join('')}</div>`;
 };
 Object.assign(ACT, { homeDeal: el => { const l = db.leads.find(x => x.id === el.dataset.id); if (!l) return; state.filters.pipe = leadPipe(l); PV().open = l.id; location.hash = '#/pipeline'; render(); } });
+
+/* ═════════════ Barra de avance del proyecto y línea de tiempo del cliente ═════════════ */
+// Cuándo entró el proyecto a cada etapa (del historial “Stage: A → B”).
+function stageDates(j) {
+  projInit(j); const f = flowOf(j), out = {};
+  [...(j.history || [])].reverse().forEach(h => { const m = /^Stage: (.+) → (.+?)(?: \(|$)/.exec(h.text || ''); if (m) { const s = f.find(x => x[1] === m[2]); if (s) out[s[0]] = h.ts; } });
+  if (f[0] && !out[f[0][0]]) out[f[0][0]] = j.createdAt || '';
+  return out;
+}
+function projProgress(j, compact) {
+  projInit(j); const f = flowOf(j); if (!f.length) return '';
+  const closed = j.ops.closed || j.status === 'completed' && stageIdx(j) === f.length - 1, cur = closed ? f.length : Math.max(0, stageIdx(j)), dates = stageDates(j);
+  const since = dates[f[cur] ? f[cur][0] : ''] || j.ops.stageAt, days = since ? Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 864e5)) : null;
+  const pct = Math.round(cur / f.length * 100);
+  return `<div class="pp ${compact ? 'compact' : ''}"><div class="pp-top"><span class="b">${closed ? '✓ Complete' : `Step ${cur + 1} of ${f.length}: ${esc(f[cur][1])}`}</span><span class="small muted">${closed ? '' : days != null ? `${days} day${days === 1 ? '' : 's'} in this step · ` : ''}${pct}%</span></div>
+    <div class="pp-steps">${f.map(([k, l], i) => `<div class="pp-step ${i < cur ? 'done' : i === cur ? 'cur' : ''}" title="${esc(l)}${dates[k] ? ' · ' + shortDay(ymd(new Date(dates[k]))) : ''}"><div class="pp-dot">${i < cur ? '✓' : i + 1}</div><div class="pp-lbl">${esc(l)}</div>${!compact && dates[k] && i <= cur ? `<div class="pp-date">${shortDay(ymd(new Date(dates[k])))}</div>` : ''}</div>`).join('')}</div></div>`;
+}
+// Barra de avance arriba de cada proyecto.
+const _jobV2 = ROUTES.job;
+ROUTES.job = id => { const html = _jobV2(id), j = db.jobs.find(x => x.id === id); if (!j) return html; const bar = `<div class="card mb"><div class="card-b">${projProgress(j)}</div></div>`; const i = html.indexOf('<div class="tabs'); return i > 0 ? html.slice(0, i) + bar + html.slice(i) : bar + html; };
+
+// ── Línea de tiempo: todo lo que pasó con el cliente, en un solo lugar ──
+const TL_KINDS = { note: ['📝', 'Note'], call: ['✆', 'Call'], sms: ['✉', 'Text'], email: ['@', 'Email'], visit: ['🏠', 'Visit'] };
+const TL_FILTERS = [['all', 'All'], ['talk', 'Notes & calls'], ['sales', 'Sales'], ['project', 'Projects'], ['money', 'Money'], ['files', 'Photos & docs']];
+function custEvents(c) {
+  const ev = [], add = (ts, cat, ic, title, sub, href) => { if (ts) ev.push({ ts: String(ts), cat, ic, title, sub: sub || '', href: href || '' }); };
+  add(c.createdAt, 'sales', '★', 'Became a customer', srcEN(c.source) ? `Source: ${srcEN(c.source)}` : '');
+  (c.log || []).forEach(x => { const k = TL_KINDS[x.kind] || TL_KINDS.note; add(x.ts, 'talk', k[0], `${k[1]}${x.by ? ' · ' + x.by : ''}`, x.text); });
+  (c.consentLog || []).forEach(x => add(x.ts, 'talk', '⚑', 'Communication preference', x.text));
+  db.leads.filter(l => l.customerId === c.id).forEach(l => {
+    add(l.createdAt, 'sales', '⇶', `Deal created: ${l.title || ''}`, [srcEN(l.source), money(l.value)].filter(Boolean).join(' · '), '#/pipeline');
+    (l.history || []).forEach(h => { if (/^Imported from HubSpot/.test(h.text || '')) return; const doc = /^Document uploaded/.test(h.text || ''); add(h.ts, doc ? 'files' : /^Stage /.test(h.text || '') ? 'sales' : 'talk', doc ? '📎' : /^Stage /.test(h.text || '') ? '→' : '📝', `${l.title || 'Deal'}${h.by ? ' · ' + h.by : ''}`, h.text, '#/pipeline'); });
+  });
+  db.estimates.filter(e => e.customerId === c.id).forEach(e => {
+    add(e.createdAt, 'sales', '✎', `Estimate ${e.number || ''} created`, e.title, `#/estimate/${e.id}`);
+    add(e.sentAt, 'sales', '✉', `Estimate ${e.number || ''} sent`, '', `#/estimate/${e.id}`);
+    add(e.approvedAt || e.signedAt, 'sales', '✍', `Estimate ${e.number || ''} approved`, e.signedBy ? `Signed by ${e.signedBy}` : '', `#/estimate/${e.id}`);
+  });
+  db.jobs.filter(j => j.customerId === c.id).forEach(j => {
+    add(j.createdAt, 'project', '⚒', `Project ${j.number || ''} created`, j.title, `#/job/${j.id}`);
+    (j.history || []).forEach(h => add(h.ts, /commission/i.test(h.text || '') ? 'money' : 'project', /^Stage/.test(h.text || '') ? '→' : '⚒', `${j.number || 'Project'}${h.by ? ' · ' + h.by : ''}`, h.text, `#/job/${j.id}`));
+    const byDay = {}; (j.reqPhotos || []).forEach(s => { const k = String(s.takenAt || '').slice(0, 10) + '|' + shotPack(j, s); (byDay[k] = byDay[k] || []).push(s); });
+    Object.entries(byDay).forEach(([k, list]) => add(list[0].takenAt, 'files', '📷', `${list.length} photo${list.length > 1 ? 's' : ''} · ${PHOTO_PACKS[k.split('|')[1]] || ''}`, `${j.number || ''} · ${list.slice(0, 3).map(s => s.label).join(', ')}${list.length > 3 ? '…' : ''}`, `#/photos/${j.id}`));
+    (j.docs || []).forEach(d => add(d.ts, 'files', '📎', `Document: ${d.name}`, `${j.number || ''}${d.byName ? ' · ' + d.byName : ''}`, `#/job/${j.id}`));
+    if (j.start && j.status !== 'unscheduled') add(j.start, 'project', '▦', `${j.status === 'completed' ? 'Work done' : 'Scheduled'}: ${j.title || ''}`, `${fDay(j.start)} · ${(j.techIds || []).map(x => (tech(x) || {}).name).filter(Boolean).join(', ') || 'unassigned'}`, `#/job/${j.id}`);
+  });
+  db.leads.filter(l => l.customerId === c.id).forEach(l => (l.docs || []).forEach(d => add(d.ts, 'files', '📎', `Document: ${d.name}`, `${l.title || ''}${d.byName ? ' · ' + d.byName : ''}`, '#/pipeline')));
+  db.invoices.filter(i => i.customerId === c.id).forEach(i => {
+    add(i.createdAt || i.date, 'money', '$', `Invoice ${i.number || ''}`, `${money2(invTotal(i))}${i.due ? ' · due ' + String(i.due).slice(0, 10) : ''}`, `#/invoice/${i.id}`);
+    (i.payments || []).forEach(p => add(p.date, 'money', '✓', `Payment received ${money2(num(p.amount))}`, `${i.number || ''}${p.method ? ' · ' + p.method : ''}`, `#/invoice/${i.id}`));
+  });
+  (db.tasks || []).filter(t => t.customerId === c.id).forEach(t => { if (t.done) add(t.doneAt || t.createdAt, 'talk', '☑', `Done: ${t.title}`, ''); else add(t.createdAt, 'talk', '☐', `Task: ${t.title}`, t.due ? `Due ${shortDay(t.due)}` : ''); });
+  (db.appts || []).filter(a => a.customerId === c.id).forEach(a => add(a.start, 'sales', '📅', `Visit ${a.status === 'cancelled' ? 'cancelled' : 'booked'}`, `${fDay(a.start)} ${fT(a.start)}${a.title ? ' · ' + a.title : ''}`));
+  (db.tickets || []).filter(t => t.customerId === c.id).forEach(t => add(t.createdAt, 'project', '🛠', `Service ticket: ${t.title || t.subject || ''}`, t.status || '', t.id ? `#/ticket/${t.id}` : ''));
+  return ev.sort((a, b) => b.ts.localeCompare(a.ts));
+}
+function custTimeline(c) {
+  const f = (state.tabs.tlf || 'all'), all = custEvents(c), list = all.filter(e => f === 'all' || e.cat === f), cap = state.tabs.tlMore === c.id ? 400 : 60;
+  const jobs = db.jobs.filter(j => j.customerId === c.id && j.status !== 'cancelled');
+  let day = '';
+  return `${jobs.length ? `<div class="grid ${jobs.length > 1 ? 'g2' : ''} mb">${jobs.map(j => `<div class="card"><div class="card-h"><h3><a href="#/job/${j.id}">${esc(j.number || '')}</a> · ${esc(j.title || '')}</h3>${divPill(j.division)}</div><div class="card-b">${projProgress(j, true)}</div></div>`).join('')}</div>` : ''}
+  <div class="card"><div class="card-b">
+    <form id="tlForm" class="tl-form"><select class="inp" name="kind" style="width:auto">${Object.entries(TL_KINDS).map(([k, [ic, l]]) => `<option value="${k}">${ic} ${l}</option>`).join('')}</select><input class="inp" name="text" placeholder="Log a call, text, visit or note…" style="flex:1"><button class="btn primary">Add</button></form>
+    <div class="tl-filters">${TL_FILTERS.map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="tlFilter" data-v="${k}">${l}<span class="muted"> ${k === 'all' ? all.length : all.filter(e => e.cat === k).length}</span></button>`).join('')}</div>
+    <div class="tl">${list.slice(0, cap).map(e => { const d = ymd(new Date(e.ts)), hdr = d !== day ? `<div class="tl-day">${new Date(e.ts).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</div>` : ''; day = d;
+      return `${hdr}<div class="tl-item tl-${e.cat}"><div class="tl-ic">${e.ic}</div><div class="tl-body"><div class="tl-title">${e.href ? `<a href="${e.href}">${esc(e.title)}</a>` : esc(e.title)}</div>${e.sub ? `<div class="small muted tl-sub">${esc(e.sub)}</div>` : ''}</div><div class="small muted">${/T\d/.test(e.ts) && !/T00:00(:00(\.0+)?)?(Z|[+-]00:?00)?$/.test(e.ts) && new Date(e.ts).getHours() + new Date(e.ts).getMinutes() > 0 ? fT(e.ts) : ''}</div></div>`; }).join('') || '<div class="empty">Nothing here yet.</div>'}
+    ${list.length > cap ? `<button class="btn sm mt" data-act="tlMore" data-id="${c.id}">Show ${list.length - cap} older</button>` : ''}</div>
+  </div></div>`;
+}
+const _custV3 = ROUTES.customer;
+ROUTES.customer = id => {
+  const c = byId('customers', id); if (!c) return _custV3(id);
+  if (!state.tabs.cust) state.tabs.cust = 'timeline';
+  let html = _custV3(id); const on = state.tabs.cust === 'timeline';
+  html = html.replace('<div class="tabs">', `<div class="tabs"><button data-act="tab" data-t="cust" data-v="timeline" class="${on ? 'on' : ''}">🕒 Timeline</button>`);
+  return on ? html + custTimeline(c) : html;
+};
+ROUTES['customer:after'] = (prev => id => {
+  if (prev) prev(id);
+  const f = $('#tlForm'), c = byId('customers', id); if (!f || !c) return;
+  f.onsubmit = ev => { ev.preventDefault(); const t = f.text.value.trim(); if (!t) return; c.log = [{ ts: iso(new Date()), by: (tech(cloud.techId) || {}).name || me(), kind: f.kind.value, text: t }, ...(c.log || [])].slice(0, 500); save(); render(); toast('Added to the timeline'); };
+})(ROUTES['customer:after']);
+Object.assign(ACT, {
+  tlFilter: el => { state.tabs.tlf = el.dataset.v; render(); },
+  tlMore: el => { state.tabs.tlMore = el.dataset.id; render(); },
+});
 
 boot();
 })();
