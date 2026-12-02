@@ -534,3 +534,15 @@ tr.prow-late td{background:var(--bad-soft)}
 .setup-row.done .b{color:var(--muted)}
 .setup-banner{text-decoration:none;color:var(--text);border-color:var(--brand-2)}
 .setup-banner:hover{box-shadow:0 4px 14px rgba(79,70,229,.15)}
+
+/* Daily briefing */
+.brief{border-color:var(--brand-2);background:linear-gradient(180deg,var(--brand-soft),var(--panel) 120px)}
+.brief-head{font-size:17px;font-weight:800;margin-bottom:4px}
+.brief-list{margin:10px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:8px}
+.brief-list li a{color:var(--text);text-decoration:none}
+.brief-list li a:hover{color:var(--brand)}
+.brief-list li.done{opacity:.5}
+.brief-drafts{margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+.brief-draft{padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--panel);margin-bottom:8px}
+.brief-draft textarea{margin-top:6px;width:100%;font-size:13px}
+.setup-banner{display:block}

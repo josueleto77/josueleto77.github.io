@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 // finance (to "comp" / settings "private"), and rows rejected by the server are reverted instead of retried.
 // Run: serve the repo root on :8765 (python3 -m http.server 8765) then `node opsboss/tests/roles.js`.
 const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode = 1; } else console.log('ok  -', m); };
-const settings = { company: 'Nexis Power', taxRate: 0, counters: {}, laborRate: 45, photoReqs: { solar: ['Front of house'] }, wfSeeded: true };
+const settings = { aiEnabled: true, company: 'Nexis Power', taxRate: 0, counters: {}, laborRate: 45, photoReqs: { solar: ['Front of house'] }, wfSeeded: true };
 const baseRows = role => [
   { coll: 'settings', id: 'main', data: settings },
   { coll: 'techs', id: 't1', data: { id: 't1', name: 'Sub Crew', email: 'me@test.local', division: 'solar', color: '#111' } },
@@ -137,7 +137,15 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   assert(/Upload documents/.test(await p.textContent('#view')), 'project has a Documents tab');
   assert(!errs.length, 'sales: no page errors ' + errs.join(' | ')); await p.close();
   // owner: invite users from Team
-  ({ p, errs } = await session(b, 'owner'));
+  ({ p, errs } = await session(b, 'owner', [], null, [{ ...lead, data: { ...lead.data, createdAt: new Date(Date.now() - 3 * 864e5).toISOString() } }]));
+  // AI daily briefing (function mocked): the app sends only minimal signals and shows the AI's priorities
+  let aiBody = null;
+  await p.route('**/functions/v1/opsboss-ai', r => { aiBody = JSON.parse(r.request().postData() || '{}'); r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, result: { headline: 'AI headline: call Maria first', summary: 'One new lead is waiting.', priorities: [{ signal_id: 's0', title: 'Call Maria today', why: 'New lead waiting 3 days', action: 'Call now' }], drafts: [{ signal_id: 's0', channel: 'sms', text: 'Hi Maria, thanks for contacting Nexis Power!' }] } }) }); });
+  await p.evaluate(() => { try { Object.keys(localStorage).filter(k => k.startsWith('opsboss.brief')).forEach(k => localStorage.removeItem(k)); } catch (e) {} location.hash = '#/home'; }); await p.waitForTimeout(300);
+  await p.click('[data-act=briefRefresh]'); await p.waitForTimeout(1200);
+  const bc = await p.textContent('#briefCard');
+  assert(/AI headline: call Maria first/.test(bc) && /Call Maria today/.test(bc) && /AI/.test(bc), 'Home briefing shows the AI version when AI is on');
+  assert(aiBody && aiBody.action === 'briefing' && aiBody.signals.length && !JSON.stringify(aiBody).includes('555') && !/@/.test(JSON.stringify(aiBody.signals)), 'briefing sends minimal signals (no phone or email)');
   await p.evaluate(() => location.hash = '#/team'); await p.waitForTimeout(600);
   assert(await p.$('[data-act=inviteUser]') && /Give app access/.test(await p.textContent('#view')), 'Team page offers Invite user and Give app access');
   await p.click('[data-act=inviteUser]'); await p.waitForTimeout(200);

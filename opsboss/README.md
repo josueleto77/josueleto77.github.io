@@ -181,3 +181,12 @@ Prueba: `node opsboss/tests/timeline.js`.
 **Setup** (owner/admin, en More) muestra los pasos esenciales y opcionales con su estado y un botón a cada lugar: datos de la empresa, equipo y accesos, pipelines, HubSpot, HighLevel, Google Calendar, planes de comisión, fotos, QuickBooks, Stripe e IA. El inicio del dueño muestra un aviso mientras falten pasos.
 
 Prueba: `node opsboss/tests/permits.js`.
+
+## Asistente diario (Today’s briefing)
+
+En **Home** (owner/admin, ventas, oficina/operaciones, finanzas) aparece **Today’s briefing**:
+- **Prioridades del día** según el rol: leads nuevos sin contactar, próximos pasos vencidos, deals atorados más del límite de su etapa, permisos atrasados, proyectos sin agendar o bloqueados, facturas vencidas y tareas vencidas. Una sola entrada por cliente/proyecto, la más urgente. Cada una lleva al registro.
+- **Mensajes de seguimiento listos para aprobar**, en el idioma del cliente. Se pueden editar; **Approve** crea la tarea “Send SMS” (y se envía por HighLevel si el envío automático está activo), y queda en la línea de tiempo del cliente. **Skip** lo descarta por hoy.
+- Sin IA funciona con reglas. Con el asistente de IA activado (Settings → AI assistant), Claude ordena las prioridades y redacta los mensajes; solo recibe nombre de pila, etapa, días y montos — nunca teléfonos, correos ni direcciones — y nada se envía sin aprobación. Se actualiza cuando cambia lo pendiente (IA como mucho cada 30 minutos) y con **Refresh**.
+
+Prueba: `node opsboss/tests/briefing.js`.
