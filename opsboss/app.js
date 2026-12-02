@@ -5022,5 +5022,95 @@ ROUTES['setup:after'] = async () => {
 const _homeOwnerV1 = homeOwner;
 homeOwner = () => { const html = _homeOwnerV1(); if (!canAdmin()) return html; const req = setupSteps().filter(x => !x.opt), left = req.filter(x => x.ok === false).length; if (!left) return html; const banner = `<a class="card mb setup-banner" href="#/setup"><div class="card-b row" style="justify-content:space-between;gap:12px"><span><b>Finish setting up OpsBoss</b> · ${left} essential step${left > 1 ? 's' : ''} left</span><span class="btn sm primary">Open Setup</span></div></a>`; const i = html.indexOf('<div class="grid g4 mb">'); return i > 0 ? html.slice(0, i) + banner + html.slice(i) : banner + html; };
 
+/* ═════════════ Asistente diario: prioridades del día y mensajes de seguimiento listos para aprobar ═════════════ */
+// Señales del día según el rol, con lo que la persona ya puede ver. Sin teléfonos, correos ni direcciones.
+function briefSignals() {
+  const r = myRole(), sales = r === 'sales', tid = cloud.techId, out = [], today = ymd(new Date());
+  const mineLead = l => !sales || !cloud.on || !tid || l.owner === tid || String(l.createdBy || '').toLowerCase() === me();
+  const first = c => String(c.name || '').split(/\s+/)[0];
+  const push = s => out.push({ id: 's' + out.length, ...s });
+  if (['owner', 'admin', 'sales', 'office', 'ops'].includes(r)) {
+    const open = db.leads.filter(l => mineLead(l) && !CLOSED.includes(l.stage));
+    open.filter(l => ['new', 'warm'].includes(l.stage) && (Date.now() - new Date(l.createdAt || Date.now())) / 36e5 >= 24).forEach(l => { const c = cust(l.customerId); push({ type: 'new_lead_not_contacted', ref: { kind: 'lead', id: l.id }, customerId: c.id, title: `${first(c)} — new lead not contacted`, firstName: first(c), lang: c.lang, stage: leadStageName(l), days: Math.floor((Date.now() - new Date(l.createdAt)) / 864e5), value: num(l.value), detail: srcEN(l.source), canMessage: true, score: 90 + num(l.value) / 1e4 }); });
+    open.filter(l => leadLate(l)).forEach(l => { const c = cust(l.customerId), n = leadNext(l); push({ type: 'overdue_next_step', ref: { kind: 'lead', id: l.id }, customerId: c.id, title: `${first(c)} — ${n.text}`, firstName: first(c), lang: c.lang, stage: leadStageName(l), days: daysIn(l), value: num(l.value), detail: `Next step was due ${n.due}`, canMessage: true, score: 70 + num(l.value) / 1e4 }); });
+    open.filter(l => ageCls(l) === 'bad' && !leadLate(l)).forEach(l => { const c = cust(l.customerId); push({ type: 'stuck_deal', ref: { kind: 'lead', id: l.id }, customerId: c.id, title: `${first(c)} — stuck in ${leadStageName(l)}`, firstName: first(c), lang: c.lang, stage: leadStageName(l), days: daysIn(l), value: num(l.value), detail: `Usually ${stageLimit(l)} days in this stage`, canMessage: true, score: 50 + num(l.value) / 1e4 }); });
+  }
+  if (['owner', 'admin', 'office', 'ops'].includes(r)) {
+    db.permits.filter(p => permitLate(p)).forEach(p => { const j = db.jobs.find(x => x.id === p.jobId), c = j ? cust(j.customerId) : {}; push({ type: 'late_permit', ref: { kind: 'job', id: p.jobId }, title: `${p.type} with ${p.jurisdiction || 'the town'} is late`, firstName: first(c), stage: p.type, days: permitDays(p), detail: `Usually ~${permitSla(p)} days${(p.followUps || [])[0] ? ' · last follow-up ' + String(p.followUps[0].ts).slice(0, 10) : ''}`, canMessage: false, score: 65 }); });
+    db.jobs.filter(j => (j.status === 'unscheduled' || !j.start) && !['cancelled', 'completed'].includes(j.status) && daysSince(j.createdAt || new Date()) >= 3).forEach(j => { const c = cust(j.customerId); push({ type: 'project_not_scheduled', ref: { kind: 'job', id: j.id }, customerId: c.id, title: `${j.number || ''} ${first(c)} — not scheduled yet`, firstName: first(c), lang: c.lang, stage: stageLabel(j), days: daysSince(j.createdAt || new Date()), detail: j.title, canMessage: false, score: 55 }); });
+    db.jobs.filter(j => { projInit(j); return (j.blockers || []).some(b => !b.resolvedAt); }).forEach(j => { const c = cust(j.customerId), b = j.blockers.find(x => !x.resolvedAt); push({ type: 'blocked_project', ref: { kind: 'job', id: j.id }, title: `${j.number || ''} blocked`, firstName: first(c), stage: stageLabel(j), days: daysSince(b.createdAt || b.ts || new Date()), detail: b.reason, canMessage: false, score: 75 }); });
+  }
+  if (canMoney() && ['owner', 'admin', 'finance', 'office'].includes(r)) {
+    db.invoices.filter(i => invStatus(i) === 'overdue' && !i.disputed).forEach(i => { const c = cust(i.customerId); push({ type: 'overdue_invoice', ref: { kind: 'invoice', id: i.id }, customerId: c.id, title: `${i.number || ''} ${first(c)} — overdue`, firstName: first(c), lang: c.lang, stage: 'Invoice overdue', days: Math.floor((Date.now() - parseLocal(String(i.due).slice(0, 10))) / DAY), value: Math.round(invBal(i)), detail: `Balance ${money(invBal(i))}`, canMessage: true, score: 60 + invBal(i) / 1e4 }); });
+  }
+  (db.tasks || []).filter(t => !t.done && t.due && t.due < today && (!cloud.on || !tid || !['sales', 'tech', 'sub'].includes(r) || t.assignee === tid)).slice(0, 10).forEach(t => push({ type: 'overdue_task', ref: { kind: 'task', id: t.id }, title: t.title.replace(/\S+@\S+/g, ''), days: Math.floor((sod(new Date()) - parseLocal(t.due)) / DAY), detail: '', canMessage: false, score: 40 }));
+  // Un solo punto por registro: el más urgente.
+  const best = new Map(); out.forEach(x => { const k = x.ref.kind + ':' + x.ref.id, b = best.get(k); if (!b || x.score > b.score) best.set(k, x); });
+  return [...best.values()].sort((a, b) => b.score - a.score).slice(0, 25).map((s, i) => ({ ...s, id: 's' + i, key: s.type + ':' + s.ref.id }));
+}
+// Borradores sin IA (plantillas cortas).
+function briefTemplate(s) {
+  const co = db.settings.company || 'Nexis Power', es = s.lang === 'es', n = s.firstName || (es ? 'hola' : 'there');
+  if (s.type === 'overdue_invoice') return es ? `Hola ${n}, le recordamos que tiene un saldo pendiente con ${co}. Si ya lo pagó, gracias y por favor ignore este mensaje. ¿Le ayudamos con algo? — ${co}` : `Hi ${n}, a friendly reminder that there’s an open balance on your ${co} invoice. If you’ve already paid, thank you — please ignore this. Anything we can help with? — ${co}`;
+  if (s.type === 'new_lead_not_contacted') return es ? `Hola ${n}, gracias por contactar a ${co}. ¿Cuándo es un buen momento para llamarle y ver su proyecto? — ${co}` : `Hi ${n}, thanks for reaching out to ${co}! When is a good time for a quick call about your project? — ${co}`;
+  return es ? `Hola ${n}, le escribimos de ${co} para dar seguimiento a su proyecto. ¿Tiene alguna pregunta o le parece bien que hablemos esta semana? — ${co}` : `Hi ${n}, just checking in from ${co} about your project. Any questions, or would a quick call this week work? — ${co}`;
+}
+function briefLocal(signals) {
+  return { headline: signals.length ? `${signals.length} thing${signals.length > 1 ? 's' : ''} need${signals.length > 1 ? '' : 's'} attention today` : 'All clear today 🎉', summary: '', source: 'rules',
+    priorities: signals.slice(0, 8).map(s => ({ signal_id: s.id, title: s.title, why: [s.stage, s.days ? `${s.days} day${s.days === 1 ? '' : 's'}` : '', s.detail].filter(Boolean).join(' · '), action: { new_lead_not_contacted: 'Call or text today', overdue_next_step: 'Do the next step or set a new date', stuck_deal: 'Move it forward or mark it lost', late_permit: 'Call the town / utility and log the follow-up', project_not_scheduled: 'Put it on the schedule', blocked_project: 'Resolve the blocker', overdue_invoice: 'Send a reminder or call', overdue_task: 'Finish it or reschedule' }[s.type] || 'Review' })),
+    drafts: signals.filter(s => s.canMessage).slice(0, 6).map(s => ({ signal_id: s.id, channel: 'sms', text: briefTemplate(s) })) };
+}
+const briefKey = () => `opsboss.brief.${ymd(new Date())}.${myRole()}.${cloud.techId || ''}`;
+let briefState = null; // { at, signals, result, done:{}, loading, error }
+// Se rehace cuando cambia lo pendiente; la IA se vuelve a llamar como mucho cada 30 minutos.
+async function briefLoad(force) {
+  const signals = briefSignals(), sig = signals.map(x => x.key).join('|');
+  let c = null; try { c = JSON.parse(localStorage.getItem(briefKey()) || 'null'); } catch (e) { c = null; }
+  if (!force && c && c.result && c.sig === sig) { briefState = { ...c, signals }; return; }
+  const recentAi = c && c.result && c.result.source === 'ai' && Date.now() - new Date(c.at).getTime() < 30 * 60000;
+  briefState = { at: iso(new Date()), sig, signals, result: briefLocal(signals), done: (c && c.done) || (briefState && briefState.done) || {}, loading: false };
+  if (cloud.on && db.settings.aiEnabled && signals.length && (force || !recentAi)) {
+    briefState.loading = true; if ($('#briefCard')) $('#briefCard').outerHTML = briefCard();
+    try { const r = await aiCall({ action: 'briefing', role: myRole(), signals: signals.map(({ score, ref, customerId, key, ...x }) => x) }); briefState.result = { ...r.result, source: 'ai' }; }
+    catch (e) { briefState.error = e.message; }
+    briefState.loading = false;
+  }
+  else if (recentAi && !force) briefState.result = { ...briefLocal(signals), headline: c.result.headline, summary: c.result.summary };
+  try { localStorage.setItem(briefKey(), JSON.stringify({ at: briefState.at, sig, result: briefState.result, done: briefState.done })); } catch (e) { /* ignore */ }
+}
+const briefHref = s => !s ? '#/home' : s.ref.kind === 'lead' ? '#/pipeline' : s.ref.kind === 'job' ? `#/job/${s.ref.id}` : s.ref.kind === 'invoice' ? `#/invoice/${s.ref.id}` : '#/tasks';
+function briefCard() {
+  if (!briefState) return `<div class="card mb brief" id="briefCard"><div class="card-b small muted">Preparing today’s briefing…</div></div>`;
+  const { result: R, signals, done } = briefState, sig = id => signals.find(s => s.id === id), isDone = id => { const s = sig(id); return !!(s && done[s.key]); };
+  const drafts = (R.drafts || []).filter(d => sig(d.signal_id) && !isDone(d.signal_id));
+  return `<div class="card mb brief" id="briefCard"><div class="card-h"><h3>☀ Today’s briefing ${R.source === 'ai' ? '<span class="pill brand">AI</span>' : ''}</h3><div class="row" style="gap:6px">${briefState.loading ? '<span class="small muted">AI is writing…</span>' : ''}<button class="btn sm ghost" data-act="briefRefresh" title="Rebuild with the latest data">↻ Refresh</button></div></div><div class="card-b">
+    <div class="brief-head">${esc(R.headline || '')}</div>${R.summary ? `<p class="small">${esc(R.summary)}</p>` : ''}
+    ${briefState.error ? `<div class="small muted">AI not available (${esc(briefState.error)}) — showing the standard briefing.</div>` : ''}
+    <ol class="brief-list">${(R.priorities || []).map(p => { const s = sig(p.signal_id); return `<li class="${isDone(p.signal_id) ? 'done' : ''}"><a href="${briefHref(s)}" ${s && s.ref.kind === 'lead' ? `data-act="homeDeal" data-id="${s.ref.id}"` : ''}><b>${esc(p.title)}</b></a><div class="small muted">${esc(p.why)}</div><div class="small">→ ${esc(p.action)}</div></li>`; }).join('') || '<li class="small muted">Nothing urgent. Good day to move deals forward.</li>'}</ol>
+    ${drafts.length ? `<div class="brief-drafts"><div class="small b mb">Follow-up messages ready to approve <span class="muted">(${drafts.length})</span></div>${drafts.map(d => { const s = sig(d.signal_id); return `<div class="brief-draft"><div class="small"><b>${esc(s.title)}</b> · ${d.channel === 'email' ? 'Email' : 'Text'}</div><textarea class="inp" data-brief-text="${d.signal_id}" rows="3">${esc(d.text)}</textarea><div class="row mt" style="gap:6px;justify-content:flex-end"><button class="btn sm ghost" data-act="briefSkip" data-id="${d.signal_id}">Skip</button><button class="btn sm primary" data-act="briefApprove" data-id="${d.signal_id}" data-ch="${d.channel}">✓ Approve</button></div></div>`; }).join('')}<p class="small muted">Approved messages go to Tasks as “Send SMS / email”${db.settings.outboundLive ? ' and are sent through HighLevel when connected' : ' (automatic sending is in test mode — send them from the task)'}.</p></div>` : ''}
+  </div></div>`;
+}
+function briefMark(id) { const s = briefState.signals.find(x => x.id === id); if (s) briefState.done[s.key] = true; try { const c = JSON.parse(localStorage.getItem(briefKey()) || '{}'); c.done = briefState.done; localStorage.setItem(briefKey(), JSON.stringify(c)); } catch (e) { /* ignore */ } }
+Object.assign(ACT, {
+  briefRefresh: () => { try { localStorage.removeItem(briefKey()); } catch (e) { /* ignore */ } briefState = null; render(); },
+  briefSkip: el => { briefMark(el.dataset.id); if ($('#briefCard')) $('#briefCard').outerHTML = briefCard(); },
+  briefApprove: el => {
+    const s = briefState.signals.find(x => x.id === el.dataset.id), ta = $(`[data-brief-text="${el.dataset.id}"]`), body = ta ? ta.value.trim() : ''; if (!s || !body) return;
+    const c = s.customerId ? cust(s.customerId) : null; if (!c || !c.id) { toast('No customer on this item'); return; }
+    const ch = el.dataset.ch === 'email' ? 'email' : 'sms';
+    const t = { id: uid(), type: 'message', channel: ch, body, title: `${ch === 'email' ? 'Send email' : 'Send SMS'} to ${c.name}`, due: ymd(new Date()), assignee: cloud.techId || '', done: false, customerId: c.id, link: s.ref.kind === 'task' ? null : { kind: s.ref.kind, id: s.ref.id }, wf: 'Daily briefing', createdAt: iso(new Date()), approvedBy: me() };
+    db.tasks.unshift(t);
+    c.log = [{ ts: iso(new Date()), by: (tech(cloud.techId) || {}).name || me(), kind: ch, text: `Approved follow-up (${ch.toUpperCase()}): ${body}` }, ...(c.log || [])].slice(0, 500);
+    if (typeof ghlOn === 'function' && ghlOn() && db.settings.outboundLive && !(c.consent && c.consent[ch] === false)) ghlSend(c, ch === 'email' ? 'Email' : 'SMS', body, db.settings.company).then(() => { t.done = true; t.doneAt = iso(new Date()); t.sentVia = 'highlevel'; save(); toast('Sent through HighLevel ✓'); }).catch(e => toast('Not sent: ' + e.message));
+    runLog('brief.message', `Daily briefing: ${ch.toUpperCase()} to ${c.name} approved by ${me()}`);
+    briefMark(s.id); save(); if ($('#briefCard')) $('#briefCard').outerHTML = briefCard(); toast('Message approved');
+  },
+});
+// En el inicio de owner/admin, vendedores, oficina/operaciones y finanzas.
+const _homeRouteV1 = ROUTES.home;
+ROUTES.home = () => { const html = _homeRouteV1(); if (['tech', 'sub'].includes(myRole())) return html; const i = html.indexOf('<div class="grid g4 mb">'); return i > 0 ? html.slice(0, i) + briefCard() + html.slice(i) : html + briefCard(); };
+const _homeAfterV1 = ROUTES['home:after'];
+ROUTES['home:after'] = async () => { if (_homeAfterV1) _homeAfterV1(); if (['tech', 'sub'].includes(myRole())) return; if (!briefState || briefState.key !== briefKey()) { await briefLoad(false); briefState.key = briefKey(); } if ($('#briefCard')) $('#briefCard').outerHTML = briefCard(); };
+
 boot();
 })();

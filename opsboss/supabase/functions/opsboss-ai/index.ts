@@ -3,6 +3,9 @@
 //   { action: 'summarize', jobId }                       → resumen del expediente, riesgos, próximas acciones, datos faltantes
 //   { action: 'extract', jobId, kind, mediaType, data }  → extrae datos de un documento (PDF o foto) para revisión
 //   { action: 'draft', jobId, kind, lang?, instruction? } → borrador de mensaje al cliente (no se envía)
+//   { action: 'briefing', role, signals[] }              → resumen del día: prioridades ordenadas y borradores de
+//                                                          seguimiento para aprobar. Las señales las arma la app con lo que
+//                                                          la persona ya puede ver (solo nombre de pila, etapa, días, montos).
 // La IA solo propone: nada se guarda ni se envía sin que una persona lo apruebe en OpsBoss.
 // Datos mínimos: el servidor arma el contexto; nunca envía teléfono, correo, dirección, notas de acceso,
 // firmas, fotos ni tarifas/comisiones individuales. Los montos solo van para roles con acceso a finanzas.
@@ -134,6 +137,23 @@ const DRAFT_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['subject', 'sms', 'email', 'needs_approval', 'notes_for_staff'],
   properties: { subject: { type: 'string' }, sms: { type: 'string' }, email: { type: 'string' }, needs_approval: { type: 'array', items: { type: 'string' } }, notes_for_staff: { type: 'string' } },
 };
+const BRIEF_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['headline', 'summary', 'priorities', 'drafts'],
+  properties: {
+    headline: { type: 'string' }, summary: { type: 'string' },
+    priorities: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['signal_id', 'title', 'why', 'action'], properties: { signal_id: { type: 'string' }, title: { type: 'string' }, why: { type: 'string' }, action: { type: 'string' } } } },
+    drafts: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['signal_id', 'channel', 'text'], properties: { signal_id: { type: 'string' }, channel: { type: 'string', enum: ['sms', 'email'] }, text: { type: 'string' } } } },
+  },
+};
+// Limpia las señales que manda la app: solo campos conocidos, textos cortos, sin datos de contacto.
+function cleanSignals(raw: unknown): Rec[] {
+  if (!Array.isArray(raw)) return [];
+  const s = (v: unknown, max = 160) => String(v ?? '').replace(/\S+@\S+/g, '[email]').replace(/(?<!\d)(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g, '[number]').slice(0, max);
+  return raw.slice(0, 30).map((x: Rec, i) => ({
+    signal_id: s(x.id || 's' + i, 20), type: s(x.type, 40), title: s(x.title), first_name: s(x.firstName, 40), language: s(x.lang, 5),
+    stage: s(x.stage, 80), days: n(x.days), value: x.value != null ? n(x.value) : undefined, detail: s(x.detail, 240), customer_message_ok: !!x.canMessage,
+  }));
+}
 const DRAFT_KINDS: Record<string, string> = {
   status_update: 'a friendly project status update: where the project is, what happens next, and what (if anything) we need from the customer',
   payment_reminder: 'a polite payment reminder for any open balance; do not threaten, do not offer discounts or new terms',
@@ -159,15 +179,24 @@ Deno.serve(async (req) => {
   let body: Rec = {};
   try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400); }
   const { action, jobId } = body;
-  if (!['summarize', 'extract', 'draft'].includes(action)) return json({ error: 'unknown_action' }, 400);
-  const pc = jobId ? await projectContext(String(jobId), role) : null;
-  if (!pc) return json({ error: 'not_found' }, 404);
-  const { job, ctx } = pc;
-
+  if (!['summarize', 'extract', 'draft', 'briefing'].includes(action)) return json({ error: 'unknown_action' }, 400);
   const client = new Anthropic({ apiKey: API_KEY });
   let schema: Rec, content: Anthropic.Beta.Messages.BetaContentBlockParam[], effort: 'low' | 'medium' | 'high' = 'medium';
+
+  // Resumen del día: no usa un proyecto, usa las señales de la persona.
+  let job: Rec = { number: 'briefing' }, ctx: Rec = {};
+  if (action === 'briefing') {
+    const signals = cleanSignals(body.signals);
+    const who = String(body.role || role);
+    schema = BRIEF_SCHEMA; effort = 'low';
+    content = [{ type: 'text', text: `<today>${new Date().toISOString().slice(0, 10)}</today>\n<user_role>${who}</user_role>\n<signals>\n${JSON.stringify(signals, null, 1)}\n</signals>\n\nWrite this person's morning briefing. headline: one sentence on the most important thing today. summary: two or three sentences. priorities: the 3-8 signals that matter most for this role today, most important first, using each signal's exact signal_id; title short, why one sentence from the facts, action the concrete next step. drafts: a short friendly follow-up text (SMS under 300 characters, no links) only for signals with customer_message_ok=true where reaching out today makes sense, addressed by first name, in the signal's language (en default, es = Spanish, pt = Portuguese), signed "${settings.company || 'Nexis Power'}". Never promise prices, discounts, dates or terms that are not in the data. Use only the signals given.` }];
+  } else {
+  const pc = jobId ? await projectContext(String(jobId), role) : null;
+  if (!pc) return json({ error: 'not_found' }, 404);
+  job = pc.job; ctx = pc.ctx;
+  }
   const data = `<project_data>\n${JSON.stringify(ctx, null, 1)}\n</project_data>`;
-  if (action === 'summarize') {
+  if (action === 'briefing') { /* ya armado */ } else if (action === 'summarize') {
     schema = SUMMARY_SCHEMA;
     content = [{ type: 'text', text: `${data}\n\nSummarize this project for the team. "sales", "operations" and "finance" are one or two sentences each about that status${ctx.finance ? '' : ' (finance figures are not available to this user — say only what the data shows)'}. List real risks only. Next actions: the 3-6 most useful, each with who should do it (a role, e.g. "Operations", "Finance", "Sales rep") and needs_approval=true when it touches price, scope, payment, dates or a customer commitment. Missing info: required data that is empty or absent for this service and stage (permits, specs, serial numbers, photos, financing documents, sign-off) and why it matters.` }];
   } else if (action === 'extract') {
@@ -213,6 +242,11 @@ Deno.serve(async (req) => {
     const text = response.content.filter((b) => b.type === 'text').map((b) => (b as Anthropic.Beta.Messages.BetaTextBlock).text).join('');
     let result: Rec;
     try { result = JSON.parse(text); } catch { run.status = 'error'; run.detail += ' · unreadable answer'; await logRun(run); return json({ error: 'parse', message: 'The AI answer could not be read. Try again.' }, 502); }
+    if (action === 'briefing') {
+      const ids = new Set(cleanSignals(body.signals).map((x) => x.signal_id));
+      result.priorities = (result.priorities || []).filter((x: Rec) => ids.has(x.signal_id));
+      result.drafts = (result.drafts || []).filter((x: Rec) => ids.has(x.signal_id));
+    }
     if (action === 'extract') {
       const allowed = new Map([...(SPEC_FIELDS[job.division] || []), ...(EXTRA_FIELDS[String(body.kind)] || [])].map(([k, l]) => [k, l]));
       result.fields = (result.fields || []).filter((x: Rec) => allowed.has(x.key)).map((x: Rec) => ({ ...x, label: allowed.get(x.key) }));
