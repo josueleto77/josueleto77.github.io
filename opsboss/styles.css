@@ -546,3 +546,4 @@ tr.prow-late td{background:var(--bad-soft)}
 .brief-draft{padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--panel);margin-bottom:8px}
 .brief-draft textarea{margin-top:6px;width:100%;font-size:13px}
 .setup-banner{display:block}
+.portal-miss{display:inline-flex;align-items:center;gap:4px;margin:4px 10px 0 0;font-weight:600}

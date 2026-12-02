@@ -199,3 +199,11 @@ Prueba: `node opsboss/tests/briefing.js`.
 - Estados con fechas (aplicado, aprobado, pagado con monto recibido), seguimiento con número de referencia, una tarea automática y una alerta cuando un rebate se atrasa, y aparece en la línea de tiempo del cliente y en el resumen diario. Lo que se le debe a Nexis se ve en “Owed to Nexis”.
 
 Prueba: `node opsboss/tests/rebates.js`.
+
+## Portales de permisos e interconexión
+
+En **Permits** hay un directorio de portales:
+- **Utilities** (verificados): Eversource MA (PowerClerk con el usuario de eversource.com; emdg@ / wmdg@eversource.com), mapa de capacidad de Eversource, National Grid MA (System Data Portal; el login de la aplicación en línea no está confirmado — confirmar con distributed.generation@nationalgrid.com y guardarlo), Unitil (formulario en línea; generator@unitil.com) y la guía de interconexión de mass.gov.
+- **Municipios** verificados: Boston (ISD), Danvers, Amherst, Milton, Gloucester y Norfolk. Para cualquier otro municipio de MA: **🔍 Find portal** (búsqueda) y **＋ Save link** — queda guardado para todo el equipo (owner, admin, operaciones, oficina).
+- Cada permiso muestra **↗ Portal** si su municipio / utility tiene link, o Find / Save si no. Arriba se listan los municipios de permisos abiertos que todavía no tienen link.
+- Se guarda el link y con qué cuenta se entra, **nunca contraseñas** (la app rechaza textos con “password”).

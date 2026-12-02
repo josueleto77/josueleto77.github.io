@@ -227,3 +227,9 @@ begin
   return true;
 end;
 $$;
+
+-- Portales de permisos e interconexión guardados por el equipo (coll "portals": nombre, link, cómo entrar — nunca contraseñas).
+alter table public.opsboss_records drop constraint if exists opsboss_records_coll_check;
+alter table public.opsboss_records add constraint opsboss_records_coll_check check (coll = any (array[
+  'settings','customers','leads','estimates','jobs','invoices','plans','permits','pricebook','techs','activity','workflows','tasks','pos','bills',
+  'ledger','exceptions','runs','alerts','appts','tickets','warranties','comp','enrollments','portals']));

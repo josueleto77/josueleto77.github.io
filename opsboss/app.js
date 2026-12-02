@@ -277,7 +277,7 @@ function migrateEn(d) {
 
 /* ───────────── Nube (Supabase) ───────────── */
 const CFG = window.OPSBOSS_CONFIG || {};
-const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'enrollments'];
+const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'portals', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'enrollments'];
 const TABLE = 'opsboss_records';
 const ROLE_LABEL = { owner: 'Owner', admin: 'Admin (direction)', sales: 'Sales', ops: 'Operations', purchasing: 'Purchasing', finance: 'Finance', office: 'Office', tech: 'Field technician', sub: 'Subcontractor' };
 const cloud = { on: false, sb: null, user: null, role: null, shadow: new Map(), timer: null, busy: false, again: false, pendingRender: false };
@@ -4925,7 +4925,7 @@ function permitRow(p) {
     <td style="min-width:150px">${permitWaiting(p) ? `<div class="small ${late ? 'down b' : ''}">${d} of ~${sla} days${late ? ' · late' : ''}</div><div class="progress"><div style="width:${pct}%;background:${late ? 'var(--bad)' : pct > 75 ? 'var(--warn)' : 'var(--ok)'}"></div></div>` : p.status === 'approved' || p.status === 'passed' ? `<span class="small up">${p.approvedAt ? 'Approved ' + shortDay(p.approvedAt) : 'Approved'}${p.submitted && p.approvedAt ? ` · ${Math.round((parseLocal(p.approvedAt) - parseLocal(p.submitted)) / DAY)} days` : ''}</span>` : '<span class="small muted">—</span>'}</td>
     <td class="small">${fu ? `${shortDay(ymd(new Date(fu.ts)))}: ${esc(fu.text).slice(0, 60)}` : '<span class="muted">—</span>'}${p.nextFollowUp ? `<div class="${p.nextFollowUp <= ymd(new Date()) ? 'down b' : 'muted'}">Next: ${shortDay(p.nextFollowUp)}</div>` : ''}</td>
     <td><select class="inp sm" data-act-input="permitSt" data-id="${p.id}">${Object.entries(PERMIT_ST).map(([k, v]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></td>
-    <td class="right" style="white-space:nowrap"><button class="btn sm" data-act="permitFollow" data-id="${p.id}" title="Log a follow-up call or email">☎ Follow up</button><button class="btn sm ghost" data-act="editPermit" data-id="${p.id}">Edit</button></td></tr>`;
+    <td class="right" style="white-space:nowrap">${portalButtons(p.jurisdiction, isUtilityPermit(p))}<button class="btn sm" data-act="permitFollow" data-id="${p.id}" title="Log a follow-up call or email">☎</button><button class="btn sm ghost" data-act="editPermit" data-id="${p.id}" title="Edit">✎</button></td></tr>`;
 }
 ROUTES.permits = () => {
   const list = db.permits.filter(p => { const j = db.jobs.find(x => x.id === p.jobId); return !j || divOK(j); });
@@ -4936,7 +4936,7 @@ ROUTES.permits = () => {
   const table = (rows, empty) => `<div class="table-wrap"><table><thead><tr><th>Type</th><th>Project</th><th>Town / utility</th><th>Waiting</th><th>Last follow-up</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(permitRow).join('') || `<tr><td colspan="7"><div class="empty">${empty}</div></td></tr>`}</tbody></table></div>`;
   return head('Permits, interconnection & PTO', 'What is waiting on us, what is waiting on the town or utility, and how long each one usually takes', `<button class="btn" data-act="permitSlaEdit">Day limits</button><button class="btn primary" data-act="newPermit">＋ Permit</button>`) + `
   <div class="grid g4 mb">${kpi('Waiting on us', us.length, `${us.filter(p => p.status === 'rejected').length} need corrections`)}${kpi('Waiting on town / utility', them.length, late.length ? `<span class="down">${late.length} past the usual time</span>` : 'all within time')}${kpi('Inspections scheduled', insp.length)}${kpi('Avg. days to approval', avg == null ? '—' : avg, 'last 90 days')}</div>
-  <div class="card mb"><div class="card-h"><h3>⚑ Waiting on us <span class="muted small">${us.length}</span></h3><span class="small muted">To submit or correct</span></div>${table(us, 'Nothing to submit.')}</div>
+  ${portalDirectory()}<div class="card mb"><div class="card-h"><h3>⚑ Waiting on us <span class="muted small">${us.length}</span></h3><span class="small muted">To submit or correct</span></div>${table(us, 'Nothing to submit.')}</div>
   <div class="card mb"><div class="card-h"><h3>⏳ Waiting on the town / utility <span class="muted small">${them.length}</span></h3><span class="small muted">Sorted by how late they are</span></div>${table(them, 'Nothing waiting.')}</div>
   ${insp.length ? `<div class="card mb"><div class="card-h"><h3>🔎 Inspections <span class="muted small">${insp.length}</span></h3></div>${table(insp, '')}</div>` : ''}
   <div class="grid g2"><div class="card"><div class="card-h"><h3>✓ Approved (last 30 days) <span class="muted small">${done.length}</span></h3></div>${table(done, 'None yet.')}</div>
@@ -5231,6 +5231,80 @@ async function rebateSweep() {
 p4Alerts = (base => add => { base(add); allRebates().filter(x => rebateLate(x.r)).forEach(({ j, r }) => add({ key: 'reb:' + r.id + ':' + r.status, kind: 'Rebate late', sev: rebateDays(r) > rebateLimit(r) * 1.5 ? 'bad' : 'warn', title: `${rebateProgram(r).name} for ${cust(j.customerId).name} — ${rebateDays(r)} days (usually ~${rebateLimit(r)})`, text: `${j.number || ''}${canMoney() ? ' · ' + money(num(r.amount)) : ''}`, href: '#/rebates', age: rebateDays(r) })); })(p4Alerts);
 briefSignals = (base => () => { const out = base(); if (['owner', 'admin', 'office', 'ops', 'finance'].includes(myRole())) allRebates().filter(x => rebateLate(x.r)).forEach(({ j, r }) => { const c = cust(j.customerId); out.push({ id: 's' + out.length, key: 'rebate_late:' + r.id, type: 'late_rebate', ref: { kind: 'job', id: j.id }, title: `${rebateProgram(r).name} for ${String(c.name || '').split(/\s+/)[0]} is late`, firstName: String(c.name || '').split(/\s+/)[0], stage: REBATE_ST[r.status][0], days: rebateDays(r), value: canMoney() ? num(r.amount) : undefined, detail: `Usually ~${rebateLimit(r)} days`, canMessage: false, score: 62 }); }); return out.sort((a, b) => b.score - a.score).slice(0, 25).map((s, i) => ({ ...s, id: 's' + i })); })(briefSignals);
 custEvents = (base => c => { const ev = base(c); db.jobs.filter(j => j.customerId === c.id).forEach(j => (j.rebates || []).forEach(r => { const n = rebateProgram(r).name; [[r.appliedAt, '🏷', `${n} applied`], [r.approvedAt, '✓', `${n} approved`], [r.paidAt, '$', `${n} paid`]].forEach(([ts, ic, t]) => { if (ts) ev.push({ ts: String(ts), cat: 'money', ic, title: t, sub: `${j.number || ''}${canMoney() ? ' · ' + money(num(r.received || r.amount)) : ''}`, href: `#/job/${j.id}` }); }); (r.followUps || []).forEach(f => ev.push({ ts: f.ts, cat: 'money', ic: '☎', title: `${n} follow-up · ${f.by || ''}`, sub: f.text, href: '#/rebates' })); })); return ev.sort((a, b) => b.ts.localeCompare(a.ts)); })(custEvents);
+
+/* ═════════════ Portales de permisos e interconexión (utilities y municipios de MA) ═════════════ */
+// Links verificados (dic 2026). Los demás municipios se buscan con un clic y se guardan para todo el equipo (coll "portals").
+// Nunca se guardan contraseñas: solo el link y una nota de con qué cuenta se entra.
+const PORTALS_BUILTIN = [
+  { name: 'Eversource (MA)', kind: 'utility', url: 'https://www.eversource.com/residential/about/doing-business-with-us/interconnections/massachusetts', login: 'PowerClerk with your eversource.com user ID (same login as Connecticut PowerClerk).', notes: 'Questions: emdg@eversource.com (Eastern MA) · wmdg@eversource.com (Western MA).', match: ['eversource', 'nstar', 'wmeco'] },
+  { name: 'Eversource hosting capacity map (MA)', kind: 'utility', url: 'https://www.eversource.com/residential/about/doing-business-with-us/interconnections/massachusetts/hosting-capacity-map', login: '', notes: 'Check capacity at the address before applying.', match: [] },
+  { name: 'National Grid (MA)', kind: 'utility', url: 'https://systemdataportal.nationalgrid.com/MA/webpages/IntroTab.htm', login: 'Online application login not confirmed — confirm with the DG team and save the link here.', notes: 'MA System Data Portal (capacity maps). DG team: distributed.generation@nationalgrid.com.', match: ['national grid', 'ngrid', 'mass electric', 'massachusetts electric', 'nantucket electric'] },
+  { name: 'Unitil (Fitchburg Gas & Electric)', kind: 'utility', url: 'https://unitil.com/ways-to-save/solar-private-generation/apply-interconnection', login: 'Create an account or sign in from the application form; one account holds several applications.', notes: 'Questions: generator@unitil.com.', match: ['unitil', 'fitchburg gas'] },
+  { name: 'Mass.gov — utility interconnection in MA', kind: 'state', url: 'https://www.mass.gov/info-details/utility-interconnection-in-massachusetts', login: '', notes: 'State overview with each utility’s process; municipal light plants (MLPs) have their own applications.', match: [] },
+  { name: 'Boston (Inspectional Services)', kind: 'town', url: 'https://www.boston.gov/permitting/permits/electrical-permit', login: 'ISD online permitting portal — account in the licensed contractor’s name.', notes: 'Inspections: 617-635-5300 or the portal.', match: ['boston'] },
+  { name: 'Danvers', kind: 'town', url: 'https://danversma.viewpointcloud.com/categories/1071', login: 'ViewPoint Cloud account.', notes: 'Needs an approved interconnection from Danvers Electric (municipal light plant) before the solar permit.', match: ['danvers'] },
+  { name: 'Amherst', kind: 'town', url: 'https://amherstma.portal.opengov.com/categories/1071', login: 'OpenGov account.', notes: 'Solar/PV building permit and electrical permit.', match: ['amherst'] },
+  { name: 'Milton', kind: 'town', url: 'https://www.miltonma.gov/292/Solar-Checklist', login: 'Online applications only.', notes: 'PV needs building and electrical permits.', match: ['milton'] },
+  { name: 'Gloucester', kind: 'town', url: 'https://gloucester-ma.gov/DocumentCenter/View/5846', login: 'Viewpoint online permitting.', notes: 'Solar permitting guide & checklist.', match: ['gloucester'] },
+  { name: 'Norfolk', kind: 'town', url: 'https://www.norfolkmass.gov/departments/building/faq.php', login: 'Town online permit portal (building, electrical, solar PV, battery storage).', notes: '', match: ['norfolk'] },
+];
+const normJ = s => String(s || '').toLowerCase().replace(/\b(city|town) of\b/g, '').replace(/,?\s*(ma|massachusetts)\b\.?/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const savedPortals = () => (db.portals = db.portals || []);
+const allPortals = () => [...savedPortals().map(p => ({ ...p, saved: true })), ...PORTALS_BUILTIN.filter(b => !savedPortals().some(p => normJ(p.name) === normJ(b.name)))];
+function portalFor(jurisdiction) {
+  const j = normJ(jurisdiction); if (!j) return null;
+  return savedPortals().find(p => normJ(p.name) === j || (p.match || []).some(m => j.includes(normJ(m))))
+    || PORTALS_BUILTIN.find(b => normJ(b.name) === j || b.match.some(m => j === normJ(m) || j.includes(normJ(m)) || normJ(m).includes(j)));
+}
+const portalSearchUrl = (jur, utility) => 'https://www.google.com/search?q=' + encodeURIComponent(utility ? `${jur} Massachusetts solar interconnection application portal` : `${jur} MA building permit online portal`);
+const canEditPortals = () => !cloud.on || ['owner', 'admin', 'ops', 'office'].includes(cloud.role);
+// Botones del portal para un permiso (o una utility).
+function portalButtons(jur, utility) {
+  const p = portalFor(jur);
+  if (p) return `<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(p.name)}${p.login ? ' · ' + esc(p.login) : ''}">↗ Portal</a>`;
+  return `<a class="btn sm ghost" href="${portalSearchUrl(jur, utility)}" target="_blank" rel="noopener" title="Search for this ${utility ? 'utility' : 'town'}’s portal">🔍 Find portal</a>${canEditPortals() ? `<button class="btn sm ghost" data-act="portalSave" data-name="${esc(jur)}" data-kind="${utility ? 'utility' : 'town'}" title="Save the portal link for everyone">＋ Save link</button>` : ''}`;
+}
+function portalModal(p) {
+  p = p || {}; const isNew = !p.id;
+  form({ title: isNew ? 'Save portal link' : `Edit ${esc(p.name)}`, saveLabel: 'Save', fields: [
+    { k: 'name', label: 'Town / utility (as written on the permit)', value: p.name || '', required: true },
+    { k: 'kind', label: 'Type', type: 'select', options: [['town', 'Town / city (building, electrical permits)'], ['utility', 'Utility (interconnection / PTO)'], ['state', 'State / other']], value: p.kind || 'town' },
+    { k: 'url', label: 'Portal link (https://…)', value: p.url || '', required: true, full: true },
+    { k: 'login', label: 'How to log in (which account / email — never the password)', value: p.login || '', full: true },
+    { k: 'notes', label: 'Notes (fees, requirements, contacts)', type: 'textarea', value: p.notes || '', full: true },
+  ], onSave(v) {
+    if (!/^https?:\/\//i.test(v.url)) { toast('The link must start with https://'); return false; }
+    if (/password|contraseña|pwd\s*[:=]/i.test(v.login + ' ' + v.notes)) { toast('Don’t save passwords here — use a password manager'); return false; }
+    const list = savedPortals(), ex = isNew ? list.find(x => normJ(x.name) === normJ(v.name)) : list.find(x => x.id === p.id);
+    if (ex) Object.assign(ex, v, { updatedBy: me(), updatedAt: iso(new Date()) }); else list.push({ id: uid(), ...v, match: p.match || [], by: me(), at: iso(new Date()) });
+    runLog('settings', `Portal link saved for ${v.name} by ${me()}`); toast('Portal saved for the whole team');
+  } });
+}
+Object.assign(ACT, {
+  portalSave: el => { if (!canEditPortals()) return; const ex = savedPortals().find(x => normJ(x.name) === normJ(el.dataset.name)); portalModal(ex || { name: el.dataset.name, kind: el.dataset.kind }); },
+  portalEdit: el => { const ex = savedPortals().find(x => x.id === el.dataset.id); if (ex) portalModal(ex); else { const b = PORTALS_BUILTIN.find(x => x.name === el.dataset.name); if (b) portalModal({ ...b, match: [...b.match] }); } },
+  portalDel: el => confirmDlg('Delete this saved portal link?', () => { db.portals = savedPortals().filter(x => x.id !== el.dataset.id); }),
+  portalNew: () => portalModal(null),
+  portalTab: el => { state.tabs.portalTab = el.dataset.v; render(); },
+});
+// Directorio: utilities y municipios, con búsqueda; los municipios de los permisos que aún no tienen link aparecen arriba.
+function portalDirectory() {
+  const q = normJ(state.tabs.portalQ || ''), tab = state.tabs.portalTab || 'all';
+  const list = allPortals().filter(p => (tab === 'all' || p.kind === tab) && (!q || normJ(p.name).includes(q) || normJ(p.notes).includes(q)));
+  const missing = [...new Set(db.permits.filter(p => !['approved', 'passed'].includes(p.status)).map(p => p.jurisdiction).filter(j => j && !portalFor(j)))];
+  return `<div class="card mb" id="portalDir"><div class="card-h"><h3>🔗 Portals — permits & interconnection</h3><div class="row" style="gap:6px">${canEditPortals() ? '<button class="btn sm" data-act="portalNew">＋ Add portal</button>' : ''}</div></div><div class="card-b">
+    ${missing.length ? `<div class="auth-msg mb" style="background:var(--warn-soft);color:var(--text)"><b>Towns / utilities on open permits without a saved link:</b> ${missing.map(j => `<span class="portal-miss">${esc(j)} ${portalButtons(j, /grid|eversource|unitil|electric|light|power/i.test(j))}</span>`).join(' ')}</div>` : ''}
+    <div class="row mb" style="gap:8px;flex-wrap:wrap"><input class="inp" id="portalQ" placeholder="Search a town or utility…" value="${esc(state.tabs.portalQ || '')}" style="max-width:280px">${[['all', 'All'], ['utility', 'Utilities'], ['town', 'Towns'], ['state', 'State']].map(([k, l]) => `<button class="btn sm ${tab === k ? 'primary' : 'ghost'}" data-act="portalTab" data-v="${k}">${l}</button>`).join('')}
+      ${q && !list.length ? `<a class="btn sm" href="${portalSearchUrl(state.tabs.portalQ, false)}" target="_blank" rel="noopener">🔍 Find “${esc(state.tabs.portalQ)}” portal</a>${canEditPortals() ? `<button class="btn sm" data-act="portalSave" data-name="${esc(state.tabs.portalQ)}" data-kind="town">＋ Save link</button>` : ''}` : ''}</div>
+    <div class="table-wrap"><table><thead><tr><th>Town / utility</th><th>How to log in</th><th>Notes</th><th></th></tr></thead><tbody>
+    ${list.map(p => `<tr><td><div class="b">${esc(p.name)}</div><span class="pill">${p.kind === 'utility' ? 'Utility' : p.kind === 'state' ? 'State' : 'Town'}</span>${p.saved ? ' <span class="small muted">saved by team</span>' : ''}</td><td class="small">${esc(p.login || '—')}</td><td class="small">${esc(p.notes || '')}</td>
+      <td class="right" style="white-space:nowrap"><a class="btn sm primary" href="${esc(p.url)}" target="_blank" rel="noopener">↗ Open</a>${canEditPortals() ? `<button class="btn sm ghost" data-act="portalEdit" data-id="${p.id || ''}" data-name="${esc(p.name)}" title="Edit">✎</button>${p.saved ? `<button class="btn sm ghost danger" data-act="portalDel" data-id="${p.id}" title="Delete">✕</button>` : ''}` : ''}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty">No portal saved for that yet.</div></td></tr>'}
+    </tbody></table></div>
+    <p class="small muted mt">Links to utilities and a few towns are verified; for any other Massachusetts town use 🔍 Find portal once and ＋ Save link — it stays for the whole team. Never store passwords here; use a password manager.</p>
+  </div></div>`;
+}
+
+ROUTES['permits:after'] = () => { const q = $('#portalQ'); if (q) q.oninput = () => { clearTimeout(q._t); q._t = setTimeout(() => { state.tabs.portalQ = q.value; const pos = q.selectionStart; render(); const n = $('#portalQ'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 250); }; };
 
 boot();
 })();

@@ -52,6 +52,20 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   await p.evaluate(id => location.hash = '#/customer/' + id, d.jobs.find(j => j.id === 'pj').customerId); await p.waitForTimeout(400);
   const tl = await p.textContent('.tl');
   ok(/Utility interconnection submitted/.test(tl) && /Utility interconnection approved/.test(tl) && /follow-up/.test(tl), 'permits show on the customer timeline');
+  // Portals: utilities and towns
+  await p.evaluate(() => location.hash = '#/permits'); await p.waitForTimeout(400);
+  let pv = await p.textContent('#portalDir');
+  ok(/Eversource \(MA\)/.test(pv) && /National Grid \(MA\)/.test(pv) && /Unitil/.test(pv) && /PowerClerk/.test(pv), 'portal directory lists Eversource, National Grid and Unitil with how to log in');
+  ok(await p.$('a[href^="https://www.eversource.com/"]'), 'Eversource link present');
+  ok(/Lowell/.test(pv) && await p.$('#portalDir a[href*="google.com/search"]'), 'towns on open permits without a link offer Find portal');
+  await p.click('#portalDir [data-act=portalSave][data-name="Lowell"]'); await p.waitForTimeout(200);
+  await p.fill('.modal [name=url]', 'https://lowellma.viewpointcloud.com'); await p.fill('.modal [name=login]', 'password: secret123'); await p.click('.modal [data-save]'); await p.waitForTimeout(200);
+  ok(await p.$('.modal'), 'saving a password is refused');
+  await p.fill('.modal [name=login]', 'Account under permits@ company email'); await p.click('.modal [data-save]'); await p.waitForTimeout(300);
+  d = await DB(); ok((d.portals || []).some(x => x.name === 'Lowell' && /viewpointcloud/.test(x.url)), 'Lowell portal saved for the team');
+  ok(await p.$('tr a[href="https://lowellma.viewpointcloud.com"]'), 'Lowell permits now show the Portal button');
+  await p.fill('#portalQ', 'unitil'); await p.waitForTimeout(500);
+  pv = await p.textContent('#portalDir'); ok(/Unitil/.test(pv) && !/Eversource \(MA\)/.test(pv), 'portal search filters');
   // Setup page
   await p.evaluate(() => location.hash = '#/setup'); await p.waitForTimeout(600);
   const su = await p.textContent('#view');
