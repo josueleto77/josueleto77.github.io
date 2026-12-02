@@ -522,3 +522,15 @@ nav .nav-more a{font-size:13px;padding:6px 10px}
 .tl-money .tl-ic{background:var(--ok-soft);border-color:transparent}
 .tl-files .tl-ic{background:var(--info-soft);border-color:transparent}
 .tl-sales .tl-ic{background:var(--brand-soft);border-color:transparent}
+
+/* Permits tracker */
+tr.prow-late td{background:var(--bad-soft)}
+
+/* Setup */
+.setup-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
+.setup-row:last-child{border-bottom:0}
+.setup-ic{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--warn-soft);color:var(--warn);flex-shrink:0}
+.setup-row.done .setup-ic{background:var(--ok-soft);color:var(--ok)}
+.setup-row.done .b{color:var(--muted)}
+.setup-banner{text-decoration:none;color:var(--text);border-color:var(--brand-2)}
+.setup-banner:hover{box-shadow:0 4px 14px rgba(79,70,229,.15)}
