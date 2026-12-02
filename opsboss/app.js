@@ -480,7 +480,7 @@ const NAV = [
   ['sec', 'Operations'], ['mywork', '★', 'My Work'], ['alerts', '🔔', 'Alerts'], ['dashboard', '◧', 'Dashboard'], ['boards', '▥', 'Team dashboards'], ['tasks', '☑', 'Tasks'], ['field', '📱', 'Field work orders'], ['schedule', '▦', 'Schedule & Dispatch'], ['pipeline', '⇶', 'Pipelines'], ['customers', '☺', 'Customers'],
   ['sec', 'Sales & Jobs'], ['estimates', '✎', 'Estimates'], ['jobs', '⚒', 'Projects'], ['mycomm', '$', 'My commissions'], ['invoices', '$', 'Invoices & Payments'], ['plans', '↻', 'Memberships'], ['service', '🛠', 'Service & warranties'],
   ['sec', 'Projects'], ['permits', '⚑', 'Permits & Inspections'], ['tools', '∑', 'Calculators'],
-  ['sec', 'Business'], ['finance', '◔', 'Finance'], ['accounting', '⚖', 'Accounting (QuickBooks)'], ['exceptions', '⚠', 'Exceptions'], ['purchasing', '⛟', 'Purchasing & Bills'], ['commissions', '%', 'Commissions'], ['workflows', '⚡', 'Workflows'], ['runs', '⟳', 'Automation log'], ['audit', '🛡', 'Audit log'], ['reports', '▤', 'Reports'], ['pricebook', '☰', 'Price Book'], ['team', '◎', 'Team'], ['settings', '⚙', 'Settings'],
+  ['sec', 'Business'], ['finance', '◔', 'Finance'], ['accounting', '⚖', 'Accounting (QuickBooks)'], ['exceptions', '⚠', 'Exceptions'], ['purchasing', '⛟', 'Purchasing & Bills'], ['commissions', '%', 'Commissions'], ['workflows', '⚡', 'Workflows'], ['runs', '⟳', 'Automation log'], ['audit', '🛡', 'Audit log'], ['reports', '▤', 'Reports'], ['pricebook', '☰', 'Price Book'], ['team', '◎', 'Team'], ['setup', '✓', 'Setup'], ['settings', '⚙', 'Settings'],
 ];
 const ROUTES = {};
 // Páginas por rol (el servidor aplica los mismos límites a los datos).
@@ -491,7 +491,7 @@ const ROLE_DENY = {
   office: ['accounting', 'exceptions', 'commissions', 'runs', 'audit'],
   ops: ['accounting', 'commissions', 'audit'], purchasing: ['accounting', 'commissions', 'audit'],
 };
-const routeAllowed = r => { if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
+const routeAllowed = r => { if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
 function render() {
   const [route, id] = (location.hash.slice(2).split('?')[0] || 'home').split('/');
   applyPipelines(); renderNav(); renderBell();
@@ -1504,7 +1504,7 @@ function jobOverview(id) {
     <div>
       <div class="card"><div class="card-h"><h3>Customer & location</h3></div><div class="card-b"><div class="b">${esc(c.name)}</div><div class="small muted">${esc(c.address)}, ${esc(c.city)} ${esc(c.zip)}</div><div class="row mt"><a class="btn sm" href="tel:${esc(c.phone)}">✆ Call</a><a class="btn sm" href="sms:${esc(c.phone)}?body=${encodeURIComponent(`Hi ${c.name}, your ${db.settings.company} technician is on the way.`)}">✉ "On the way"</a><a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(c.address + ', ' + c.city)}">⌖ Navigate</a></div></div></div>
       <div class="card mt"><div class="card-h"><h3>Assigned crew</h3></div><div class="card-b">${j.techIds.map(t => { const x = tech(t); return x ? `<div class="list-item">${avatar(x)}<div><div class="b">${esc(x.name)}</div><div class="small muted">${esc(x.role)}</div></div></div>` : ''; }).join('') || '<span class="muted">Unassigned</span>'}</div></div>
-      ${j.division !== 'hvac' || permits.length ? `<div class="card mt"><div class="card-h"><h3>Permits</h3><button class="btn sm" data-act="newPermit" data-job="${j.id}">＋</button></div><div class="card-b">${permits.map(p => `<div class="list-item"><div style="flex:1"><div class="b">${esc(p.type)}</div><div class="small muted">${esc(p.jurisdiction)} ${p.number ? '· ' + esc(p.number) : ''}</div></div>${pill(PERMIT_ST, p.status)}</div>`).join('') || '<span class="muted small">No permits recorded.</span>'}</div></div>` : ''}
+      ${j.division !== 'hvac' || permits.length ? `<div class="card mt"><div class="card-h"><h3>Permits</h3><div class="row" style="gap:6px"><button class="btn sm" data-act="stdPermits" data-job="${j.id}" title="Add the standard permits for this service">＋ Standard</button><button class="btn sm" data-act="newPermit" data-job="${j.id}">＋</button></div></div><div class="card-b">${permits.map(p => `<div class="list-item"><div style="flex:1"><div class="b">${esc(p.type)}</div><div class="small muted">${esc(p.jurisdiction)} ${p.number ? '· ' + esc(p.number) : ''}</div></div>${pill(PERMIT_ST, p.status)}</div>`).join('') || '<span class="muted small">No permits recorded.</span>'}</div></div>` : ''}
       <div class="card mt"><div class="card-h"><h3>Notes</h3></div><div class="card-b"><textarea class="inp" style="min-height:110px" data-act-input="jobNotes" data-id="${j.id}" placeholder="Internal notes, gate codes, pets…">${esc(j.notes)}</textarea></div></div>
       <div class="row mt"><button class="btn sm danger" data-act="cancelJob" data-id="${j.id}">${j.status === 'cancelled' ? 'Reactivate' : 'Cancel job'}</button><button class="btn sm danger" data-act="delJob" data-id="${j.id}">Delete</button></div>
     </div>
@@ -1584,7 +1584,7 @@ function permitModal(p, jobId) {
     { k: 'number', label: 'Permit #', value: p.number }, { k: 'status', label: 'Status', type: 'select', options: Object.entries(PERMIT_ST).map(([k, v]) => [k, v[0]]), value: p.status },
     { k: 'submitted', label: 'Submitted on', type: 'date', value: p.submitted }, { k: 'notes', label: 'Notes', type: 'textarea', full: true, value: p.notes },
   ], extraFoot: isNew ? '' : '<button class="btn danger" id="pmDel" style="margin-right:auto">Delete</button>',
-  onSave(v) { v.updated = ymd(new Date()); if (isNew) { db.permits.unshift({ id: uid(), ...v }); log(`${v.type} permit added`); } else Object.assign(p, v); } });
+  onSave(v) { v.updated = ymd(new Date()); if (['approved', 'passed'].includes(v.status) && !(p && p.approvedAt)) v.approvedAt = ymd(new Date()); if (isNew) { db.permits.unshift({ id: uid(), ...v }); log(`${v.type} permit added`); } else Object.assign(p, v); } });
   if (!isNew) $('#pmDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this permit?', () => { db.permits = db.permits.filter(x => x.id !== p.id); }); };
 }
 
@@ -2131,7 +2131,7 @@ const ACT = {
   addDep: el => { const j = projInit(byId('jobs', el.dataset.id)); form({ title: 'Depends on another project', fields: [{ k: 'projectId', label: 'Project that must go first', type: 'select', options: projOptions().filter(([id]) => id !== j.id), full: true }, { k: 'stage', label: 'Until it finishes stage (blank = until completed)', value: '', ph: 'e.g. install' }], onSave(v) { const o = db.jobs.find(x => x.id === v.projectId); if (!o) return false; const st = flowOf(o).find(s => s[0] === v.stage || s[1].toLowerCase() === String(v.stage).toLowerCase()); j.dependsOn.push({ projectId: o.id, stage: st ? st[0] : '' }); hist(j, `Depends on ${o.number}${st ? ' finishing ' + st[1] : ''}`); } }); },
   stageAdvance: el => {
     const j = projInit(byId('jobs', el.dataset.id)), f = flowOf(j), i = stageIdx(j), [k, l] = f[i], open = (j.ops.tasks[k] || []).filter(t => !t.done), bl = blockersOf(j);
-    const go = reason => { if (reason) j.ops.exceptions.push({ stage: l, reason, by: me(), ts: iso(new Date()) }); if (i === f.length - 1) { j.ops.closed = true; hist(j, `Project closed${reason ? ' (exception: ' + reason + ')' : ''}`); } else { j.ops.stage = f[i + 1][0]; j.ops.stageAt = iso(new Date()); hist(j, `Stage: ${l} → ${f[i + 1][1]}${reason ? ' (exception: ' + reason + ')' : ''}`); emit('job.status', 'job', j, { to: 'stage:' + f[i + 1][0] }); } save(); render(); };
+    const go = reason => { if (reason) j.ops.exceptions.push({ stage: l, reason, by: me(), ts: iso(new Date()) }); if (i === f.length - 1) { j.ops.closed = true; hist(j, `Project closed${reason ? ' (exception: ' + reason + ')' : ''}`); } else { j.ops.stage = f[i + 1][0]; j.ops.stageAt = iso(new Date()); if (/permit/i.test(f[i + 1][0])) ensureStdPermits(j); hist(j, `Stage: ${l} → ${f[i + 1][1]}${reason ? ' (exception: ' + reason + ')' : ''}`); emit('job.status', 'job', j, { to: 'stage:' + f[i + 1][0] }); } save(); render(); };
     if (!open.length && !bl.length) return go('');
     modal({ title: 'Advance with exception?', body: `<p>${open.length ? `${open.length} task(s) in <b>${esc(l)}</b> are not done: ${open.map(t => esc(t.t)).join(', ')}.` : ''} ${bl.length ? `The project has ${bl.length} open blocker(s).` : ''}</p>${canApprove() || cloud.role === 'ops' ? '<label class="f">Reason (recorded in history)<textarea class="inp" id="excReason"></textarea></label>' : '<p class="small muted">Only Operations, Finance or Admin can authorize exceptions.</p>'}`, foot: `<button class="btn" data-dismiss>Cancel</button>${canApprove() || cloud.role === 'ops' ? '<button class="btn primary" id="excGo">Advance with exception</button>' : ''}`, onMount(bg, close) { const b = $('#excGo', bg); if (b) b.onclick = () => { const r = $('#excReason', bg).value.trim(); if (!r) { toast('A reason is required'); return; } close(); go(r); }; } });
   },
@@ -2172,7 +2172,7 @@ const INPUT = {
   estValid: el => { byId('estimates', el.dataset.id).validUntil = el.value; save(); },
   estNotes: el => { byId('estimates', el.dataset.id).notes = el.value; save(); },
   invDue: el => { byId('invoices', el.dataset.id).due = el.value; save(); render(); },
-  permitSt: el => { const p = byId('permits', el.dataset.id); p.status = el.value; p.updated = ymd(new Date()); if (el.value === 'submitted' && !p.submitted) p.submitted = ymd(new Date()); log(`${p.type} permit → ${PERMIT_ST[p.status][0]}`); save(); render(); },
+  permitSt: el => { const p = byId('permits', el.dataset.id); p.status = el.value; p.updated = ymd(new Date()); if (el.value === 'submitted' && !p.submitted) p.submitted = ymd(new Date()); if (['approved', 'passed'].includes(el.value) && !p.approvedAt) p.approvedAt = ymd(new Date()); if (el.value === 'submitted') { p.approvedAt = ''; } const pj = db.jobs.find(x => x.id === p.jobId); if (pj) hist(pj, `${p.type} (${p.jurisdiction || ''}) → ${PERMIT_ST[p.status][0]}`); log(`${p.type} permit → ${PERMIT_ST[p.status][0]}`); save(); render(); },
   range: el => { state.filters.range = +el.value; render(); },
   settingBool: el => { db.settings[el.dataset.k] = el.checked; if (el.dataset.k === 'outboundLive') { runLog('settings', `Automatic outbound messages ${el.checked ? 'ACTIVATED' : 'set to test mode'}`); save(); render(); toast(el.checked ? 'Automatic messages are live' : 'Test mode: automatic messages are not sent'); return; } save(); toast(el.checked ? 'Online payments enabled' : 'Online payments disabled'); },
   taskDone: el => { const t = byId('tasks', el.dataset.id); t.done = el.checked; t.doneAt = el.checked ? iso(new Date()) : null; save(); render(); },
@@ -2303,7 +2303,7 @@ function renderUserBox() {
   else if (CFG.url) b.innerHTML = `<div>Local demo mode · <button data-act="exitDemo">Sign in</button></div>`;
   else b.innerHTML = '';
 }
-function start() { p3Init(); p4Init(); if (cloud.on) { setTimeout(() => { uqRefresh(); uqFlush(); }, 2500); if (!window.__uqTimer) window.__uqTimer = setInterval(() => uqFlush(), 120000); } if (cloud.on) cloud.sb.from('opsboss_members').select('name,email').then(({ data }) => { cloud.members = data || []; }); setTimeout(alertScan, 4000); if (!window.__alTimer) window.__alTimer = setInterval(alertScan, 30 * 60 * 1000); renderUserBox(); renderInstall(); render(); setTimeout(processPortal, 1200); setTimeout(processGhlLeads, 1400); setTimeout(wfTimers, 1500); if (!window.__wfTimer) window.__wfTimer = setInterval(wfTimers, 60 * 1000); }
+function start() { p3Init(); p4Init(); setTimeout(() => permitSweep().catch(() => {}), 4000); if (!window.__psTimer) window.__psTimer = setInterval(() => permitSweep().catch(() => {}), 600000); if (cloud.on) { setTimeout(() => { uqRefresh(); uqFlush(); }, 2500); if (!window.__uqTimer) window.__uqTimer = setInterval(() => uqFlush(), 120000); } if (cloud.on) cloud.sb.from('opsboss_members').select('name,email').then(({ data }) => { cloud.members = data || []; }); setTimeout(alertScan, 4000); if (!window.__alTimer) window.__alTimer = setInterval(alertScan, 30 * 60 * 1000); renderUserBox(); renderInstall(); render(); setTimeout(processPortal, 1200); setTimeout(processGhlLeads, 1400); setTimeout(wfTimers, 1500); if (!window.__wfTimer) window.__wfTimer = setInterval(wfTimers, 60 * 1000); }
 function authScreen(mode = 'login', msg = '', kind = 'bad') {
   const el = $('#auth'); el.hidden = false;
   const logo = '<div class="logo" style="width:44px;height:44px;font-size:22px">O<span></span></div>';
@@ -2447,7 +2447,7 @@ function alertsAll() {
     j.blockers.filter(b => !b.resolvedAt).forEach(b => { const age = daysSince(b.ts || b.createdAt); if (age >= R.blockedDays || (b.followUp && b.followUp <= today)) add({ key: 'blk:' + j.id + ':' + b.id, kind: 'Blocked project', sev: age >= R.blockedDays * 2 ? 'bad' : 'warn', title: `${j.number} blocked ${age} d: ${b.reason}`, text: `${b.owner ? 'Owner ' + b.owner : 'No owner'}${b.followUp ? ' · follow up ' + fDate(parseLocal(b.followUp)) : ''}`, href: '#/job/' + j.id, age, owner: b.owner || '', level: age >= R.blockedDays * 2 ? 3 : 2 }); });
     if (canMoney() && (j.status === 'completed' || j.ops.closed)) { const F = finOf(j), age = daysSince(j.completedAt || j.start); if (F.unbilled > 0.009 && age >= R.doneNotInvoicedDays) add({ key: 'unbilled:' + j.id, kind: 'Done, not invoiced', sev: 'bad', title: `${j.number} completed ${age} d ago — ${money(F.unbilled)} not invoiced`, text: cust(j.customerId).name, href: '#/job/' + j.id, age, level: 2 }); }
   });
-  db.permits.filter(p => p.status === 'submitted' && p.submitted).forEach(p => { const lim = /interconnection|PTO/i.test(p.type) ? R.interconnectDays : R.permitDays, age = Math.floor((Date.now() - parseLocal(p.submitted)) / DAY); const j = db.jobs.find(x => x.id === p.jobId); if (age > lim) add({ key: 'permit:' + p.id, kind: 'Permit delayed', sev: 'bad', title: `${p.type} permit pending ${age} days (limit ${lim})`, text: `${p.jurisdiction || ''}${j ? ' · ' + j.number + ' · ' + cust(j.customerId).name : ''}`, href: j ? '#/job/' + j.id : '#/permits', age, level: age > lim * 1.5 ? 3 : 2 }); });
+  db.permits.filter(p => p.status === 'submitted' && p.submitted).forEach(p => { const lim = permitSla(p), age = Math.floor((Date.now() - parseLocal(p.submitted)) / DAY); const j = db.jobs.find(x => x.id === p.jobId); if (age > lim) add({ key: 'permit:' + p.id, kind: 'Permit delayed', sev: 'bad', title: `${p.type} permit pending ${age} days (limit ${lim})`, text: `${p.jurisdiction || ''}${j ? ' · ' + j.number + ' · ' + cust(j.customerId).name : ''}`, href: j ? '#/job/' + j.id : '#/permits', age, level: age > lim * 1.5 ? 3 : 2 }); });
   db.permits.filter(p => p.status === 'rejected').forEach(p => { const j = db.jobs.find(x => x.id === p.jobId); add({ key: 'permitrej:' + p.id, kind: 'Permit corrections', sev: 'warn', title: `${p.type} permit needs corrections`, text: j ? j.number + ' · ' + cust(j.customerId).name : '', href: '#/permits', age: 0 }); });
   db.leads.filter(l => ['new', 'warm'].includes(l.stage)).forEach(l => { const h = (Date.now() - new Date(l.createdAt)) / 36e5; if (h >= R.leadHours) add({ key: 'lead:' + l.id, kind: 'Lead not contacted', sev: h >= 24 ? 'bad' : 'warn', title: `${cust(l.customerId).name} waiting ${h >= 48 ? Math.floor(h / 24) + ' days' : Math.floor(h) + ' h'}`, text: `${l.title} · ${l.source || ''}${l.owner ? ' · ' + ((tech(l.owner) || {}).name || l.owner) : ' · no owner'}`, href: '#/pipeline', age: Math.floor(h / 24), owner: (tech(l.owner) || {}).name || l.owner || '', level: h >= 48 ? 3 : h >= 24 ? 2 : 1 }); });
   if (canMoney()) {
@@ -4892,6 +4892,135 @@ Object.assign(ACT, {
   tlFilter: el => { state.tabs.tlf = el.dataset.v; render(); },
   tlMore: el => { state.tabs.tlMore = el.dataset.id; render(); },
 });
+
+/* ═════════════ Permisos, interconexión y PTO: días límite, seguimiento y tiempos por municipio / utility ═════════════ */
+const PERMIT_SLA_DEFAULT = { 'Building': 14, 'Electrical': 10, 'Roofing': 7, 'Mechanical': 10, 'Utility interconnection': 30, 'PTO (Permission to Operate)': 21, 'HOA': 30 };
+const STD_PERMITS = { solar: ['Building', 'Electrical', 'Utility interconnection', 'PTO (Permission to Operate)'], hvac: ['Mechanical', 'Electrical'], roofing: ['Roofing'] };
+const isUtilityPermit = p => /interconnection|PTO/i.test(p.type || '');
+const permitSlaDefault = type => num(((db.settings.permitSla || {})[type])) || PERMIT_SLA_DEFAULT[type] || 14;
+// Tiempo real que tarda cada municipio / utility (permisos aprobados con fecha de envío y de aprobación).
+function permitTurnaround() {
+  const m = {};
+  db.permits.filter(p => p.submitted && p.approvedAt).forEach(p => { const k = `${p.type}|${String(p.jurisdiction || '').trim().toLowerCase()}`, d = Math.max(0, Math.round((parseLocal(p.approvedAt) - parseLocal(p.submitted)) / DAY)); (m[k] = m[k] || { type: p.type, jurisdiction: p.jurisdiction, days: [] }).days.push(d); });
+  return Object.values(m).map(x => ({ ...x, n: x.days.length, avg: Math.round(x.days.reduce((s, d) => s + d, 0) / x.days.length), max: Math.max(...x.days) })).sort((a, b) => b.avg - a.avg);
+}
+// Días límite del permiso: lo que suele tardar ese municipio / utility (3+ casos) o el límite por tipo.
+function permitSla(p) { const t = permitTurnaround().find(x => x.type === p.type && String(x.jurisdiction || '').trim().toLowerCase() === String(p.jurisdiction || '').trim().toLowerCase() && x.n >= 3); return t ? Math.max(t.avg, 1) : permitSlaDefault(p.type); }
+const permitDays = p => p.submitted ? Math.max(0, Math.floor((Date.now() - parseLocal(p.submitted)) / DAY)) : 0;
+const permitWaiting = p => p.status === 'submitted';
+const permitLate = p => permitWaiting(p) && permitDays(p) > permitSla(p);
+// Permisos estándar del proyecto según el servicio (no duplica los que ya existen).
+function ensureStdPermits(j) {
+  const c = cust(j.customerId), have = new Set(db.permits.filter(p => p.jobId === j.id).map(p => p.type)), util = (j.specs && j.specs.utility) || (c.property && c.property.utility) || '';
+  const add = (STD_PERMITS[j.division] || []).filter(t => !have.has(t)).map(t => ({ id: uid(), jobId: j.id, type: t, jurisdiction: /interconnection|PTO/i.test(t) ? (util || 'Utility') : (c.city || 'Town'), status: 'todo', number: '', submitted: '', notes: '', createdAt: iso(new Date()) }));
+  db.permits.push(...add); if (add.length) hist(j, `Standard permits added: ${add.map(p => p.type).join(', ')}`);
+  return add.length;
+}
+function permitRow(p) {
+  const j = db.jobs.find(x => x.id === p.jobId), sla = permitSla(p), d = permitDays(p), pct = Math.min(100, Math.round(d / sla * 100)), late = permitLate(p);
+  const blocked = /PTO/i.test(p.type) && j && db.permits.some(x => x.jobId === j.id && /Building|Electrical/.test(x.type) && !['passed', 'approved'].includes(x.status));
+  const fu = (p.followUps || [])[0];
+  return `<tr class="${late ? 'prow-late' : ''}"><td><div class="b">${esc(p.type)}</div>${blocked && p.status === 'todo' ? '<div class="small muted">after inspection passes</div>' : ''}</td>
+    <td>${j ? `<a href="#/job/${j.id}">${esc(j.number || '')}</a> · ${esc(cust(j.customerId).name)}` : '—'}</td><td>${esc(p.jurisdiction || '')}${p.number ? `<div class="small muted">#${esc(p.number)}</div>` : ''}</td>
+    <td style="min-width:150px">${permitWaiting(p) ? `<div class="small ${late ? 'down b' : ''}">${d} of ~${sla} days${late ? ' · late' : ''}</div><div class="progress"><div style="width:${pct}%;background:${late ? 'var(--bad)' : pct > 75 ? 'var(--warn)' : 'var(--ok)'}"></div></div>` : p.status === 'approved' || p.status === 'passed' ? `<span class="small up">${p.approvedAt ? 'Approved ' + shortDay(p.approvedAt) : 'Approved'}${p.submitted && p.approvedAt ? ` · ${Math.round((parseLocal(p.approvedAt) - parseLocal(p.submitted)) / DAY)} days` : ''}</span>` : '<span class="small muted">—</span>'}</td>
+    <td class="small">${fu ? `${shortDay(ymd(new Date(fu.ts)))}: ${esc(fu.text).slice(0, 60)}` : '<span class="muted">—</span>'}${p.nextFollowUp ? `<div class="${p.nextFollowUp <= ymd(new Date()) ? 'down b' : 'muted'}">Next: ${shortDay(p.nextFollowUp)}</div>` : ''}</td>
+    <td><select class="inp sm" data-act-input="permitSt" data-id="${p.id}">${Object.entries(PERMIT_ST).map(([k, v]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></td>
+    <td class="right" style="white-space:nowrap"><button class="btn sm" data-act="permitFollow" data-id="${p.id}" title="Log a follow-up call or email">☎ Follow up</button><button class="btn sm ghost" data-act="editPermit" data-id="${p.id}">Edit</button></td></tr>`;
+}
+ROUTES.permits = () => {
+  const list = db.permits.filter(p => { const j = db.jobs.find(x => x.id === p.jobId); return !j || divOK(j); });
+  const us = list.filter(p => ['todo', 'rejected'].includes(p.status)), them = list.filter(permitWaiting).sort((a, b) => permitDays(b) / permitSla(b) - permitDays(a) / permitSla(a));
+  const insp = list.filter(p => p.status === 'inspection'), done = list.filter(p => ['approved', 'passed'].includes(p.status) && (!p.approvedAt || daysSince(p.approvedAt) <= 30));
+  const late = them.filter(permitLate), ta = permitTurnaround(), recent = list.filter(p => p.approvedAt && p.submitted && daysSince(p.approvedAt) <= 90);
+  const avg = recent.length ? Math.round(recent.reduce((s, p) => s + (parseLocal(p.approvedAt) - parseLocal(p.submitted)) / DAY, 0) / recent.length) : null;
+  const table = (rows, empty) => `<div class="table-wrap"><table><thead><tr><th>Type</th><th>Project</th><th>Town / utility</th><th>Waiting</th><th>Last follow-up</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(permitRow).join('') || `<tr><td colspan="7"><div class="empty">${empty}</div></td></tr>`}</tbody></table></div>`;
+  return head('Permits, interconnection & PTO', 'What is waiting on us, what is waiting on the town or utility, and how long each one usually takes', `<button class="btn" data-act="permitSlaEdit">Day limits</button><button class="btn primary" data-act="newPermit">＋ Permit</button>`) + `
+  <div class="grid g4 mb">${kpi('Waiting on us', us.length, `${us.filter(p => p.status === 'rejected').length} need corrections`)}${kpi('Waiting on town / utility', them.length, late.length ? `<span class="down">${late.length} past the usual time</span>` : 'all within time')}${kpi('Inspections scheduled', insp.length)}${kpi('Avg. days to approval', avg == null ? '—' : avg, 'last 90 days')}</div>
+  <div class="card mb"><div class="card-h"><h3>⚑ Waiting on us <span class="muted small">${us.length}</span></h3><span class="small muted">To submit or correct</span></div>${table(us, 'Nothing to submit.')}</div>
+  <div class="card mb"><div class="card-h"><h3>⏳ Waiting on the town / utility <span class="muted small">${them.length}</span></h3><span class="small muted">Sorted by how late they are</span></div>${table(them, 'Nothing waiting.')}</div>
+  ${insp.length ? `<div class="card mb"><div class="card-h"><h3>🔎 Inspections <span class="muted small">${insp.length}</span></h3></div>${table(insp, '')}</div>` : ''}
+  <div class="grid g2"><div class="card"><div class="card-h"><h3>✓ Approved (last 30 days) <span class="muted small">${done.length}</span></h3></div>${table(done, 'None yet.')}</div>
+  <div class="card"><div class="card-h"><h3>How long each town / utility takes</h3></div><div class="table-wrap"><table><thead><tr><th>Town / utility</th><th>Type</th><th class="right">Cases</th><th class="right">Avg days</th><th class="right">Slowest</th></tr></thead><tbody>${ta.map(t => `<tr><td>${esc(t.jurisdiction || '')}</td><td>${esc(t.type)}</td><td class="right">${t.n}</td><td class="right b">${t.avg}</td><td class="right">${t.max}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">Builds up as permits get approved. With 3+ cases, the town’s real average becomes its day limit.</div></td></tr>'}</tbody></table></div></div></div>`;
+};
+function permitFollowModal(p) {
+  const j = db.jobs.find(x => x.id === p.jobId);
+  form({ title: `Follow up · ${esc(p.type)} · ${esc(p.jurisdiction || '')}`, saveLabel: 'Log follow-up', fields: [
+    { k: 'text', label: 'What happened (who you talked to, what they said)', type: 'textarea', full: true, required: true },
+    { k: 'next', label: 'Next follow-up', type: 'date', value: ymd(addDays(new Date(), 3)) },
+    { k: 'number', label: 'Application / permit # (if you got it)', value: p.number || '' },
+  ], onSave(v) {
+    p.followUps = [{ ts: iso(new Date()), by: (tech(cloud.techId) || {}).name || me(), text: v.text }, ...(p.followUps || [])].slice(0, 100);
+    p.nextFollowUp = v.next; if (v.number) p.number = v.number; p.updated = ymd(new Date());
+    if (j) hist(j, `${p.type} (${p.jurisdiction || ''}) follow-up: ${v.text}`);
+    const t = (db.tasks || []).find(x => x.id === p.fuTaskId && !x.done); if (t) { t.done = true; t.doneAt = iso(new Date()); }
+  } });
+}
+Object.assign(ACT, {
+  permitFollow: el => { const p = byId('permits', el.dataset.id); if (p) permitFollowModal(p); },
+  stdPermits: el => { const j = byId('jobs', el.dataset.job); if (!j) return; const n = ensureStdPermits(j); save(); render(); toast(n ? `${n} permit${n > 1 ? 's' : ''} added` : 'This project already has its standard permits'); },
+  permitSlaEdit: () => form({ title: 'Day limits by permit type', saveLabel: 'Save', fields: PERMIT_TYPES.map(t => ({ k: t, label: `${t} (days)`, type: 'number', value: permitSlaDefault(t) })), onSave(v) { db.settings.permitSla = Object.fromEntries(PERMIT_TYPES.map(t => [t, num(v[t]) || PERMIT_SLA_DEFAULT[t] || 14])); runLog('settings', `Permit day limits updated by ${me()}`); } }),
+});
+// Al pasarse del tiempo usual se crea UNA tarea de seguimiento por permiso enviado (sin duplicar entre equipos).
+async function permitSweep() {
+  for (const p of db.permits.filter(permitLate)) {
+    if (p.fuTaskId && (db.tasks || []).some(t => t.id === p.fuTaskId)) continue;
+    if (cloud.on) { try { const { data: mine } = await cloud.sb.rpc('opsboss_lock', { p_key: `permit-fu:${p.id}:${p.submitted}` }); if (!mine) continue; } catch (e) { continue; } }
+    const j = db.jobs.find(x => x.id === p.jobId), id = uid();
+    db.tasks.unshift({ id, title: `Follow up with ${p.jurisdiction || 'the town'} on the ${p.type} ${/permit/i.test(p.type) ? '' : 'request '}— ${permitDays(p)} days, usually ~${permitSla(p)}`.replace('  ', ' '), due: ymd(new Date()), assignee: '', done: false, customerId: j ? j.customerId : '', link: j ? { kind: 'job', id: j.id } : null, wf: 'Permit follow-up', createdAt: iso(new Date()) });
+    p.fuTaskId = id; if (j) hist(j, `⏳ ${p.type} is past the usual ${permitSla(p)} days — follow-up task created`);
+    save();
+  }
+}
+// Línea de tiempo del cliente: también los permisos (enviado, aprobado, seguimientos).
+custEvents = (base => c => {
+  const ev = base(c), add = (ts, ic, title, sub, href) => { if (ts) ev.push({ ts: String(ts), cat: 'project', ic, title, sub: sub || '', href }); };
+  db.permits.filter(p => { const j = db.jobs.find(x => x.id === p.jobId); return j && j.customerId === c.id; }).forEach(p => {
+    add(p.submitted, '⚑', `${p.type} submitted`, `${p.jurisdiction || ''}${p.number ? ' · #' + p.number : ''}`, '#/permits');
+    add(p.approvedAt, '✓', `${p.type} approved`, p.jurisdiction || '', '#/permits');
+    (p.followUps || []).forEach(f => add(f.ts, '☎', `${p.type} follow-up · ${f.by || ''}`, f.text, '#/permits'));
+  });
+  return ev.sort((a, b) => b.ts.localeCompare(a.ts));
+})(custEvents);
+
+/* ═════════════ Setup: todo lo que falta configurar, en un solo lugar ═════════════ */
+// Cada paso: estado (done / todo / optional), qué hacer y a dónde ir. Los de servidor se revisan al abrir la página.
+let setupRemote = {};
+function setupSteps() {
+  const s = db.settings, ghl = cloud.ghl || {}, r = setupRemote;
+  const techsWithLogin = db.techs.filter(t => t.email).length, members = (teamAcc && teamAcc.members) ? teamAcc.members.length : null;
+  const hlLeads = db.leads.filter(l => l.via === 'highlevel').length, reps = Object.keys(s.repPlans || {}).length;
+  return [
+    { k: 'company', t: 'Company details', ok: !!(s.company && s.phone && s.license), why: 'Name, phone, license and address appear on estimates, invoices and the customer portal.', go: '#/settings', btn: 'Open Settings' },
+    { k: 'team', t: 'Team and app access', ok: techsWithLogin > 0 && (members == null || members > 1), why: `Add your people in Team and invite them with their role (sales, operations, technicians…). ${members != null ? `${members} with access · ` : ''}${techsWithLogin} with a login email.`, go: '#/team', btn: 'Open Team' },
+    { k: 'pipelines', t: 'Pipelines and stage rules', ok: !!s.pipelines, why: 'Your sales and installation pipelines, required fields per stage and day limits.', go: '#/pipelinesEdit', btn: 'Edit pipelines' },
+    { k: 'hubspot', t: 'Import from HubSpot', ok: r.hubspot ? r.hubspot.imported >= 1 : null, opt: false, why: r.hubspot ? (r.hubspot.configured ? `${r.hubspot.imported} deals imported. Run it again any time to bring updates.` : 'Create a HubSpot Private App and add its token as HUBSPOT_TOKEN in Supabase, then run the import.') : 'Checking…', go: '#/settings', btn: 'HubSpot import' },
+    { k: 'highlevel', t: 'HighLevel leads → Marketing Leads', ok: !!(ghl.webhookKey && hlLeads > 0), why: hlLeads ? `${hlLeads} leads received from HighLevel.` : ghl.webhookKey ? 'Paste the “New lead” webhook URL (Settings → HighLevel) in a HighLevel workflow (Contact Created / Form Submitted → Webhook POST).' : 'Connect HighLevel in Settings first.', go: '#/settings', btn: 'HighLevel settings' },
+    { k: 'gcal', t: 'Google Calendar', ok: r.gcal ? (r.gcal.configured && (r.gcal.team || []).some(m => m.connected)) : null, why: r.gcal ? (!r.gcal.configured ? 'Create the Google OAuth client and add GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in Supabase (README → Google Calendar).' : `${(r.gcal.team || []).filter(m => m.connected).length} of ${(r.gcal.team || []).length} people connected. Each person connects in Settings.`) : 'Checking…', go: '#/settings', btn: 'Google Calendar' },
+    { k: 'comm', t: 'Commission plans', ok: reps > 0, why: 'Choose each rep’s plan (Representative 3.30, Elite 3.00, Executive 2.65…) and their HVAC %.', go: '#/commissions', btn: 'Commissions' },
+    { k: 'photos', t: 'Required photos', ok: !!(s.photoReqs && Object.keys(s.photoReqs).length), opt: true, why: 'Review the Site survey, Solar and HVAC photo checklists (defaults are already set).', go: '#/settings', btn: 'Photo checklists' },
+    { k: 'qbo', t: 'QuickBooks', ok: r.qbo ? !!r.qbo.connected : null, opt: true, why: r.qbo ? (r.qbo.configured ? (r.qbo.connected ? 'Connected.' : 'Click Connect QuickBooks in Accounting.') : 'Add QBO_CLIENT_ID / QBO_CLIENT_SECRET in Supabase, then connect.') : 'Checking…', go: '#/accounting', btn: 'Accounting' },
+    { k: 'stripe', t: 'Online payments (Stripe)', ok: !!s.paymentsEnabled, opt: true, why: 'Let customers pay invoices by card or ACH from the portal.', go: '#/settings', btn: 'Payments' },
+    { k: 'ai', t: 'AI assistant', ok: !!s.aiEnabled, opt: true, why: 'Add ANTHROPIC_API_KEY in Supabase and turn it on in Settings.', go: '#/settings', btn: 'AI assistant' },
+  ];
+}
+ROUTES.setup = () => {
+  const steps = setupSteps(), req = steps.filter(x => !x.opt), done = req.filter(x => x.ok === true).length;
+  const row = x => `<div class="setup-row ${x.ok === true ? 'done' : ''}"><div class="setup-ic">${x.ok === true ? '✓' : x.ok === null ? '…' : x.opt ? '○' : '!'}</div><div style="flex:1;min-width:0"><div class="b">${esc(x.t)} ${x.opt ? '<span class="pill">Optional</span>' : ''}</div><div class="small muted">${esc(x.why)}</div></div><a class="btn sm ${x.ok === true ? '' : 'primary'}" href="${x.go}">${esc(x.btn)}</a></div>`;
+  return head('Setup', 'Everything to finish setting up OpsBoss, in one place') + `
+  <div class="card mb"><div class="card-b"><div class="row" style="justify-content:space-between"><b>${done} of ${req.length} essentials done</b><span class="small muted">${Math.round(done / req.length * 100)}%</span></div><div class="progress mt"><div style="width:${Math.round(done / req.length * 100)}%;background:var(--ok)"></div></div></div></div>
+  <div class="card mb"><div class="card-h"><h3>Essentials</h3></div><div class="card-b">${steps.filter(x => !x.opt).map(row).join('')}</div></div>
+  <div class="card"><div class="card-h"><h3>Optional</h3></div><div class="card-b">${steps.filter(x => x.opt).map(row).join('')}</div></div>`;
+};
+ROUTES['setup:after'] = async () => {
+  if (!cloud.on) { if (!setupRemote.demo) { setupRemote = { demo: 1, hubspot: { configured: false, imported: 0 }, gcal: { configured: false, team: [] }, qbo: { configured: false, connected: false } }; render(); } return; }
+  if (setupRemote.at && Date.now() - setupRemote.at < 30000) return;
+  const [hs, gc, qb] = await Promise.all([hubspotCall('status').catch(() => ({ configured: false, imported: 0 })), gcalCall('status').catch(() => ({ configured: false, team: [] })), qboCall('status').catch(() => ({ configured: false, connected: false })), teamAccess().catch(() => null)]);
+  setupRemote = { at: Date.now(), hubspot: hs, gcal: gc, qbo: qb };
+  if (location.hash.startsWith('#/setup')) render();
+};
+// Aviso en el inicio del dueño mientras falten pasos esenciales.
+const _homeOwnerV1 = homeOwner;
+homeOwner = () => { const html = _homeOwnerV1(); if (!canAdmin()) return html; const req = setupSteps().filter(x => !x.opt), left = req.filter(x => x.ok === false).length; if (!left) return html; const banner = `<a class="card mb setup-banner" href="#/setup"><div class="card-b row" style="justify-content:space-between;gap:12px"><span><b>Finish setting up OpsBoss</b> · ${left} essential step${left > 1 ? 's' : ''} left</span><span class="btn sm primary">Open Setup</span></div></a>`; const i = html.indexOf('<div class="grid g4 mb">'); return i > 0 ? html.slice(0, i) + banner + html.slice(i) : banner + html; };
 
 boot();
 })();

@@ -167,3 +167,17 @@ Prueba: `node opsboss/tests/commissions-photos.js`.
 - Cada proyecto muestra una **barra de avance** (paso actual, días en el paso, fecha en que llegó a cada paso), también en la línea de tiempo del cliente.
 
 Prueba: `node opsboss/tests/timeline.js`.
+
+## Permisos, interconexión y PTO
+
+- La página **Permits, interconnection & PTO** separa lo que espera de nosotros (por enviar o corregir), lo que espera del municipio o la utility (ordenado por qué tan atrasado está, con barra de días vs. límite), inspecciones y aprobados.
+- **Día límite** por tipo (Building 14, Electrical 10, Roofing 7, Mechanical 10, Interconnection 30, PTO 21, HOA 30; botón “Day limits”). Con 3+ permisos aprobados de un mismo municipio / utility, su promedio real pasa a ser su límite; la tabla “How long each town / utility takes” lo muestra.
+- Al pasarse del límite se crea **una** tarea de seguimiento y aparece en alertas. **☎ Follow up** registra la llamada (y el número de aplicación) con la próxima fecha, y cierra la tarea.
+- Cada proyecto tiene **＋ Standard** para crear sus permisos según el servicio (solar: building, electrical, interconnection, PTO; HVAC: mechanical, electrical; roofing: roofing). También se crean solos al entrar a la etapa de permisos.
+- Se guarda la fecha de aprobación; los permisos aparecen en la línea de tiempo del cliente.
+
+## Setup
+
+**Setup** (owner/admin, en More) muestra los pasos esenciales y opcionales con su estado y un botón a cada lugar: datos de la empresa, equipo y accesos, pipelines, HubSpot, HighLevel, Google Calendar, planes de comisión, fotos, QuickBooks, Stripe e IA. El inicio del dueño muestra un aviso mientras falten pasos.
+
+Prueba: `node opsboss/tests/permits.js`.
