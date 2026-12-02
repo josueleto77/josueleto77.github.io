@@ -42,7 +42,7 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   let { p, errs } = await session(b, 'sub');
   let nav = await navItems(p);
   assert(nav.length <= 7 && nav.includes('field') && !nav.includes('finance') && !nav.includes('customers'), `sub menu limited: ${nav.join(', ')}`);
-  assert(/#\/field/.test(await p.evaluate(() => location.hash)), 'sub lands on field work orders');
+  assert(/#\/home/.test(await p.evaluate(() => location.hash)) && /Next 7 days/.test(await p.textContent('#view')) && /Maria Lopez/.test(await p.textContent('#view')), 'sub lands on Home with their upcoming jobs');
   await p.evaluate(() => location.hash = '#/finance'); await p.waitForTimeout(250);
   assert(/isn’t available for your role/.test(await p.textContent('#view')), 'sub blocked from finance page');
   await p.evaluate(() => location.hash = '#/wo/j1'); await p.waitForTimeout(300);
@@ -92,7 +92,8 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   ({ p, errs } = await session(b, 'tech', [], ['photos']));
   nav = await navItems(p);
   assert(nav.includes('field') && !nav.includes('schedule') && !nav.includes('jobs') && !nav.includes('customers') && !nav.includes('pipeline'), `tech (photos only) menu: ${nav.join(', ')}`);
-  assert(/#\/field/.test(await p.evaluate(() => location.hash)), 'tech lands on field work orders');
+  assert(/#\/home/.test(await p.evaluate(() => location.hash)) && /Maria Lopez/.test(await p.textContent('#view')), 'tech lands on Home with their jobs');
+  assert(nav.length <= 6, `tech menu is short: ${nav.length} items`);
   await p.evaluate(() => location.hash = '#/schedule'); await p.waitForTimeout(250);
   assert(/isn’t available for your role/.test(await p.textContent('#view')), 'tech without calendar permission is blocked from the schedule');
   assert(!errs.length, 'tech: no page errors ' + errs.join(' | ')); await p.close();
@@ -100,7 +101,7 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   ({ p, errs } = await session(b, 'tech', [], ['calendar', 'projects']));
   nav = await navItems(p);
   assert(nav.includes('schedule') && nav.includes('jobs') && !nav.includes('field'), `tech (calendar + projects) menu: ${nav.join(', ')}`);
-  assert(/#\/schedule/.test(await p.evaluate(() => location.hash)), 'tech without photos lands on the schedule');
+  assert(/#\/home/.test(await p.evaluate(() => location.hash)) && !(await p.$('#view a[href^="#/photos"]')), 'tech without photos permission: Home without photo buttons');
   await p.close();
   // sales rep: own deals, owner locked, documents on deals and projects
   const lead = { coll: 'leads', id: 'L1', data: { id: 'L1', customerId: 'c1', division: 'solar', title: 'Solar deal', value: 20000, stage: 'new', pipeline: 'solar', owner: 't1', createdAt: '2026-11-20T00:00:00Z', stageAt: '2026-11-20T00:00:00Z', history: [] } };
@@ -112,6 +113,10 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   assert(/Earned \(all time\)\$2,000\.00/.test(mc) && /Paid to you\$800\.00/.test(mc) && /Owed to you\$1,200\.00/.test(mc) && /Check · #55/.test(mc), 'sales rep sees earned, paid and owed commissions with payment details');
   await p.evaluate(() => location.hash = '#/photos/j1'); await p.waitForTimeout(250);
   assert(/isn’t available for your role/.test(await p.textContent('#view')), 'sales rep cannot open photo checklists (technicians only)');
+  await p.evaluate(() => location.hash = '#/home'); await p.waitForTimeout(600);
+  const sh = await p.textContent('#view');
+  assert(/Open deals/.test(sh) && /Do today/.test(sh) && /Commissions owed to you\$1,200\.00/.test(sh), 'sales Home: open deals, what to do today and commissions owed');
+  nav = await navItems(p); assert(nav.slice(0, 6).join(',') === 'home,pipeline,customers,estimates,tasks,mycomm', `sales primary menu: ${nav.slice(0, 6).join(', ')}`);
   await p.evaluate(() => location.hash = '#/pipeline'); await p.waitForTimeout(300);
   await p.click('.kcard[data-lead="L1"]'); await p.waitForTimeout(300);
   assert(await p.$eval('.pv-drawer [data-act-input=pvOwner]', e => e.disabled), 'sales cannot reassign the deal owner');

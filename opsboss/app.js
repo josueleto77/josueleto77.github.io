@@ -482,30 +482,20 @@ const NAV = [
   ['sec', 'Projects'], ['permits', '⚑', 'Permits & Inspections'], ['tools', '∑', 'Calculators'],
   ['sec', 'Business'], ['finance', '◔', 'Finance'], ['accounting', '⚖', 'Accounting (QuickBooks)'], ['exceptions', '⚠', 'Exceptions'], ['purchasing', '⛟', 'Purchasing & Bills'], ['commissions', '%', 'Commissions'], ['workflows', '⚡', 'Workflows'], ['runs', '⟳', 'Automation log'], ['audit', '🛡', 'Audit log'], ['reports', '▤', 'Reports'], ['pricebook', '☰', 'Price Book'], ['team', '◎', 'Team'], ['settings', '⚙', 'Settings'],
 ];
-function renderNav() {
-  const route = (location.hash.slice(2).split('?')[0] || 'mywork').split('/')[0];
-  const parentOf = { workflow: 'workflows', pipelinesEdit: 'pipeline', sheet: 'jobs', customer: 'customers', estimate: 'estimates', job: 'jobs', invoice: 'invoices', photos: 'field', wo: 'field', ticket: 'service', duplicates: 'customers' };
-  let exN = 0; try { exN = isFin() ? exceptionsOpen().length : 0; } catch (e) { exN = 0; }
-  const active = parentOf[route] || route;
-  const badges = { service: (db.tickets || []).filter(t => t.status === 'new').length, tasks: (db.tasks || []).filter(t => !t.done && t.due <= ymd(new Date())).length, schedule: db.jobs.filter(j => j.status === 'unscheduled').length, invoices: db.invoices.filter(i => invStatus(i) === 'overdue').length, pipeline: db.leads.filter(l => l.stage === 'new' || l.stage === 'warm').length, permits: db.permits.filter(p => ['todo', 'rejected'].includes(p.status)).length, exceptions: exN, runs: (db.runs || []).filter(r => r.status === 'error').length };
-  const NAVV = NAV.filter(n => n[0] === 'sec' || routeAllowed(n[0])).filter((n, i, a) => n[0] !== 'sec' || (a[i + 1] && a[i + 1][0] !== 'sec'));
-  $('#nav').innerHTML = NAVV.map(n => n[0] === 'sec' ? `<div class="sec">${n[1]}</div>` : `<a href="#/${n[0]}" class="${active === n[0] ? 'active' : ''}"><span class="ic">${n[1]}</span>${n[2]}${badges[n[0]] ? `<span class="badge">${badges[n[0]]}</span>` : ''}</a>`).join('');
-  $('#divFilter').innerHTML = [['all', 'All'], ...divOptions()].map(([k, v]) => `<button data-div="${k}" class="${state.div === k ? 'on' : ''}">${k !== 'all' ? `<span class="div-dot d-${k}"></span> ` : ''}${v}</button>`).join('');
-}
 const ROUTES = {};
 // Páginas por rol (el servidor aplica los mismos límites a los datos).
 const ROLE_ALLOW = { sub: ['mywork', 'alerts', 'tasks', 'field', 'wo', 'photos', 'schedule'] };
 const ROLE_DENY = {
-  tech: ['finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'reports', 'audit'],
-  sales: ['accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'finance', 'audit', 'workflows', 'boards', 'duplicates', 'field', 'wo', 'photos'],
+  tech: ['finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'reports', 'audit', 'money'],
+  sales: ['accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'finance', 'audit', 'workflows', 'boards', 'duplicates', 'field', 'wo', 'photos', 'money'],
   office: ['accounting', 'exceptions', 'commissions', 'runs', 'audit'],
   ops: ['accounting', 'commissions', 'audit'], purchasing: ['accounting', 'commissions', 'audit'],
 };
 const routeAllowed = r => { if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
 function render() {
-  const [route, id] = (location.hash.slice(2).split('?')[0] || 'mywork').split('/');
+  const [route, id] = (location.hash.slice(2).split('?')[0] || 'home').split('/');
   applyPipelines(); renderNav(); renderBell();
-  const fn = !routeAllowed(route || 'mywork') ? () => head('Not available', '') + `<div class="card"><div class="empty">This page isn’t available for your role (${esc(ROLE_LABEL[cloud.role] || cloud.role)}). Ask an admin if you need access.</div></div>` : (ROUTES[route] || ROUTES.dashboard);
+  const fn = !routeAllowed(route || 'home') ? () => head('Not available', '') + `<div class="card"><div class="empty">This page isn’t available for your role (${esc(ROLE_LABEL[cloud.role] || cloud.role)}). Ask an admin if you need access.</div></div>` : (ROUTES[route] || ROUTES.dashboard);
   $('#view').innerHTML = fn(id) || '';
   const after = ROUTES[route + ':after']; after && after(id);
 }
@@ -2377,7 +2367,7 @@ async function enter(user) {
     if (!db.settings) { const b = blankDb(); db.settings = b.settings; if (!db.pricebook.length) db.pricebook = b.pricebook; }
     if (count && !db.workflows.length && !db.settings.wfSeeded) { db.workflows = wfTemplates().slice(0, 6).map(t => wfFromTemplate(t)); db.settings.wfSeeded = true; }
     cloud.on = true; $('#auth').hidden = true; setSync('ok');
-    if (['tech', 'sub'].includes(role) && (!location.hash || location.hash === '#/' || location.hash === '#/dashboard')) location.hash = '#/' + (['field', 'schedule', 'jobs'].find(r => roleAllowList().includes(r)) || 'mywork');
+    if (!location.hash || location.hash === '#/' || location.hash === '#/dashboard' || location.hash === '#/mywork') location.hash = '#/home';
     subscribe(); start(); sync();
     if (!count && canAdmin()) firstRun();
   } catch (e) { authScreen('setup', esc(e.message || String(e))); } finally { cloud.entering = false; }
@@ -4404,7 +4394,7 @@ const FIELD_PERMS = [['photos', 'Field work orders & photos'], ['calendar', 'The
 // Páginas permitidas para técnicos y subcontratistas según los permisos que eligió el admin.
 function roleAllowList() {
   if (!['tech', 'sub'].includes(cloud.role)) return ROLE_ALLOW[cloud.role] || null;
-  const p = cloud.perms || ['photos', 'calendar', 'projects'], a = ['mywork', 'alerts', 'tasks'];
+  const p = cloud.perms || ['photos', 'calendar', 'projects'], a = ['home', 'mywork', 'alerts', 'tasks'];
   if (p.includes('photos')) a.push('field', 'wo', 'photos');
   if (p.includes('calendar')) a.push('schedule');
   if (p.includes('projects')) a.push('jobs', 'job');
@@ -4690,6 +4680,132 @@ function commEpcInputs(j, s) {
     <label class="check" style="grid-column:1/-1"><input type="checkbox" data-cm="companyLead" ${i.companyLead ? 'checked' : ''}><span>Company-generated lead (rep gets ${num(s.rule.companyPct) || 30}%)</span></label>
   </div><p class="small muted">Baseline ${e.base.toFixed(2)} from ${esc(s.rep || 'the rule')}’s plan · adders on this project ${money2(e.adders)}.</p>`;
 }
+
+/* ═════════════ Inicio por rol y menú simplificado ═════════════ */
+// Lo esencial de cada rol va arriba; lo demás queda en “More”.
+const NAV_ITEMS = Object.fromEntries(NAV.filter(n => n[0] !== 'sec').map(n => [n[0], n]));
+NAV_ITEMS.home = ['home', '⌂', 'Home']; NAV_ITEMS.money = ['money', '$', 'Money'];
+NAV_ITEMS.mywork = ['mywork', '☰', 'Inbox'];
+const NAV_PRIMARY = {
+  owner: ['home', 'mywork', 'pipeline', 'jobs', 'schedule', 'customers', 'money'],
+  admin: ['home', 'mywork', 'pipeline', 'jobs', 'schedule', 'customers', 'money'],
+  sales: ['home', 'pipeline', 'customers', 'estimates', 'tasks', 'mycomm'],
+  tech: ['home', 'schedule', 'jobs', 'field'], sub: ['home', 'schedule', 'jobs', 'field'],
+  ops: ['home', 'mywork', 'schedule', 'jobs', 'permits', 'customers', 'purchasing'],
+  office: ['home', 'mywork', 'schedule', 'jobs', 'customers', 'invoices', 'permits'],
+  finance: ['home', 'money', 'invoices', 'commissions', 'accounting', 'purchasing'],
+  purchasing: ['home', 'purchasing', 'jobs', 'schedule', 'pricebook'],
+};
+const myRole = () => cloud.on ? cloud.role : 'owner';
+function renderNav() {
+  const route = (location.hash.slice(2).split('?')[0] || 'home').split('/')[0];
+  const parentOf = { workflow: 'workflows', pipelinesEdit: 'pipeline', sheet: 'jobs', customer: 'customers', estimate: 'estimates', job: 'jobs', invoice: 'invoices', photos: 'field', wo: 'field', ticket: 'service', duplicates: 'customers', finance: 'money', accounting: 'money', exceptions: 'money' };
+  let exN = 0; try { exN = isFin() ? exceptionsOpen().length : 0; } catch (e) { exN = 0; }
+  const active = parentOf[route] || route;
+  const badges = { service: (db.tickets || []).filter(t => t.status === 'new').length, tasks: (db.tasks || []).filter(t => !t.done && t.due <= ymd(new Date())).length, schedule: db.jobs.filter(j => j.status === 'unscheduled').length, invoices: db.invoices.filter(i => invStatus(i) === 'overdue').length, pipeline: db.leads.filter(l => l.stage === 'new' || l.stage === 'warm').length, permits: db.permits.filter(p => ['todo', 'rejected'].includes(p.status)).length, exceptions: exN, money: exN, runs: (db.runs || []).filter(r => r.status === 'error').length };
+  const link = n => `<a href="#/${n[0]}" class="${active === n[0] || (route === n[0]) ? 'active' : ''}"><span class="ic">${n[1]}</span>${n[2]}${badges[n[0]] ? `<span class="badge">${badges[n[0]]}</span>` : ''}</a>`;
+  const prim = (NAV_PRIMARY[myRole()] || NAV_PRIMARY.office).filter(k => NAV_ITEMS[k] && routeAllowed(k));
+  const rest = NAV.filter(n => n[0] === 'sec' || (!prim.includes(n[0]) && routeAllowed(n[0]))).filter((n, i, a) => n[0] !== 'sec' || (a[i + 1] && a[i + 1][0] !== 'sec'));
+  let open = false; try { open = localStorage.getItem('opsboss.navMore') === '1'; } catch (e) { /* ignore */ }
+  if (rest.some(n => n[0] === active)) open = true;
+  $('#nav').innerHTML = prim.map(k => link(NAV_ITEMS[k])).join('') + (rest.some(n => n[0] !== 'sec') ? `<details class="nav-more" ${open ? 'open' : ''}><summary>More</summary>${rest.map(n => n[0] === 'sec' ? `<div class="sec">${n[1]}</div>` : link(n)).join('')}</details>` : '');
+  const d = $('#nav .nav-more'); if (d) d.ontoggle = () => { try { localStorage.setItem('opsboss.navMore', d.open ? '1' : '0'); } catch (e) { /* ignore */ } };
+  $('#divFilter').innerHTML = [['all', 'All'], ...divOptions()].map(([k, v]) => `<button data-div="${k}" class="${state.div === k ? 'on' : ''}">${k !== 'all' ? `<span class="div-dot d-${k}"></span> ` : ''}${v}</button>`).join('');
+}
+
+// ── Piezas comunes ──
+const homeList = (title, items, empty, more) => `<div class="card"><div class="card-h"><h3>${title} <span class="muted small">${items.length}</span></h3>${more || ''}</div><div class="card-b home-list">${items.length ? items.slice(0, 8).join('') : `<div class="small muted">${empty}</div>`}${items.length > 8 ? `<div class="small muted mt">+${items.length - 8} more</div>` : ''}</div></div>`;
+const homeRow = (href, main, sub, right = '') => `<a class="home-row" href="${href}"><div style="min-width:0;flex:1"><div class="b home-main">${main}</div><div class="small muted home-sub">${sub}</div></div>${right}</a>`;
+const greet = () => { const h = new Date().getHours(), n = cloud.on ? ((tech(cloud.techId) || {}).name || (cloud.user && cloud.user.email) || '') : ''; return `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}${n ? ', ' + esc(String(n).split(/[ @]/)[0]) : ''}`; };
+const fT = d => new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const mapsUrl = c => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent([c.address, c.city, c.zip].filter(Boolean).join(', '));
+const leadNext = l => { try { return nextStep(l); } catch (e) { return null; } };
+const leadLate = l => { const n = leadNext(l); return !!(n && n.late); };
+
+// ── Técnico: hoy, en orden, con botones grandes ──
+function homeTech() {
+  const tid = cloud.techId, today = new Date(), mine = j => !tid || (j.techIds || []).includes(tid);
+  const jobs = db.jobs.filter(j => j.start && j.status !== 'cancelled' && mine(j)).sort((a, b) => new Date(a.start) - new Date(b.start));
+  const todayJobs = jobs.filter(j => sameDay(j.start, today)), next = jobs.filter(j => new Date(j.start) > addDays(sod(today), 1) && new Date(j.start) < addDays(sod(today), 8));
+  const canPhotos = routeAllowed('photos'), canWo = routeAllowed('wo');
+  return head(greet(), `${todayJobs.length ? `${todayJobs.length} job${todayJobs.length > 1 ? 's' : ''} today` : 'No jobs today'}${tid || !cloud.on ? '' : ' · your login isn’t linked to a Team profile yet'}`) + `
+  <div class="today-list">${todayJobs.map((j, i) => { const c = cust(j.customerId); return `<div class="card today-job"><div class="card-b">
+    <div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px"><div style="min-width:0"><div class="today-time">${i + 1} · ${fT(j.start)} · ${num(j.duration)}h</div><div class="today-cust">${esc(c.name)}</div><div class="small muted">${esc(j.title)} · ${esc([c.address, c.city].filter(Boolean).join(', '))}</div></div>${pill(JOB_ST, j.status)}</div>
+    <div class="today-btns"><a class="btn big" href="${mapsUrl(c)}" target="_blank" rel="noopener">🧭 Navigate</a>${c.phone ? `<a class="btn big" href="tel:${esc(c.phone)}">✆ Call</a>` : ''}${canWo ? `<a class="btn big primary" href="#/wo/${j.id}">Open job</a>` : ''}${canPhotos ? `<a class="btn big" href="#/photos/${j.id}">📷 Photos</a>` : ''}</div>
+  </div></div>`; }).join('') || '<div class="card"><div class="card-b empty">Nothing scheduled for you today.</div></div>'}</div>
+  <div class="mt">${homeList('Next 7 days', next.map(j => { const c = cust(j.customerId); return homeRow(canWo ? `#/wo/${j.id}` : '#/schedule', `${fDay(j.start)} · ${fT(j.start)} — ${esc(c.name)}`, `${esc(j.title)} · ${esc(c.city || '')}`); }), 'Nothing else scheduled this week.')}</div>`;
+}
+
+// ── Vendedor: qué hacer hoy, deals atorados y comisiones ──
+function homeSales() {
+  const tid = cloud.techId, mine = l => !cloud.on || !tid || l.owner === tid || String(l.createdBy || '').toLowerCase() === me();
+  const leads = db.leads.filter(mine), open = leads.filter(l => !CLOSED.includes(l.stage)), month = ymd(new Date()).slice(0, 7);
+  const won = leads.filter(l => l.stage === 'won' && String(l.stageAt || '').slice(0, 7) === month);
+  const todo = open.filter(l => { const n = leadNext(l); return n && (n.late || n.due === ymd(new Date())); }).sort((a, b) => String((leadNext(a) || {}).due).localeCompare(String((leadNext(b) || {}).due)));
+  const stuck = open.filter(l => ageCls(l) === 'bad' && !todo.includes(l)), none = open.filter(l => !leadNext(l));
+  const row = l => { const c = cust(l.customerId), n = leadNext(l); return homeRow(`#/pipeline`, `${esc(c.name)} <span class="muted small">· ${money(l.value)}</span>`, `${esc(leadStageName(l))}${n ? ` · ${n.late ? '<span class="down">⚠ ' : ''}${esc(n.text)}${n.due ? ' · ' + shortDay(n.due) : ''}${n.late ? '</span>' : ''}` : ''}`, `<span class="age ${ageCls(l)}">${daysIn(l)}d</span>`).replace('href="#/pipeline"', `href="#/pipeline" data-act="homeDeal" data-id="${l.id}"`); };
+  return head(greet(), 'Your deals, what to do today and your commissions', `<button class="btn primary" data-act="newLead">＋ New deal</button>`) + `
+  <div class="grid g4 mb">${kpi('Open deals', open.length, money(sumBy(open, l => num(l.value))))}${kpi('To do today', todo.length, todo.filter(leadLate).length ? `<span class="down">${todo.filter(leadLate).length} overdue</span>` : 'on track')}${kpi('Won this month', won.length, money(sumBy(won, l => num(l.value))))}<div class="card kpi"><div class="l">Commissions owed to you</div><div class="v" id="homeComm">…</div><div class="s"><a href="#/mycomm">See details</a></div></div></div>
+  <div class="grid g2">${homeList('Do today', todo.map(row), 'Nothing due today 🎉')}${homeList('Stuck too long in their stage', stuck.map(row), 'No stuck deals.')}</div>
+  ${none.length ? `<div class="mt">${homeList('Deals without a next step', none.map(row), '')}</div>` : ''}`;
+}
+// ── Oficina / operaciones: lo que está atorado ──
+function homeOps() {
+  const t = ymd(new Date()), unsched = db.jobs.filter(j => j.status === 'unscheduled' || (!j.start && j.status !== 'cancelled' && j.status !== 'completed'));
+  const today = db.jobs.filter(j => j.start && sameDay(j.start, new Date()) && j.status !== 'cancelled').sort((a, b) => new Date(a.start) - new Date(b.start));
+  const permits = db.permits.filter(p => ['todo', 'rejected', 'submitted'].includes(p.status));
+  const overdue = db.invoices.filter(i => invStatus(i) === 'overdue'), tasks = (db.tasks || []).filter(x => !x.done && x.due && x.due <= t);
+  let alerts = []; try { alerts = alertsAll().filter(a => !a.acked && a.sev !== 'info'); } catch (e) { alerts = []; }
+  return head(greet(), 'What needs attention today', `<button class="btn" data-act="newJob">＋ Project</button><button class="btn primary" data-act="newLead">＋ New deal</button>`) + `
+  <div class="grid g4 mb">${kpi('Jobs today', today.length, `${today.filter(j => j.status === 'completed').length} done`)}${kpi('To schedule', unsched.length, '<a href="#/schedule">Open schedule</a>')}${kpi('Permits in progress', permits.length, `${permits.filter(p => p.status === 'rejected').length} rejected`)}${kpi('Overdue invoices', overdue.length, money(sumBy(overdue, invBal)))}</div>
+  <div class="grid g2">
+    ${homeList('Today on the schedule', today.map(j => { const c = cust(j.customerId); return homeRow(`#/job/${j.id}`, `${fT(j.start)} — ${esc(c.name)}`, `${esc(j.title)} · ${esc((j.techIds || []).map(x => (tech(x) || {}).name).filter(Boolean).join(', ') || 'unassigned')}`, pill(JOB_ST, j.status)); }), 'No jobs today.')}
+    ${homeList('Needs attention', [...alerts.map(a => homeRow('#/alerts', esc(a.title || ''), esc(a.text || '').slice(0, 90), `<span class="pill ${a.sev === 'bad' ? 'bad' : 'warn'}">!</span>`)), ...tasks.map(x => homeRow('#/tasks', esc(x.title), `Due ${shortDay(x.due)}${x.customerId ? ' · ' + esc(cust(x.customerId).name) : ''}`))], 'Nothing pending 🎉')}
+    ${homeList('Projects to schedule', unsched.map(j => homeRow(`#/job/${j.id}`, `${esc(j.number || '')} · ${esc(cust(j.customerId).name)}`, esc(j.title))), 'Everything is scheduled.', '<a class="btn sm" href="#/schedule">Schedule</a>')}
+    ${homeList('Permits in progress', permits.map(p => homeRow('#/permits', `${esc(p.type || p.kind || 'Permit')} · ${esc(p.town || p.municipality || '')}`, `${esc(p.status)}${p.jobId ? ' · ' + esc((db.jobs.find(j => j.id === p.jobId) || {}).number || '') : ''}`)), 'No permits in progress.')}
+  </div>`;
+}
+// ── Dueño / admin: dinero, pipeline, instalaciones y alertas ──
+function homeOwner() {
+  const ws = weekStart(new Date()), we = addDays(ws, 7), month = ymd(new Date()).slice(0, 7);
+  let paid = 0; try { paid = sumBy(allPayments().filter(p => ymd(new Date(p.date)).slice(0, 7) === month), p => num(p.amount)); } catch (e) { paid = 0; }
+  const open = db.leads.filter(l => !CLOSED.includes(l.stage)), installs = db.jobs.filter(j => j.start && new Date(j.start) >= ws && new Date(j.start) < we && j.status !== 'cancelled');
+  const ar = db.invoices.filter(i => !['void', 'draft'].includes(i.status) && invBal(i) > 0.009), overdue = ar.filter(i => invStatus(i) === 'overdue');
+  const stuck = open.filter(l => ageCls(l) === 'bad').sort((a, b) => num(b.value) - num(a.value));
+  let alerts = []; try { alerts = alertsAll().filter(a => !a.acked && a.sev !== 'info'); } catch (e) { alerts = []; }
+  const won = db.leads.filter(l => l.stage === 'won' && String(l.stageAt || '').slice(0, 7) === month);
+  return head(greet(), 'The business at a glance', `<button class="btn primary" data-act="newLead">＋ New deal</button>`) + `
+  <div class="grid g4 mb">${kpi('Collected this month', money(paid), `${won.length} deals won · ${money(sumBy(won, l => num(l.value)))}`)}${kpi('Open pipeline', money(sumBy(open, l => num(l.value))), `${open.length} deals`)}${kpi('Jobs this week', installs.length, `${installs.filter(j => j.status === 'completed').length} completed`)}${kpi('Owed to us', money(sumBy(ar, invBal)), overdue.length ? `<span class="down">${money(sumBy(overdue, invBal))} overdue</span>` : 'nothing overdue')}</div>
+  <div class="grid g2">
+    ${homeList('Needs attention', alerts.map(a => homeRow('#/alerts', esc(a.title || ''), esc(a.text || '').slice(0, 90), `<span class="pill ${a.sev === 'bad' ? 'bad' : 'warn'}">!</span>`)), 'Nothing urgent 🎉', '<a class="btn sm" href="#/mywork">Inbox</a>')}
+    ${homeList('Biggest stuck deals', stuck.map(l => homeRow('#/pipeline', `${esc(cust(l.customerId).name)} <span class="muted small">· ${money(l.value)}</span>`, `${esc(leadStageName(l))} · ${daysIn(l)} days · ${esc(leadOwnerName(l) || 'no owner')}`, `<span class="age bad">${daysIn(l)}d</span>`).replace('href="#/pipeline"', `href="#/pipeline" data-act="homeDeal" data-id="${l.id}"`)), 'No stuck deals.')}
+    ${homeList('This week’s jobs', installs.sort((a, b) => new Date(a.start) - new Date(b.start)).map(j => homeRow(`#/job/${j.id}`, `${fDay(j.start)} — ${esc(cust(j.customerId).name)}`, `${esc(j.title)} · ${esc((j.techIds || []).map(x => (tech(x) || {}).name).filter(Boolean).join(', ') || 'unassigned')}`, pill(JOB_ST, j.status))), 'No jobs this week.', '<a class="btn sm" href="#/schedule">Schedule</a>')}
+    ${homeList('Overdue invoices', overdue.map(i => homeRow(`#/invoice/${i.id}`, `${esc(i.number || '')} · ${esc(cust(i.customerId).name)}`, `Due ${shortDay(String(i.due || '').slice(0, 10))}`, `<b class="down">${money(invBal(i))}</b>`)), 'Nothing overdue.')}
+  </div>`;
+}
+// ── Finanzas ──
+function homeFinance() {
+  const ar = db.invoices.filter(i => !['void', 'draft'].includes(i.status) && invBal(i) > 0.009), overdue = ar.filter(i => invStatus(i) === 'overdue');
+  let comm = []; try { comm = db.jobs.flatMap(j => commsOf(projInit(j)).filter(c => c.status === 'approved').map(c => ({ j, c }))); } catch (e) { comm = []; }
+  const bills = (db.bills || []).filter(b => !b.paidAt);
+  return head(greet(), 'Money in, money out') + `
+  <div class="grid g4 mb">${kpi('Receivables', money(sumBy(ar, invBal)), `${ar.length} invoices`)}${kpi('Overdue', money(sumBy(overdue, invBal)), `${overdue.length} invoices`)}${kpi('Commissions owed', money(sumBy(comm, x => x.c.amount)), `${comm.length} lines`)}${kpi('Bills to pay', bills.length, '<a href="#/purchasing">Purchasing</a>')}</div>
+  <div class="grid g2">${homeList('Overdue invoices', overdue.map(i => homeRow(`#/invoice/${i.id}`, `${esc(i.number || '')} · ${esc(cust(i.customerId).name)}`, `Due ${shortDay(String(i.due || '').slice(0, 10))}`, `<b class="down">${money(invBal(i))}</b>`)), 'Nothing overdue.')}
+  ${homeList('Commissions owed', comm.map(({ j, c }) => homeRow('#/commissions', `${esc(c.rep)} · ${money2(c.amount)}`, `${esc(j.number)} · ${esc(cust(j.customerId).name)}`)), 'Nothing owed.')}</div>`;
+}
+ROUTES.home = () => { const r = myRole(); return ['tech', 'sub'].includes(r) ? homeTech() : r === 'sales' ? homeSales() : ['ops', 'office', 'purchasing'].includes(r) ? homeOps() : r === 'finance' ? homeFinance() : homeOwner(); };
+ROUTES['home:after'] = async () => {
+  const el = $('#homeComm'); if (!el) return;
+  try { const { data } = cloud.on ? await cloud.sb.rpc('opsboss_my_commissions') : { data: [] }; if ($('#homeComm')) $('#homeComm').textContent = money2(sumBy((data || []).filter(c => c.status === 'approved'), c => num(c.amount))); } catch (e) { if ($('#homeComm')) $('#homeComm').textContent = '—'; }
+};
+// “Money”: un solo lugar para finanzas, facturas, contabilidad, excepciones, comisiones y compras.
+ROUTES.money = () => {
+  const ar = db.invoices.filter(i => !['void', 'draft'].includes(i.status) && invBal(i) > 0.009), overdue = ar.filter(i => invStatus(i) === 'overdue');
+  let exN = 0; try { exN = exceptionsOpen().length; } catch (e) { exN = 0; }
+  const tiles = [['finance', '◔', 'Finance', 'Project profitability, budgets and cash'], ['invoices', '$', 'Invoices & payments', `${money(sumBy(ar, invBal))} receivable · ${overdue.length} overdue`], ['commissions', '%', 'Commissions', 'Rep plans, approvals and payments'], ['purchasing', '⛟', 'Purchasing & bills', 'Purchase orders and vendor bills'], ['accounting', '⚖', 'Accounting (QuickBooks)', 'Ledger and exports'], ['exceptions', '⚠', 'Exceptions', exN ? `${exN} open` : 'All clear']].filter(t => routeAllowed(t[0]));
+  return head('Money', 'Everything about money in one place') + `<div class="grid g3">${tiles.map(([k, ic, t, s]) => `<a class="card money-tile" href="#/${k}"><div class="card-b"><div class="money-ic">${ic}</div><div class="b">${t}</div><div class="small muted">${s}</div></div></a>`).join('')}</div>`;
+};
+Object.assign(ACT, { homeDeal: el => { const l = db.leads.find(x => x.id === el.dataset.id); if (!l) return; state.filters.pipe = leadPipe(l); PV().open = l.id; location.hash = '#/pipeline'; render(); } });
 
 boot();
 })();

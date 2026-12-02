@@ -149,3 +149,14 @@ Función: `supabase/functions/opsboss-gcal`. La persona debe tener su correo com
 Cada proyecto tiene paquetes de fotos separados: **Site survey**, **Solar install**, **HVAC install** (y Roofing). El técnico elige el paquete y toma las fotos de su checklist; el PDF se genera por paquete. Las listas se editan en Settings → Required photos. Tomar fotos es solo para técnicos (permiso “Field work orders & photos”); los vendedores no tienen acceso.
 
 Prueba: `node opsboss/tests/commissions-photos.js`.
+
+## Inicio por rol y menú simplificado
+
+- **Home** es la primera pantalla y cambia según el rol:
+  - **Técnico**: sus trabajos de hoy en orden, con botones grandes (Navigate, Call, Open job, Photos) y los próximos 7 días.
+  - **Vendedor**: deals abiertos, qué hacer hoy (próximos pasos vencidos o de hoy), deals atorados, deals sin próximo paso y comisiones que se le deben.
+  - **Oficina / operaciones / compras**: trabajos de hoy, lo que necesita atención, proyectos por agendar y permisos en curso.
+  - **Owner / admin**: cobrado este mes, pipeline abierto, trabajos de la semana, lo que nos deben, alertas y los deals atorados más grandes.
+  - **Finanzas**: cuentas por cobrar, vencidas, comisiones por pagar y facturas de proveedor.
+- El menú muestra solo lo esencial de cada rol (6–7 opciones); lo demás queda en **More**.
+- **Money** reúne Finance, Invoices, Commissions, Purchasing, Accounting y Exceptions en un solo lugar.
