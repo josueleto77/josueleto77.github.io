@@ -5429,5 +5429,216 @@ Object.assign(INPUT, {
   dealPipe: el => { const l = dealOf(el.dataset.id); if (!l) return; const P = PIPELINES[el.value]; if (!P) return; l.pipeline = P.marketing ? '' : el.value; if (P.division) l.division = P.division; if (!P.stages.some(s => s[0] === l.stage)) { l.stage = P.stages[0][0]; l.stageAt = iso(new Date()); } l.history = [{ ts: iso(new Date()), by: me(), text: `Pipeline → ${P.name}` }, ...(l.history || [])].slice(0, 120); save(); render(); },
 });
 
+/* ═════════════ Today: one daily list per role (Home + My Work + Alerts) ═════════════ */
+// Each item says who/what, the pending action, who owns it and when it is due, with the actions right there.
+const TD_GRP = [['urgent', 'Overdue & urgent'], ['today', 'Today'], ['soon', 'Next 7 days']];
+const TD_PAGE = 25;
+const TD_AREAS = { sales: 'Sales', ops: 'Operations', fin: 'Finance', dir: 'Direction', task: 'Tasks' };
+const TD_ROLE_AREAS = { sales: ['sales', 'task'], ops: ['ops', 'task'], office: ['ops', 'fin', 'task'], purchasing: ['ops', 'task'], finance: ['fin', 'task'], owner: ['dir', 'sales', 'ops', 'fin', 'task'], admin: ['dir', 'sales', 'ops', 'fin', 'task'] };
+const tdAreas = () => (TD_ROLE_AREAS[myRole()] || TD_ROLE_AREAS.office).filter(a => !['fin', 'dir'].includes(a) || canMoney());
+const leadDiv = l => l.division || (PIPELINES[leadPipe(l)] || {}).division || '';
+const leadEntry = l => { const P = PIPELINES[leadPipe(l)]; return P ? (P.entry || (P.stages[0] || [])[0]) : 'new'; };
+const leadContacted = l => (l.history || []).some(h => /^(Call|Text|Email) ·/.test(h.text || '')) || ((cust(l.customerId).log || []).some(x => ['call', 'sms', 'email'].includes(x.kind) && new Date(x.ts) >= new Date(l.createdAt || 0)));
+const tdDays = d => Math.round((sod(parseLocal(String(d).slice(0, 10))) - sod(new Date())) / DAY);
+const tdGrp = (due, urgent) => { if (urgent) return 'urgent'; if (!due) return 'today'; const n = tdDays(due); return n < 0 ? 'urgent' : n === 0 ? 'today' : n <= 7 ? 'soon' : null; };
+const tdDue = due => { if (!due) return ''; const n = tdDays(due); return n < 0 ? `<span class="down">Overdue ${-n} day${n === -1 ? '' : 's'}</span>` : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : 'Due ' + shortDay(String(due).slice(0, 10)); };
+const tdBtn = (label, attrs, primary) => `<button class="btn sm ${primary ? 'primary' : ''}" ${attrs}>${label}</button>`;
+const tdLink = (label, href, primary, ext) => `<a class="btn sm ${primary ? 'primary' : ''}" href="${href}"${ext ? ' target="_blank" rel="noopener"' : ''}>${label}</a>`;
+const techName = id => (tech(id) || {}).name || '';
+function todayItems() {
+  const out = [], today = ymd(new Date()), wk = ymd(addDays(new Date(), 7)), add = x => { if (x.grp) out.push(x); };
+  const leadTaskIds = new Set();
+  // ── Sales ──
+  db.leads.filter(l => !CLOSED.includes(l.stage)).forEach(l => {
+    const c = cust(l.customerId), base = { area: 'sales', div: leadDiv(l), ownerId: l.owner || '', owner: leadOwnerName(l) || '', who: esc(c.name), href: '#/deal/' + l.id };
+    const call = c.phone ? tdLink('✆ Call', 'tel:' + esc(c.phone)) : '';
+    if ((l.stage === leadEntry(l) || ['new', 'warm'].includes(l.stage)) && !leadContacted(l)) {
+      const h = Math.max(0, (Date.now() - new Date(l.createdAt || Date.now())) / 36e5);
+      return add({ ...base, key: 'lnew:' + l.id, kind: 'New lead', grp: 'urgent', sort: -h, what: `Not contacted yet · waiting ${h >= 48 ? Math.floor(h / 24) + ' days' : Math.floor(h) + ' h'}${l.source ? ' · ' + esc(srcEN(l.source)) : ''}`, due: '', acts: call + tdBtn('Log call', `data-act="tdLog" data-id="${l.id}"`, true) + tdLink('Open', base.href) });
+    }
+    const n = leadNext(l); if (!n) return;
+    if (n.task) leadTaskIds.add(n.task.id);
+    const g = tdGrp(n.due); if (!g) return;
+    add({ ...base, key: 'lnext:' + l.id, kind: 'Follow-up', grp: g, what: `${esc(n.text)} · ${esc(leadStageName(l))} · ${money(l.value)}`, due: n.due, acts: call + tdBtn('Log call', `data-act="tdLog" data-id="${l.id}"`, true) + (n.task ? tdBtn('✓ Done', `data-act="tdTaskDone" data-id="${n.task.id}"`) : '') + tdLink('Open', base.href) });
+  });
+  (db.appts || []).filter(a => a.status === 'booked' && a.start && ymd(new Date(a.start)) >= today && ymd(new Date(a.start)) <= wk).forEach(a => {
+    const c = cust(a.customerId), l = db.leads.find(x => x.id === a.leadId);
+    add({ key: 'appt:' + a.id, area: 'sales', kind: 'Visit', grp: sameDay(a.start, new Date()) ? 'today' : 'soon', div: l ? leadDiv(l) : '', ownerId: l ? l.owner || '' : '', owner: a.assignedTo || (l && leadOwnerName(l)) || '', who: esc(c.name), what: `${fDay(a.start)} ${fT(a.start)} · ${esc(a.title || 'Visit')}${c.city ? ' · ' + esc(c.city) : ''}`, due: ymd(new Date(a.start)), href: l ? '#/deal/' + l.id : '#/customer/' + c.id, acts: (c.address ? tdLink('🧭 Directions', mapsUrl(c), false, true) : '') + (c.phone ? tdLink('✆ Call', 'tel:' + esc(c.phone)) : '') + tdLink('Open', l ? '#/deal/' + l.id : '#/customer/' + c.id) });
+  });
+  db.estimates.filter(e => e.status === 'sent').forEach(e => {
+    const c = cust(e.customerId), age = daysSince(e.sentAt || e.createdAt), l = db.leads.find(x => x.customerId === e.customerId && !CLOSED.includes(x.stage));
+    add({ key: 'est:' + e.id, area: 'sales', kind: 'Proposal', grp: age >= 7 ? 'urgent' : age >= 3 ? 'today' : 'soon', div: e.division, ownerId: l ? l.owner || '' : '', owner: l ? leadOwnerName(l) || '' : '', who: esc(c.name), what: `${esc(e.number)} sent ${age} day${age === 1 ? '' : 's'} ago · ${money(estMax(e))} · waiting for an answer`, due: '', href: '#/estimate/' + e.id, acts: (c.phone ? tdLink('✆ Call', 'tel:' + esc(c.phone)) : '') + (l ? tdBtn('Log call', `data-act="tdLog" data-id="${l.id}"`, true) : '') + tdLink('Open', '#/estimate/' + e.id) });
+  });
+  // ── Operations ──
+  db.jobs.filter(j => !['cancelled', 'completed'].includes(j.status) && !(j.ops && j.ops.closed)).forEach(j => {
+    projInit(j);
+    const c = cust(j.customerId), base = { area: 'ops', div: j.division, ownerId: (j.techIds || [])[0] || '', owner: ownerName(j), who: `${esc(j.number)} · ${esc(c.name)}`, href: '#/job/' + j.id };
+    j.blockers.filter(b => !b.resolvedAt).forEach(b => add({ ...base, key: 'blk:' + j.id + ':' + b.id, kind: 'Blocked', grp: !b.followUp || b.followUp <= today ? 'urgent' : 'today', what: `⛔ ${esc(b.reason)} · resolves: ${esc(b.owner || 'nobody assigned')}${b.followUp ? ' · follow up ' + shortDay(b.followUp) : ''}`, owner: b.owner || base.owner, due: b.followUp || '', acts: tdBtn('✓ Resolved', `data-act="resolveBlocker" data-id="${j.id}" data-b="${b.id}"`, true) + tdLink('Open', base.href) }));
+    if (!j.start) return add({ ...base, key: 'sched:' + j.id, kind: 'To schedule', grp: 'today', what: `Ready to schedule · ${esc(j.title)}`, due: '', acts: tdBtn('📅 Schedule', `data-act="editJob" data-id="${j.id}"`, true) + tdLink('Open', base.href) });
+    const d = ymd(new Date(j.start));
+    if (d < today && j.status === 'scheduled') return add({ ...base, key: 'past:' + j.id, kind: 'Reschedule', grp: 'urgent', what: `Was scheduled ${shortDay(d)} and is not started · ${esc(j.title)}`, due: d, acts: tdBtn('📅 Reschedule', `data-act="editJob" data-id="${j.id}"`, true) + tdLink('Open', base.href) });
+    if (d > wk || d < today) return;
+    if (!(j.techIds || []).length) return add({ ...base, key: 'crew:' + j.id, kind: 'Assign crew', grp: tdDays(d) <= 2 ? 'urgent' : 'soon', what: `${fDay(j.start)} ${fT(j.start)} · no crew assigned · ${esc(j.title)}`, due: d, acts: tdBtn('👷 Assign crew', `data-act="editJob" data-id="${j.id}"`, true) + tdLink('Open', base.href) });
+    add({ ...base, key: 'inst:' + j.id, kind: d === today ? 'On site today' : 'Upcoming job', grp: d === today ? 'today' : 'soon', what: `${fDay(j.start)} ${fT(j.start)} · ${esc(j.title)} · ${esc((j.techIds || []).map(techName).filter(Boolean).join(', '))}`, due: '', acts: tdLink('Open', base.href) + tdBtn('Reschedule', `data-act="editJob" data-id="${j.id}"`) });
+  });
+  db.permits.filter(p => ['todo', 'rejected', 'submitted'].includes(p.status)).forEach(p => {
+    const j = db.jobs.find(x => x.id === p.jobId); if (j && ['cancelled', 'completed'].includes(j.status)) return;
+    const base = { area: 'ops', div: j ? j.division : '', ownerId: j ? (j.techIds || [])[0] || '' : '', owner: j ? ownerName(j) : '', who: `${j ? esc(j.number) + ' · ' + esc(cust(j.customerId).name) : esc(p.jurisdiction || 'Permit')}`, href: j ? '#/job/' + j.id : '#/permits' };
+    const acts = tdLink('Permits', '#/permits', true) + (j ? tdLink('Open', '#/job/' + j.id) : '');
+    if (p.status === 'rejected') return add({ ...base, key: 'prej:' + p.id, kind: 'Permit', grp: 'urgent', what: `${esc(p.type)} permit needs corrections · ${esc(p.jurisdiction || '')}`, due: '', acts });
+    if (p.status === 'todo') return add({ ...base, key: 'ptodo:' + p.id, kind: 'Permit', grp: 'today', what: `Submit ${esc(p.type)} permit · ${esc(p.jurisdiction || 'town not set')}`, due: '', acts });
+    if (p.submitted) { const lim = permitSla(p), age = Math.floor((Date.now() - parseLocal(p.submitted)) / DAY); if (age > lim) add({ ...base, key: 'plate:' + p.id, kind: 'Permit', grp: 'urgent', what: `${esc(p.type)} permit waiting ${age} days (usual ${lim}) · call ${esc(p.jurisdiction || 'the town')}`, due: '', acts }); }
+  });
+  // ── Finance ──
+  if (canMoney()) {
+    db.invoices.filter(i => invStatus(i) === 'overdue').forEach(i => { const c = cust(i.customerId), age = Math.floor((Date.now() - parseLocal(String(i.due).slice(0, 10))) / DAY);
+      add({ key: 'inv:' + i.id, area: 'fin', kind: i.disputed ? 'Disputed invoice' : 'Overdue invoice', grp: 'urgent', sort: -age, div: i.division, ownerId: '', owner: '', who: `${esc(i.number)} · ${esc(c.name)}`, what: `${money2(invBal(i))} due · ${age} days late${i.disputed ? ' · in dispute' : ''}`, due: '', href: '#/invoice/' + i.id, acts: (c.phone ? tdLink('✆ Call', 'tel:' + esc(c.phone)) : '') + tdLink('Open invoice', '#/invoice/' + i.id, true) }); });
+    db.jobs.filter(j => j.status === 'completed' || (j.ops && j.ops.closed)).forEach(j => { const F = finOf(j); if (F.unbilled > 0.009) add({ key: 'unb:' + j.id, area: 'fin', kind: 'Ready to invoice', grp: daysSince(j.completedAt || j.start) > 3 ? 'urgent' : 'today', div: j.division, ownerId: '', owner: ownerName(j), who: `${esc(j.number)} · ${esc(cust(j.customerId).name)}`, what: `Work completed · ${money(F.unbilled)} not invoiced yet`, due: '', href: '#/job/' + j.id, acts: tdBtn('$ Prepare invoice', `data-act="invoiceJob" data-id="${j.id}"`, true) + tdLink('Open', '#/job/' + j.id) }); });
+    (db.bills || []).forEach(b => (b.lines || []).filter(x => !x.projectId).forEach(x => add({ key: 'bnp:' + b.id + ':' + x.id, area: 'fin', kind: 'Expense', grp: 'today', div: '', ownerId: '', owner: '', who: esc(b.vendor || 'Vendor') + (b.number ? ' · ' + esc(b.number) : ''), what: `${money2(x.amount)} ${esc(x.category || '')} · not assigned to a project`, due: '', href: '#/purchasing', acts: tdLink('Assign to project', '#/purchasing', true) })));
+  }
+  // ── Direction: late projects and low margin ──
+  if (canMoney() && ['owner', 'admin'].includes(myRole())) {
+    const target = num(db.settings.marginTarget) || 20;
+    db.jobs.filter(j => !['cancelled', 'completed'].includes(j.status) && !(j.ops && j.ops.closed)).forEach(j => {
+      const F = finOf(j), c = cust(j.customerId), base = { area: 'dir', div: j.division, ownerId: (j.techIds || [])[0] || '', owner: ownerName(j), who: `${esc(j.number)} · ${esc(c.name)}`, href: '#/job/' + j.id };
+      if (F.revenue > 0 && F.pct * 100 < target) add({ ...base, key: 'mrg:' + j.id, kind: 'Low margin', grp: F.pct < 0 ? 'urgent' : 'today', what: `Projected margin ${pct2(F.pct)} (target ${target}%) · ${money(F.gross)} on ${money(F.revenue)}`, due: '', acts: tdBtn('See costs', `data-act="tdFin" data-id="${j.id}"`, true) + tdLink('Open', base.href) });
+      const late = (j.nextDue && j.nextDue < today) ? `Next action “${esc(j.nextAction || 'follow up')}” was due ${shortDay(j.nextDue)}` : (j.expectedInstall && j.expectedInstall < today && !j.start) ? `Expected install ${shortDay(j.expectedInstall)} passed, not scheduled` : '';
+      if (late) add({ ...base, key: 'late:' + j.id, kind: 'Behind schedule', grp: 'urgent', what: late, due: '', acts: tdLink('Open', base.href, true) });
+    });
+  }
+  // ── Tasks (older than 30 days go to “Older”) ──
+  const old = ymd(addDays(new Date(), -30));
+  (db.tasks || []).filter(t => !t.done && t.due && t.due <= wk && !leadTaskIds.has(t.id)).forEach(t => {
+    const k = (t.link || {}).kind, area = k === 'lead' ? 'sales' : k === 'job' ? 'ops' : k === 'invoice' ? 'fin' : 'task';
+    const rec = k === 'job' ? db.jobs.find(j => j.id === t.link.id) : k === 'lead' ? db.leads.find(l => l.id === t.link.id) : null;
+    const href = k === 'lead' ? '#/deal/' + t.link.id : k === 'job' ? '#/job/' + t.link.id : k === 'invoice' ? '#/invoice/' + t.link.id : t.customerId ? '#/customer/' + t.customerId : '#/tasks';
+    add({ key: 'task:' + t.id, area, kind: t.wf ? esc(t.wf) : 'Task', grp: t.due < old ? 'older' : tdGrp(t.due), div: rec ? (rec.division || (k === 'lead' ? leadDiv(rec) : '')) : '', ownerId: t.assignee || '', owner: techName(t.assignee) || '', who: t.customerId ? esc(cust(t.customerId).name) : (rec && rec.number ? esc(rec.number) : '—'), what: esc(t.title), due: t.due, href, acts: tdBtn('✓ Done', `data-act="tdTaskDone" data-id="${t.id}"`, true) + tdLink('Open', href) });
+  });
+  // ── Remaining alerts (conflicts, approvals, accounting, notices) ──
+  try {
+    const covered = /^(task|blk|unbilled|permit|permitrej|lead|inv|disp|appt):/;
+    alertsAll().filter(a => !a.acked && !covered.test(a.key)).forEach(a => add({ key: 'al:' + a.key, area: /^(po|exc):/.test(a.key) ? 'fin' : /^cal:/.test(a.key) ? 'ops' : 'task', kind: esc(a.kind), grp: a.sev === 'bad' ? 'urgent' : a.sev === 'warn' ? 'today' : 'soon', div: '', ownerId: '', owner: '', who: esc(a.title || ''), what: esc(a.text || ''), due: '', href: a.href || '#/alerts', acts: tdLink('Open', a.href || '#/alerts', true) + tdBtn('Dismiss', `data-act="alertAck" data-k="${esc(a.key)}" data-l="${a.level || 1}"`) }));
+  } catch (e) { /* alerts are optional here */ }
+  return out;
+}
+function todayFiltered(items) {
+  const f = state.filters, areas = tdAreas(), focus = f.tdArea && areas.includes(f.tdArea) ? [f.tdArea] : areas, mine = f.tdOwner === 'me';
+  const meName = (tech(cloud.techId) || {}).name || '';
+  return items.filter(x => focus.includes(x.area) && (!f.tdKind || x.key.startsWith(f.tdKind + ':')) && (state.div === 'all' || !x.div || x.div === state.div)
+    && (!f.tdOwner || (mine ? (x.ownerId === cloud.techId || (meName && x.owner === meName)) : f.tdOwner === '__none' ? !x.owner : x.owner === f.tdOwner)));
+}
+const tdRow = x => `<div class="td-row g-${x.grp}" data-td="${esc(x.key)}"><div class="td-main"><div class="td-top"><span class="td-kind">${x.kind}</span>${x.div && DIV[x.div] ? `<span class="div-dot d-${x.div}" title="${DIV[x.div].name}"></span>` : ''}<a class="td-who" href="${x.href}">${x.who}</a></div><div class="td-what">${x.what}</div><div class="td-meta">${x.owner ? '👤 ' + esc(x.owner) : '<span class="muted">No owner</span>'}${x.due ? ' · ' + tdDue(x.due) : ''}</div></div><div class="td-acts">${x.acts}</div></div>`;
+function todayKpis(items) {
+  const r = myRole(), k = (l, v, s, kind) => `<button class="card kpi td-kpi ${state.filters.tdKind === kind ? 'on' : ''}" data-act="tdKind" data-v="${kind}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></button>`, cnt = p => items.filter(x => x.key.startsWith(p + ':'));
+  if (r === 'sales') return [k('New leads not contacted', cnt('lnew').length, 'call them first', 'lnew'), k('Visits', cnt('appt').length, 'today and this week', 'appt'), k('Proposals waiting', cnt('est').length, 'sent, no answer yet', 'est'), k('Follow-ups', cnt('lnext').length, `${cnt('lnext').filter(x => x.grp === 'urgent').length} overdue`, 'lnext'), `<a class="card kpi td-kpi" href="#/mycomm"><div class="l">Commissions owed to you</div><div class="v" id="homeComm">…</div><div class="s">See details →</div></a>`];
+  if (['ops', 'office', 'purchasing'].includes(r)) return [k('To schedule', cnt('sched').length, 'ready, no date', 'sched'), k('Permits', cnt('ptodo').length + cnt('prej').length + cnt('plate').length, `${cnt('prej').length} need corrections`, 'p'), k('Blocked', cnt('blk').length, 'see who resolves it', 'blk'), k('Need a crew', cnt('crew').length, 'next 7 days', 'crew')];
+  if (r === 'finance') return [k('Overdue invoices', money(sumBy(db.invoices.filter(i => invStatus(i) === 'overdue'), invBal)), `${cnt('inv').length} invoices`, 'inv'), k('Ready to invoice', cnt('unb').length, 'completed work', 'unb'), k('Expenses without project', cnt('bnp').length, 'assign them', 'bnp'), k('Tasks', cnt('task').length, 'due this week', 'task')];
+  const ar = db.invoices.filter(i => !['void', 'draft'].includes(i.status) && invBal(i) > 0.009), act = db.jobs.filter(j => !['cancelled', 'completed'].includes(j.status) && !(j.ops && j.ops.closed));
+  let rev = 0, gross = 0; if (canMoney()) act.forEach(j => { const F = finOf(j); rev += F.revenue; gross += F.gross; });
+  return [canMoney() ? `<a class="card kpi td-kpi" href="#/invoices"><div class="l">Owed to us</div><div class="v">${money(sumBy(ar, invBal))}</div><div class="s">${ar.filter(i => invStatus(i) === 'overdue').length} overdue invoices →</div></a>` : '', canMoney() ? k('Margin on active projects', rev ? pct2(gross / rev) : '—', `${cnt('mrg').length} below target`, 'mrg') : '', k('Projects behind', cnt('late').length + cnt('past').length, 'open the list', 'late'), k('New leads not contacted', cnt('lnew').length, 'speed to lead', 'lnew')];
+}
+function todayView() {
+  const f = state.filters, tab = f.tdTab || 'now', items = todayItems(), all = todayFiltered(items), areas = tdAreas();
+  const owners = [...new Set(items.map(x => x.owner).filter(Boolean))].sort();
+  const groups = tab === 'older' ? [['older', 'Older tasks — kept until the team reviews them']] : tab === 'week' ? TD_GRP : TD_GRP.slice(0, 2);
+  const shown = n => Math.max(TD_PAGE, num(f['tdN_' + n]) || TD_PAGE);
+  const listOf = g => all.filter(x => x.grp === g).sort((a, b) => (a.sort || 0) - (b.sort || 0) || String(a.due || '9').localeCompare(String(b.due || '9')));
+  const nowN = all.filter(x => ['urgent', 'today'].includes(x.grp)).length;
+  return head(greet(), nowN ? `${nowN} thing${nowN > 1 ? 's' : ''} to do today · most urgent first` : 'You’re all caught up for today', `<button class="btn" data-act="taskNew">＋ Task</button><button class="btn primary" data-act="newLead">＋ New deal</button>`) +
+  `<div class="grid g4 mb">${todayKpis(items.filter(x => areas.includes(x.area) && (state.div === 'all' || !x.div || x.div === state.div))).join('')}</div>
+  <div class="card mb"><div class="td-bar">
+    <div class="tabs td-tabs">${[['now', 'Today', nowN], ['week', 'Next 7 days', all.filter(x => x.grp !== 'older').length], ['older', 'Older', all.filter(x => x.grp === 'older').length]].map(([k, l, n]) => `<button data-act="tdTab" data-v="${k}" class="${tab === k ? 'on' : ''}">${l} <span class="muted">${n}</span></button>`).join('')}</div>
+    <div class="row td-filters">
+      ${areas.length > 2 ? `<select class="inp sm" data-act-input="tdArea" aria-label="Area"><option value="">All areas</option>${areas.map(a => `<option value="${a}" ${f.tdArea === a ? 'selected' : ''}>${TD_AREAS[a]}</option>`).join('')}</select>` : ''}
+      <select class="inp sm" data-act-input="tdDiv" aria-label="Service"><option value="all">All services</option>${Object.entries(DIV).map(([k, v]) => `<option value="${k}" ${state.div === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select>
+      <select class="inp sm" data-act-input="tdOwner" aria-label="Owner"><option value="">Everyone</option>${cloud.techId ? `<option value="me" ${f.tdOwner === 'me' ? 'selected' : ''}>Me</option>` : ''}<option value="__none" ${f.tdOwner === '__none' ? 'selected' : ''}>No owner</option>${owners.map(o => `<option ${f.tdOwner === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
+      ${f.tdKind ? `<button class="btn sm" data-act="tdKind" data-v="">✕ Clear filter</button>` : ''}
+    </div></div></div>
+  ${groups.map(([g, label]) => { const L = listOf(g), n = shown(g); return `<div class="card mb td-group"><div class="card-h"><h3>${label} <span class="muted small">${L.length}</span></h3></div><div class="td-list">${L.slice(0, n).map(tdRow).join('') || `<div class="empty small">${g === 'urgent' ? 'Nothing overdue 🎉' : g === 'older' ? 'No old tasks.' : 'Nothing here.'}</div>`}</div>${L.length > n ? `<div class="card-b"><button class="btn sm" data-act="tdMore" data-g="${g}">Show ${Math.min(TD_PAGE, L.length - n)} more of ${L.length - n}</button></div>` : ''}</div>`; }).join('')}`;
+}
+function tdLogModal(l) {
+  const c = cust(l.customerId), by = (tech(cloud.techId) || {}).name || me();
+  form({
+    title: `Log call · ${esc(c.name)}`,
+    fields: [
+      { type: 'html', html: `<div class="f full small muted">${esc(c.phone || 'No phone')} · ${esc([c.address, c.city].filter(Boolean).join(', '))} · ${esc(l.title || '')}${c.phone ? ` · <a href="tel:${esc(c.phone)}">✆ Call now</a>` : ''}</div>` },
+      { k: 'outcome', label: 'Result', type: 'select', options: ['Reached — interested', 'Reached — call back later', 'Left voicemail', 'No answer', 'Not interested', 'Wrong number'] },
+      { k: 'next', label: 'Next step', type: 'select', options: [['visit', 'Book a visit'], ['task', 'Follow up (task)'], ['', 'No next step']] },
+      { k: 'date', label: 'Date', type: 'date', value: ymd(addDays(new Date(), 1)) }, { k: 'time', label: 'Time', type: 'time', value: '10:00' },
+      { k: 'note', label: 'Notes', type: 'textarea', full: true },
+    ],
+    saveLabel: 'Save',
+    onSave(v) {
+      const text = v.outcome + (v.note ? ' — ' + v.note : ''), now = iso(new Date());
+      l.history = [{ ts: now, by, text: `Call · ${text}` }, ...(l.history || [])].slice(0, 120);
+      if (c.id) c.log = [{ ts: now, by, kind: 'call', text }, ...(c.log || [])].slice(0, 500);
+      const lt = leadTasks(l)[0]; if (lt && lt.due <= ymd(new Date())) { lt.done = true; lt.doneAt = now; }
+      if (v.next === 'visit' && v.date) {
+        const start = iso(parseLocal(v.date, v.time || '10:00'));
+        db.appts = db.appts || []; db.appts.unshift({ id: uid(), customerId: l.customerId, leadId: l.id, title: `Visit — ${c.name}`, start, status: 'booked', assignedTo: leadOwnerName(l) || by, source: 'opsboss', createdAt: now });
+        l.history.unshift({ ts: now, by, text: `Visit booked for ${fDay(start)} ${fT(start)}` }); toast('Call logged · visit booked');
+      } else if (v.next === 'task' && v.date) { db.tasks.unshift({ id: uid(), title: `Follow up with ${c.name}`, due: v.date, assignee: l.owner || cloud.techId || '', done: false, customerId: l.customerId, link: { kind: 'lead', id: l.id }, createdAt: now }); toast('Call logged · follow-up created'); }
+      else toast('Call logged');
+    },
+  });
+}
+Object.assign(ACT, {
+  tdTab: el => { state.filters.tdTab = el.dataset.v; render(); },
+  tdKind: el => { state.filters.tdKind = state.filters.tdKind === el.dataset.v ? '' : el.dataset.v; if (state.filters.tdKind) state.filters.tdTab = 'week'; render(); },
+  tdMore: el => { const k = 'tdN_' + el.dataset.g; state.filters[k] = (num(state.filters[k]) || TD_PAGE) + TD_PAGE; render(); },
+  tdLog: el => { const l = db.leads.find(x => x.id === el.dataset.id); if (l) tdLogModal(l); },
+  tdTaskDone: el => { const t = byId('tasks', el.dataset.id); if (!t) return; t.done = true; t.doneAt = iso(new Date()); save(); render(); toast('Done'); },
+  tdFin: el => { state.tabs.proj = 'financials'; location.hash = '#/job/' + el.dataset.id; },
+});
+Object.assign(INPUT, {
+  tdArea: el => { state.filters.tdArea = el.value; render(); },
+  tdOwner: el => { state.filters.tdOwner = el.value; render(); },
+  tdDiv: el => { state.div = el.value; render(); },
+});
+{ const _homeV2 = ROUTES.home; ROUTES.home = () => { if (['tech', 'sub'].includes(myRole())) return _homeV2();
+  let banner = ''; try { if (canAdmin() && setupSteps().some(x => !x.opt && x.ok === false)) banner = ((_homeV2().match(/<a class="card mb setup-banner"[\s\S]*?<\/a>/) || [])[0] || ''); } catch (e) { banner = ''; }
+  let brief = ''; try { brief = briefCard(); } catch (e) { brief = ''; }
+  const html = todayView(), i = html.indexOf('<div class="grid g4 mb">'); return (i > 0 ? html.slice(0, i) + banner + html.slice(i) : banner + html) + (brief ? `<div class="mt">${brief}</div>` : ''); }; }
+NAV_ITEMS.home = ['home', '☀', 'Today'];
+['owner', 'admin', 'ops', 'office'].forEach(r => { NAV_PRIMARY[r] = NAV_PRIMARY[r].filter(k => k !== 'mywork'); });
+
+/* ── Project header: one main action by stage, and what is missing ── */
+function projPrimary(j) {
+  const bl = blockersOf(j).filter(b => b.kind === 'blocker');
+  if (bl.length) return tdBtn('⛔ Resolve: ' + esc(bl[0].reason.slice(0, 40)), `data-act="resolveBlocker" data-id="${j.id}" data-b="${bl[0].id}"`, true);
+  if (j.status === 'cancelled') return '';
+  const done = j.status === 'completed' || (j.ops && j.ops.closed);
+  if (done) { if (canMoney() && finOf(j).unbilled > 0.009) return tdBtn('$ Prepare invoice', `data-act="invoiceJob" data-id="${j.id}"`, true); return ''; }
+  const pm = db.permits.filter(p => p.jobId === j.id);
+  if (pm.some(p => p.status === 'rejected')) return tdLink('⚑ Fix permit corrections', '#/permits', true);
+  if (pm.some(p => p.status === 'todo')) return tdLink('⚑ Request permit', '#/permits', true);
+  if (!j.start) return tdBtn('📅 Schedule install', `data-act="editJob" data-id="${j.id}"`, true);
+  if (!(j.techIds || []).length) return tdBtn('👷 Assign crew', `data-act="editJob" data-id="${j.id}"`, true);
+  const f = flowOf(j), i = stageIdx(j);
+  if (f.length && i < f.length - 1) return tdBtn('Advance to ' + esc(f[i + 1][1]) + ' →', `data-act="stageAdvance" data-id="${j.id}"`, true);
+  return '';
+}
+function projMissing(j) {
+  const m = [], pm = db.permits.filter(p => p.jobId === j.id);
+  if (['cancelled'].includes(j.status)) return m;
+  pm.filter(p => p.status === 'todo').forEach(p => m.push(`${p.type} permit not submitted`));
+  pm.filter(p => p.status === 'submitted').forEach(p => m.push(`${p.type} permit waiting on ${p.jurisdiction || 'the town'}`));
+  pm.filter(p => p.status === 'rejected').forEach(p => m.push(`${p.type} permit corrections`));
+  if (!j.start && j.status !== 'completed') m.push('Install date');
+  if (j.start && !(j.techIds || []).length) m.push('Crew');
+  try { const st = photoStatus(j); if (st.total && st.missing.length) m.push(`${st.missing.length} required photo${st.missing.length > 1 ? 's' : ''}`); } catch (e) { /* no photo checklist */ }
+  if (!j.nextAction) m.push('Next action');
+  return m;
+}
+{
+  const _ps = projSummary;
+  projSummary = function (j) {
+    const html = _ps(j), pa = projPrimary(j), miss = projMissing(j);
+    const strip = `<div class="proj-do">${pa ? `<div class="proj-do-main">${pa}</div>` : ''}<div class="proj-miss">${miss.length ? `<b>Missing:</b> ${miss.map(esc).join(' · ')}` : '<span class="up">✓ Nothing missing</span>'}</div></div>`;
+    const i = html.indexOf('<div class="calc-out"');
+    return i > 0 ? html.slice(0, i) + strip + html.slice(i) : html;
+  };
+}
+
 boot();
 })();

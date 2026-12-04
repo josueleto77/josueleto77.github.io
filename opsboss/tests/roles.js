@@ -115,7 +115,7 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   assert(/isn’t available for your role/.test(await p.textContent('#view')), 'sales rep cannot open photo checklists (technicians only)');
   await p.evaluate(() => location.hash = '#/home'); await p.waitForTimeout(600);
   const sh = await p.textContent('#view');
-  assert(/Open deals/.test(sh) && /Do today/.test(sh) && /Commissions owed to you\$1,200\.00/.test(sh), 'sales Home: open deals, what to do today and commissions owed');
+  assert(/New leads not contacted/.test(sh) && /Follow-ups/.test(sh) && /Overdue & urgent/.test(sh) && /Commissions owed to you\$1,200\.00/.test(sh) && !/Low margin|Overdue invoice/.test(sh), 'sales Today: leads, follow-ups, urgent list and commissions owed; no margins or invoices');
   nav = await navItems(p); assert(nav.slice(0, 6).join(',') === 'home,pipeline,customers,estimates,tasks,mycomm', `sales primary menu: ${nav.slice(0, 6).join(', ')}`);
   await p.evaluate(() => location.hash = '#/pipeline'); await p.waitForTimeout(300);
   await p.click('.kcard[data-lead="L1"]'); await p.waitForTimeout(300);
