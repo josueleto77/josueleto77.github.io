@@ -207,3 +207,12 @@ En **Permits** hay un directorio de portales:
 - **Municipios** verificados: Boston (ISD), Danvers, Amherst, Milton, Gloucester y Norfolk. Para cualquier otro municipio de MA: **🔍 Find portal** (búsqueda) y **＋ Save link** — queda guardado para todo el equipo (owner, admin, operaciones, oficina).
 - Cada permiso muestra **↗ Portal** si su municipio / utility tiene link, o Find / Save si no. Arriba se listan los municipios de permisos abiertos que todavía no tienen link.
 - Se guarda el link y con qué cuenta se entra, **nunca contraseñas** (la app rechaza textos con “password”).
+
+## Registro del deal
+
+Al hacer clic en el **nombre** de un deal (tablero, tabla, panel lateral con “Open record ↗”, o la línea de tiempo del cliente) se abre su registro, al estilo HubSpot pero más simple:
+- **Izquierda**: nombre, cliente, monto, etapa, botones rápidos (Note, Call, Text, Email, Task) y **About this deal** (pipeline, etapa, monto, responsable, fecha de cierre, seguimiento, fuente) editable en el lugar; datos del proyecto si la etapa los pide.
+- **Centro**: barra de etapas (clic para mover; botones de ganado / perdido), **Overview** (próximo paso, monto, días en la etapa vs. límite, última actividad, descripción, actividad reciente) y **Activity** (registrar nota, llamada, texto, correo o tarea; filtros).
+- **Derecha**: contacto (llamar, escribir, mapa), tareas abiertas, estimados, proyectos con su avance, documentos y otros deals del cliente.
+
+Prueba: `node opsboss/tests/deal.js`.
