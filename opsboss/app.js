@@ -450,10 +450,11 @@ function field(f) {
   const v = f.value ?? '';
   const cls = f.full ? 'f full' : 'f';
   if (f.type === 'select') return `<label class="${cls}">${f.label}<select name="${f.k}">${f.options.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select></label>`;
+  if (f.type === 'html') return f.html;
   if (f.type === 'textarea') return `<label class="${cls}">${f.label}<textarea name="${f.k}">${esc(v)}</textarea></label>`;
   return `<label class="${cls}">${f.label}<input name="${f.k}" type="${f.type || 'text'}" value="${esc(v)}" ${f.step ? `step="${f.step}"` : ''} ${f.required ? 'required' : ''} ${f.list ? `list="${f.list}"` : ''} placeholder="${esc(f.ph || '')}"></label>`;
 }
-function form({ title, fields, onSave, saveLabel = 'Save', cancelLabel = 'Cancel', extraFoot = '', wide }) {
+function form({ title, fields, onSave, saveLabel = 'Save', cancelLabel = 'Cancel', extraFoot = '', wide, mount }) {
   return modal({
     title, wide,
     body: `<form class="form" id="mform">${fields.map(field).join('')}<button type="submit" hidden></button></form>`,
@@ -467,6 +468,7 @@ function form({ title, fields, onSave, saveLabel = 'Save', cancelLabel = 'Cancel
       };
       $('#mform', bg).addEventListener('submit', submit);
       $('[data-save]', bg).onclick = submit;
+      mount && mount(bg);
     },
   });
 }
@@ -1448,6 +1450,14 @@ ROUTES.job = id => {
 };
 
 /* ───────────── TRABAJOS ───────────── */
+// Tipos de trabajo por división (selección múltiple en "New job"): [nombre, horas típicas]
+const JOB_TYPES = {
+  hvac: [['Heat pump install (ducted)', 16], ['Mini-split install (ductless)', 10], ['Central AC install', 12], ['Furnace install', 10], ['Boiler install', 16], ['Water heater install', 4], ['Heat pump water heater', 5], ['Air handler replacement', 8], ['AC maintenance / tune-up', 1.5], ['Heating maintenance / tune-up', 1.5], ['Heat pump maintenance', 1.5], ['AC repair', 2], ['Heating repair', 2], ['No heat / no cool (emergency)', 2], ['Ductwork install / repair', 8], ['Duct cleaning', 3], ['Thermostat install', 1], ['Indoor air quality (filter, UV, humidifier)', 2], ['Refrigerant leak check / recharge', 2], ['Mass Save energy assessment', 2], ['Estimate / site visit', 1], ['Warranty service', 2], ['Inspection', 1]],
+  solar: [['Site survey', 2], ['Solar PV install', 16], ['Battery storage install', 8], ['EV charger install', 4], ['Main panel upgrade (MPU)', 8], ['Electrical service upgrade', 8], ['System expansion (add panels)', 8], ['Panel removal & reinstall (R&R)', 16], ['Inverter / microinverter replacement', 3], ['Critter guard install', 4], ['Panel cleaning', 2], ['Monitoring setup / repair', 1], ['Production issue / troubleshooting', 2], ['Roof work before solar', 8], ['Tree removal coordination', 1], ['Permit / utility inspection', 2], ['Meter swap / PTO', 1], ['Warranty service', 2]],
+  roofing: [['Roof inspection', 1.5], ['Measurement / estimate', 1.5], ['Full roof replacement (asphalt)', 16], ['Metal roof install', 24], ['Flat roof (EPDM / TPO)', 12], ['Roof repair / leak repair', 4], ['Storm / insurance damage repair', 8], ['Flashing repair', 3], ['Chimney flashing / repair', 4], ['Skylight install / repair', 4], ['Decking replacement', 6], ['Ventilation (ridge vent, attic fans)', 4], ['Gutter install / repair', 4], ['Gutter guards', 3], ['Fascia / soffit repair', 4], ['Siding repair', 4], ['Ice dam removal', 3], ['Emergency tarp', 2], ['Warranty service', 2]],
+};
+const jobTypesOf = d => (db.settings.jobTypes && db.settings.jobTypes[d]) || JOB_TYPES[d] || [];
+const jtChips = (d, sel = []) => `<div class="jt-chips">${jobTypesOf(d).map(([n]) => `<button type="button" class="jt ${sel.includes(n) ? 'on' : ''}" data-jt="${esc(n)}">${sel.includes(n) ? '✓ ' : ''}${esc(n)}</button>`).join('')}</div>`;
 function jobModal(j, preset = {}) {
   const isNew = !j; j = j || {};
   const st = j.start ? new Date(j.start) : null;
@@ -1456,17 +1466,28 @@ function jobModal(j, preset = {}) {
     fields: [
       { k: 'customerId', label: 'Customer', type: 'select', options: custOptions(), value: j.customerId || preset.customerId },
       { k: 'division', label: 'Division', type: 'select', options: divOptions(), value: j.division || preset.division || (state.div !== 'all' ? state.div : 'hvac') },
-      { k: 'title', label: 'Job description', full: true, required: true, value: j.title || preset.title, ph: 'e.g. AC maintenance' },
+      { type: 'html', html: `<div class="f full"><span>Job type <span class="muted small">· select one or more</span></span><div id="jtBox">${jtChips(j.division || preset.division || (state.div !== 'all' ? state.div : 'hvac'), j.jobTypes || preset.jobTypes || [])}</div></div>` },
+      { k: 'title', label: 'Job description', full: true, required: true, value: j.title || preset.title, ph: 'Pick job types above or type a description' },
       { k: 'date', label: 'Date', type: 'date', value: st ? ymd(st) : (preset.date || '') }, { k: 'time', label: 'Time', type: 'time', value: st ? hm(st) : '08:00' },
       { k: 'duration', label: 'Duration (hours)', type: 'number', step: '0.5', value: j.duration ?? 2 },
       { k: 'tech1', label: 'Lead technician', type: 'select', options: techOptions(), value: (j.techIds || [])[0] || '' },
       { k: 'tech2', label: 'Additional technician', type: 'select', options: techOptions(), value: (j.techIds || [])[1] || '' },
       { k: 'notes', label: 'Instructions / notes', type: 'textarea', full: true, value: j.notes },
     ],
-    onSave(v) {
+    mount(bg) {
+      const box = $('#jtBox', bg), title = $('[name=title]', bg), dur = $('[name=duration]', bg), div = $('[name=division]', bg);
+      let autoTitle = !title.value || (j.jobTypes || []).join(' + ') === title.value, autoDur = isNew;
+      title.addEventListener('input', () => autoTitle = !title.value); dur.addEventListener('input', () => autoDur = false);
+      const sync = () => { const sel = $$('.jt.on', box).map(b => b.dataset.jt); if (autoTitle) title.value = sel.join(' + ');
+        if (autoDur && sel.length) { const h = jobTypesOf(div.value).filter(([n]) => sel.includes(n)).reduce((a, [, x]) => a + (x || 0), 0); dur.value = Math.min(40, h || 2); } };
+      box.addEventListener('click', e => { const b = e.target.closest('.jt'); if (!b) return; b.classList.toggle('on'); b.textContent = (b.classList.contains('on') ? '✓ ' : '') + b.dataset.jt; sync(); });
+      div.addEventListener('change', () => { box.innerHTML = jtChips(div.value); sync(); });
+    },
+    onSave(v, bg) {
       const techIds = [v.tech1, v.tech2].filter((x, i, a) => x && a.indexOf(x) === i);
       const start = v.date ? iso(parseLocal(v.date, v.time)) : null;
-      const data = { customerId: v.customerId, division: v.division, title: v.title, duration: v.duration, techIds, start, notes: v.notes };
+      const jobTypes = $$('#jtBox .jt.on', bg).map(b => b.dataset.jt);
+      const data = { customerId: v.customerId, division: v.division, title: v.title, jobTypes, duration: v.duration, techIds, start, notes: v.notes };
       if (isNew) {
         const nj = { id: uid(), number: nextNum('job'), ...data, status: start ? 'scheduled' : 'unscheduled', items: preset.items || [], checklist: CHECKLISTS[v.division].map(t => ({ id: uid(), t, done: false })), photos: [], estimateId: preset.estimateId || null, createdAt: iso(new Date()) };
         db.jobs.unshift(nj); log(`Job ${nj.number} created: ${nj.title}`); toast('Job created'); emit('job.created', 'job', nj); setTimeout(() => location.hash = '#/job/' + nj.id);
