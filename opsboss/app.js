@@ -4161,7 +4161,7 @@ function pvCard(l, P) {
   const c = cust(l.customerId), n = nextStep(l), on = leadOwnerName(l), d = daysIn(l), ac = ageCls(l), closed = CLOSED.includes(l.stage);
   const close = (l.f && l.f.installDate) || l.closeDate || '';
   return `<div class="kcard${PV().open === l.id ? ' sel' : ''}${n && n.late ? ' late' : ''}" draggable="true" data-lead="${l.id}">
-    <div class="kc-name">${esc(l.title || c.name)}</div>
+    <div class="kc-name"><a href="#/deal/${l.id}" data-act="dealOpen" data-id="${l.id}">${esc(l.title || c.name)}</a></div>
     <div class="kc-row"><span>Amount:</span> <b>${money(l.value)}</b></div>
     ${close ? `<div class="kc-row"><span>${l.f && l.f.installDate ? 'Install date' : 'Close date'}:</span> ${shortDay(close)}</div>` : ''}
     <div class="kc-row kc-assoc" title="Contact">👤 ${esc(c.name)}</div>
@@ -4236,7 +4236,7 @@ function pvTable(pk, P, leads) {
   const techOpts = db.techs.map(t => [t.id, t.name]);
   return `<div class="card"><div class="table-wrap pv-table"><table><thead><tr>${th('deal', 'Customer / deal')}${th('stage', 'Stage')}${th('value', 'Value', 'right')}${th('owner', 'Owner')}${th('age', 'In stage', 'right')}${th('next', 'Next step')}${th('src', 'Source')}${th('created', 'Created')}</tr></thead><tbody>
     ${rows.slice(0, f.rows).map(l => { const c = cust(l.customerId), n = nextStep(l), on = leadOwnerName(l); return `<tr class="pv-row${f.open === l.id ? ' sel' : ''}" data-lead-row="${l.id}">
-      <td><div class="b">${esc(c.name)}</div><div class="small muted">${esc(l.title)}</div></td>
+      <td><div class="b"><a href="#/deal/${l.id}" data-act="dealOpen" data-id="${l.id}">${esc(c.name)}</a></div><div class="small muted">${esc(l.title)}</div></td>
       <td><select class="inp sm" data-act-input="pvStage" data-id="${l.id}">${P.stages.map(([k, v]) => `<option value="${k}" ${k === l.stage ? 'selected' : ''}>${esc(v)}</option>`).join('')}${P.stages.some(s => s[0] === l.stage) ? '' : `<option selected>${esc(leadStageName(l))}</option>`}</select></td>
       <td class="right b">${money(l.value)}</td>
       <td><select class="inp sm" data-act-input="pvOwner" data-id="${l.id}"><option value="">${l.owner ? '— Unassigned' : esc(l.ownerName || '— Unassigned')}</option>${techOpts.map(([k, v]) => `<option value="${k}" ${k === l.owner ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></td>
@@ -4249,7 +4249,7 @@ function pvDrawer() {
   const l = db.leads.find(x => x.id === PV().open); if (!l) return '';
   const c = cust(l.customerId), P = PIPELINES[leadPipe(l)] || PIPELINES.solar, tasks = leadTasks(l), on = leadOwnerName(l);
   return `<div class="pv-scrim" data-act="pvClose"></div><aside class="pv-drawer" role="dialog" aria-label="Deal preview">
-    <div class="pv-dh"><div style="min-width:0"><div class="small muted">${esc(P.name)}</div><h3>${esc(c.name)}</h3><div class="small">${esc(l.title)}</div></div><button class="btn sm ghost" data-act="pvClose" aria-label="Close">✕</button></div>
+    <div class="pv-dh"><div style="min-width:0"><div class="small muted">${esc(P.name)}</div><h3>${esc(c.name)}</h3><div class="small">${esc(l.title)}</div></div><div class="row" style="gap:6px"><button class="btn sm" data-act="dealOpen" data-id="${l.id}">Open record ↗</button><button class="btn sm ghost" data-act="pvClose" aria-label="Close">✕</button></div></div>
     <div class="pv-db">
       <div class="pv-kpis"><div><div class="l">Value</div><div class="b">${money(l.value)}</div></div><div><div class="l">In stage</div><div class="b"><span class="age ${ageCls(l)}">${daysIn(l)} day${daysIn(l) === 1 ? '' : 's'}</span></div></div><div><div class="l">Created</div><div class="b">${l.createdAt ? shortDay(ymd(new Date(l.createdAt))) : '—'}</div></div></div>
       <label class="f">Stage<select class="inp" data-act-input="pvStage" data-id="${l.id}">${P.stages.map(([k, v]) => `<option value="${k}" ${k === l.stage ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
@@ -4290,7 +4290,7 @@ ROUTES.pipeline = () => {
 ROUTES['pipeline:after'] = () => {
   $$('[data-lead]').forEach(el => {
     el.addEventListener('dragstart', e => e.dataTransfer.setData('text/plain', el.dataset.lead));
-    el.addEventListener('click', () => { PV().open = el.dataset.lead; render(); });
+    el.addEventListener('click', e => { if (e.target.closest('[data-act="dealOpen"]')) return; PV().open = el.dataset.lead; render(); });
   });
   $$('[data-lead-row]').forEach(tr => tr.addEventListener('click', e => { if (e.target.closest('select,input,button,a')) return; PV().open = tr.dataset.leadRow; render(); }));
   $$('[data-stage]').forEach(col => {
@@ -4699,7 +4699,7 @@ const NAV_PRIMARY = {
 const myRole = () => cloud.on ? cloud.role : 'owner';
 function renderNav() {
   const route = (location.hash.slice(2).split('?')[0] || 'home').split('/')[0];
-  const parentOf = { workflow: 'workflows', pipelinesEdit: 'pipeline', sheet: 'jobs', customer: 'customers', estimate: 'estimates', job: 'jobs', invoice: 'invoices', photos: 'field', wo: 'field', ticket: 'service', duplicates: 'customers', finance: 'money', accounting: 'money', exceptions: 'money' };
+  const parentOf = { deal: 'pipeline', workflow: 'workflows', pipelinesEdit: 'pipeline', sheet: 'jobs', customer: 'customers', estimate: 'estimates', job: 'jobs', invoice: 'invoices', photos: 'field', wo: 'field', ticket: 'service', duplicates: 'customers', finance: 'money', accounting: 'money', exceptions: 'money' };
   let exN = 0; try { exN = isFin() ? exceptionsOpen().length : 0; } catch (e) { exN = 0; }
   const active = parentOf[route] || route;
   const badges = { service: (db.tickets || []).filter(t => t.status === 'new').length, tasks: (db.tasks || []).filter(t => !t.done && t.due <= ymd(new Date())).length, schedule: db.jobs.filter(j => j.status === 'unscheduled').length, invoices: db.invoices.filter(i => invStatus(i) === 'overdue').length, pipeline: db.leads.filter(l => l.stage === 'new' || l.stage === 'warm').length, permits: db.permits.filter(p => ['todo', 'rejected'].includes(p.status)).length, exceptions: exN, money: exN, runs: (db.runs || []).filter(r => r.status === 'error').length };
@@ -4836,8 +4836,8 @@ function custEvents(c) {
   (c.log || []).forEach(x => { const k = TL_KINDS[x.kind] || TL_KINDS.note; add(x.ts, 'talk', k[0], `${k[1]}${x.by ? ' · ' + x.by : ''}`, x.text); });
   (c.consentLog || []).forEach(x => add(x.ts, 'talk', '⚑', 'Communication preference', x.text));
   db.leads.filter(l => l.customerId === c.id).forEach(l => {
-    add(l.createdAt, 'sales', '⇶', `Deal created: ${l.title || ''}`, [srcEN(l.source), money(l.value)].filter(Boolean).join(' · '), '#/pipeline');
-    (l.history || []).forEach(h => { if (/^Imported from HubSpot/.test(h.text || '')) return; const doc = /^Document uploaded/.test(h.text || ''); add(h.ts, doc ? 'files' : /^Stage /.test(h.text || '') ? 'sales' : 'talk', doc ? '📎' : /^Stage /.test(h.text || '') ? '→' : '📝', `${l.title || 'Deal'}${h.by ? ' · ' + h.by : ''}`, h.text, '#/pipeline'); });
+    add(l.createdAt, 'sales', '⇶', `Deal created: ${l.title || ''}`, [srcEN(l.source), money(l.value)].filter(Boolean).join(' · '), `#/deal/${l.id}`);
+    (l.history || []).forEach(h => { if (/^Imported from HubSpot/.test(h.text || '')) return; const doc = /^Document uploaded/.test(h.text || ''); add(h.ts, doc ? 'files' : /^Stage /.test(h.text || '') ? 'sales' : 'talk', doc ? '📎' : /^Stage /.test(h.text || '') ? '→' : '📝', `${l.title || 'Deal'}${h.by ? ' · ' + h.by : ''}`, h.text, `#/deal/${l.id}`); });
   });
   db.estimates.filter(e => e.customerId === c.id).forEach(e => {
     add(e.createdAt, 'sales', '✎', `Estimate ${e.number || ''} created`, e.title, `#/estimate/${e.id}`);
@@ -4852,7 +4852,7 @@ function custEvents(c) {
     (j.docs || []).forEach(d => add(d.ts, 'files', '📎', `Document: ${d.name}`, `${j.number || ''}${d.byName ? ' · ' + d.byName : ''}`, `#/job/${j.id}`));
     if (j.start && j.status !== 'unscheduled') add(j.start, 'project', '▦', `${j.status === 'completed' ? 'Work done' : 'Scheduled'}: ${j.title || ''}`, `${fDay(j.start)} · ${(j.techIds || []).map(x => (tech(x) || {}).name).filter(Boolean).join(', ') || 'unassigned'}`, `#/job/${j.id}`);
   });
-  db.leads.filter(l => l.customerId === c.id).forEach(l => (l.docs || []).forEach(d => add(d.ts, 'files', '📎', `Document: ${d.name}`, `${l.title || ''}${d.byName ? ' · ' + d.byName : ''}`, '#/pipeline')));
+  db.leads.filter(l => l.customerId === c.id).forEach(l => (l.docs || []).forEach(d => add(d.ts, 'files', '📎', `Document: ${d.name}`, `${l.title || ''}${d.byName ? ' · ' + d.byName : ''}`, `#/deal/${l.id}`)));
   db.invoices.filter(i => i.customerId === c.id).forEach(i => {
     add(i.createdAt || i.date, 'money', '$', `Invoice ${i.number || ''}`, `${money2(invTotal(i))}${i.due ? ' · due ' + String(i.due).slice(0, 10) : ''}`, `#/invoice/${i.id}`);
     (i.payments || []).forEach(p => add(p.date, 'money', '✓', `Payment received ${money2(num(p.amount))}`, `${i.number || ''}${p.method ? ' · ' + p.method : ''}`, `#/invoice/${i.id}`));
@@ -5305,6 +5305,108 @@ function portalDirectory() {
 }
 
 ROUTES['permits:after'] = () => { const q = $('#portalQ'); if (q) q.oninput = () => { clearTimeout(q._t); q._t = setTimeout(() => { state.tabs.portalQ = q.value; const pos = q.selectionStart; render(); const n = $('#portalQ'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 250); }; };
+
+/* ═════════════ Registro del deal (como HubSpot, más simple): resumen + acciones | avance y actividad | asociados ═════════════ */
+const DEAL_KINDS = { note: ['📝', 'Note'], call: ['✆', 'Call'], sms: ['✉', 'Text'], email: ['@', 'Email'], task: ['☑', 'Task'] };
+const dealOf = id => db.leads.find(x => x.id === id);
+const fDT = ts => ts ? new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+// Actividad del deal: historial, tareas, documentos, visitas y estimados.
+function dealEvents(l) {
+  const ev = [], add = (ts, cat, ic, title, sub) => { if (ts) ev.push({ ts: String(ts), cat, ic, title, sub: sub || '' }); };
+  add(l.createdAt, 'stage', '★', 'Deal created', [srcEN(l.source), money(l.value)].filter(Boolean).join(' · '));
+  (l.history || []).forEach(h => { const t = String(h.text || ''); if (/^Imported from HubSpot/.test(t)) return; const m = /^(Call|Text|Email|Visit) · (.*)$/s.exec(t);
+    if (m) add(h.ts, 'talk', { Call: '✆', Text: '✉', Email: '@', Visit: '🏠' }[m[1]], `${m[1]}${h.by ? ' · ' + h.by : ''}`, m[2]);
+    else if (/^Stage /.test(t)) add(h.ts, 'stage', '→', t, h.by || '');
+    else if (/^Document uploaded/.test(t)) add(h.ts, 'files', '📎', t.replace(/^Document uploaded: /, 'Document: '), h.by || '');
+    else add(h.ts, 'talk', '📝', `Note${h.by ? ' · ' + h.by : ''}`, t); });
+  (db.tasks || []).filter(t => t.link && t.link.kind === 'lead' && t.link.id === l.id).forEach(t => { if (t.done) add(t.doneAt || t.createdAt, 'tasks', '☑', `Done: ${t.title}`, ''); else add(t.createdAt, 'tasks', '☐', `Task: ${t.title}`, t.due ? `Due ${shortDay(t.due)}` : ''); });
+  (db.appts || []).filter(a => a.leadId === l.id).forEach(a => add(a.start, 'talk', '📅', `Visit ${a.status === 'cancelled' ? 'cancelled' : 'booked'}`, `${fDay(a.start)} ${fT(a.start)}`));
+  db.estimates.filter(e => e.leadId === l.id || (l.estimateId && e.id === l.estimateId)).forEach(e => { add(e.createdAt, 'stage', '✎', `Estimate ${e.number || ''} created`, e.title); add(e.sentAt, 'stage', '✉', `Estimate ${e.number || ''} sent`, ''); add(e.approvedAt || e.signedAt, 'stage', '✍', `Estimate ${e.number || ''} approved`, ''); });
+  return ev.sort((a, b) => b.ts.localeCompare(a.ts));
+}
+function dealStageBar(l, P) {
+  const st = P.stages, cur = st.findIndex(s => s[0] === l.stage), open = st.filter(s => !CLOSED.includes(s[0]));
+  return `<div class="dsb">${open.map(([k, v]) => { const i = st.findIndex(s => s[0] === k); return `<button class="dsb-step ${i < cur ? 'done' : i === cur ? 'cur' : ''}" data-act="dealStage" data-id="${l.id}" data-to="${k}" title="Move to ${esc(v)}"><span>${esc(v)}</span></button>`; }).join('')}</div>
+    <div class="row small" style="justify-content:space-between;margin-top:6px"><span class="muted">${cur >= 0 ? `Stage ${Math.max(1, open.findIndex(s => s[0] === l.stage) + 1)} of ${open.length}` : esc(leadStageName(l))} · <span class="age ${ageCls(l)}">${daysIn(l)}d in stage</span></span><span>${st.filter(s => CLOSED.includes(s[0])).map(([k, v]) => `<button class="btn sm ${k === 'won' ? 'deal-won' : 'deal-lost'} ${l.stage === k ? 'on' : ''}" data-act="dealStage" data-id="${l.id}" data-to="${k}">${k === 'won' ? '✓' : '✕'} ${esc(v)}</button>`).join(' ')}</span></div>`;
+}
+ROUTES.deal = id => {
+  const l = dealOf(id); if (!l) return '<div class="empty">Deal not found</div>';
+  const c = cust(l.customerId), P = PIPELINES[leadPipe(l)] || PIPELINES.solar, n = leadNext(l), on = leadOwnerName(l), tab = state.tabs.deal || 'overview', kind = state.tabs.dealKind || 'note';
+  const tasks = leadTasks(l), ev = dealEvents(l), jobs = db.jobs.filter(j => j.customerId === c.id), ests = db.estimates.filter(e => e.customerId === c.id), others = db.leads.filter(x => x.customerId === c.id && x.id !== l.id);
+  const lastAct = ev.find(e => e.cat !== 'stage') || ev[0], fil = state.tabs.dealF || 'all', evF = ev.filter(e => fil === 'all' || e.cat === fil);
+  const field = (label, inner) => `<div class="df"><div class="df-l">${label}</div><div class="df-v">${inner}</div></div>`;
+  const left = `<div class="card deal-side"><div class="card-b">
+      <div class="deal-id"><span class="deal-av">${initials(c.name)}</span><div style="min-width:0"><div class="deal-title">${esc(l.title || c.name)}</div><a class="small" href="#/customer/${c.id}">${esc(c.name)}</a></div></div>
+      <div class="deal-amt">${money(l.value)}</div><div class="small muted">${esc(P.name)} · <b style="color:var(--text)">${esc(leadStageName(l))}</b></div>
+      <div class="deal-acts">${Object.entries(DEAL_KINDS).map(([k, [ic, lb]]) => `<button class="deal-act ${tab === 'activity' && kind === k ? 'on' : ''}" data-act="dealCompose" data-k="${k}"><span>${ic}</span>${lb}</button>`).join('')}</div>
+    </div>
+    <details class="deal-about" open><summary>About this deal</summary><div class="card-b" style="padding-top:4px">
+      ${field('Pipeline', `<select class="inp sm" data-act-input="dealPipe" data-id="${l.id}">${Object.entries(PIPELINES).map(([k, v]) => `<option value="${k}" ${leadPipe(l) === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>`)}
+      ${field('Stage', `<select class="inp sm" data-act-input="pvStage" data-id="${l.id}">${P.stages.map(([k, v]) => `<option value="${k}" ${k === l.stage ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`)}
+      ${field('Amount', `<input class="inp sm" type="number" data-act-input="dealField" data-id="${l.id}" data-k="value" value="${num(l.value) || ''}">`)}
+      ${field('Owner', `<select class="inp sm" data-act-input="pvOwner" data-id="${l.id}" ${isSales() ? 'disabled' : ''}><option value="">${l.owner ? '— Unassigned' : esc(l.ownerName || '— Unassigned')}</option>${db.techs.map(t => `<option value="${t.id}" ${t.id === l.owner ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`)}
+      ${field('Close date', `<input class="inp sm" type="date" data-act-input="dealField" data-id="${l.id}" data-k="closeDate" value="${esc(l.closeDate || '')}">`)}
+      ${field('Next follow-up', `<input class="inp sm" type="date" data-act-input="pvNext" data-id="${l.id}" value="${esc(l.next || '')}">`)}
+      ${field('Source', `<select class="inp sm" data-act-input="dealField" data-id="${l.id}" data-k="source">${[...new Set([...SOURCES, srcEN(l.source)].filter(Boolean))].map(sx => `<option ${srcEN(l.source) === sx ? 'selected' : ''}>${esc(sx)}</option>`).join('')}</select>`)}
+      ${field('Created', `<span class="small">${l.createdAt ? shortDay(ymd(new Date(l.createdAt))) : '—'}</span>`)}
+      <button class="linkbtn small mt" data-act="pvEdit" data-id="${l.id}">Edit all fields</button>
+    </div></details>
+    ${pvDetails(l, P) ? `<details class="deal-about"><summary>Project details</summary><div class="card-b" style="padding-top:4px">${pvDetails(l, P).replace('<h4>Project details</h4>', '')}</div></details>` : ''}
+  </div>`;
+  const recent = ev.slice(0, 5);
+  const evRow = e => `<div class="tl-item tl-${e.cat === 'files' ? 'files' : e.cat === 'stage' ? 'sales' : 'talk'}"><div class="tl-ic">${e.ic}</div><div class="tl-body"><div class="tl-title">${esc(e.title)}</div>${e.sub ? `<div class="small muted tl-sub">${esc(e.sub)}</div>` : ''}</div><div class="small muted" style="white-space:nowrap">${fDT(e.ts)}</div></div>`;
+  const composer = `<form id="dealForm" class="deal-compose"><div class="deal-ktabs">${Object.entries(DEAL_KINDS).map(([k, [ic, lb]]) => `<button type="button" class="${kind === k ? 'on' : ''}" data-act="dealCompose" data-k="${k}">${ic} ${lb}</button>`).join('')}</div>
+      ${kind === 'call' && c.phone ? `<a class="btn sm mb" href="tel:${esc(c.phone)}">✆ Call ${esc(c.phone)}</a>` : ''}${kind === 'sms' && c.phone ? `<a class="btn sm mb" href="sms:${esc(c.phone)}">✉ Open text to ${esc(c.phone)}</a>` : ''}${kind === 'email' && c.email ? `<a class="btn sm mb" href="mailto:${esc(c.email)}">@ Write to ${esc(c.email)}</a>` : ''}
+      <textarea class="inp" name="t" rows="3" placeholder="${kind === 'task' ? 'What needs to be done?' : kind === 'note' ? 'Write a note…' : `What happened on the ${DEAL_KINDS[kind][1].toLowerCase()}?`}"></textarea>
+      <div class="row mt" style="justify-content:flex-end;gap:8px">${kind === 'task' ? `<input class="inp" type="date" name="d" value="${ymd(addDays(new Date(), 1))}" style="width:auto">` : ''}<button class="btn primary">${kind === 'task' ? 'Create task' : 'Save'}</button></div></form>`;
+  const center = `<div class="deal-main">
+    <div class="card mb"><div class="card-b">${dealStageBar(l, P)}</div></div>
+    <div class="tabs"><button data-act="tab" data-t="deal" data-v="overview" class="${tab === 'overview' ? 'on' : ''}">Overview</button><button data-act="tab" data-t="deal" data-v="activity" class="${tab === 'activity' ? 'on' : ''}">Activity <span class="muted">${ev.length}</span></button></div>
+    ${tab === 'overview' ? `
+      <div class="card mb deal-next ${n && n.late ? 'late' : ''}"><div class="card-b row" style="justify-content:space-between;gap:10px"><div><div class="small muted">Next step</div><div class="b">${n ? `${n.late ? '⚠ ' : ''}${esc(n.text)}${n.due ? ' · ' + shortDay(n.due) : ''}` : 'No next step yet'}</div></div><button class="btn sm ${n ? '' : 'primary'}" data-act="dealCompose" data-k="task">＋ Task</button></div></div>
+      <div class="grid g4 mb deal-hl">${kpi('Amount', money(l.value))}${kpi('In this stage', `${daysIn(l)}d`, `limit ${stageLimit(l)}d`)}${kpi('Last activity', lastAct ? shortDay(ymd(new Date(lastAct.ts))) : '—', lastAct ? esc(lastAct.title).slice(0, 28) : '')}${kpi('Created', l.createdAt ? shortDay(ymd(new Date(l.createdAt))) : '—', esc(srcEN(l.source) || ''))}</div>
+      ${l.notes ? `<div class="card mb"><div class="card-h"><h3>Description</h3></div><div class="card-b small" style="white-space:pre-wrap">${esc(l.notes)}</div></div>` : ''}
+      <div class="card"><div class="card-h"><h3>Recent activity</h3><button class="btn sm ghost" data-act="tab" data-t="deal" data-v="activity">See all</button></div><div class="card-b tl">${recent.map(evRow).join('') || '<div class="empty">No activity yet.</div>'}</div></div>`
+    : `<div class="card mb"><div class="card-b">${composer}</div></div>
+      <div class="card"><div class="card-b"><div class="tl-filters">${[['all', 'All'], ['talk', 'Notes & calls'], ['tasks', 'Tasks'], ['stage', 'Stages & estimates'], ['files', 'Files']].map(([k, lb]) => `<button class="${fil === k ? 'on' : ''}" data-act="dealFilter" data-v="${k}">${lb}<span class="muted"> ${k === 'all' ? ev.length : ev.filter(e => e.cat === k).length}</span></button>`).join('')}</div><div class="tl">${evF.map(evRow).join('') || '<div class="empty">Nothing here yet.</div>'}</div></div></div>`}
+  </div>`;
+  const box = (title, count, body, action = '') => `<details class="card deal-box" open><summary><span>${title} <span class="muted">${count}</span></span>${action}</summary><div class="card-b">${body}</div></details>`;
+  const right = `<div class="deal-side">
+    ${box('Contact', '', `<a class="deal-contact b" href="#/customer/${c.id}"><span class="deal-av sm">${initials(c.name)}</span>${esc(c.name)}</a>${c.phone ? `<a class="deal-cline" href="tel:${esc(c.phone)}"><span>✆</span>${esc(c.phone)}</a>` : ''}${c.email ? `<a class="deal-cline" href="mailto:${esc(c.email)}"><span>@</span>${esc(c.email)}</a>` : ''}${c.address ? `<a class="deal-cline" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([c.address, c.city, c.zip].filter(Boolean).join(', '))}"><span>⌖</span>${esc([c.address, c.city].filter(Boolean).join(', '))}</a>` : ''}${on ? `<div class="small muted mt">Owner: ${esc(on)}</div>` : ''}`)}
+    ${box('Open tasks', tasks.length, tasks.map(t => `<label class="check pv-task ${t.due && t.due < ymd(new Date()) ? 'late' : ''}"><input type="checkbox" data-act="dealTaskDone" data-id="${t.id}"><span>${esc(t.title)}${t.due ? ` <span class="small muted">· ${shortDay(t.due)}</span>` : ''}</span></label>`).join('') || '<div class="small muted">No open tasks.</div>')}
+    ${box('Estimates', ests.length, ests.map(e => `<a class="home-row" href="#/estimate/${e.id}"><div style="flex:1;min-width:0"><div class="b home-main">${esc(e.number || '')} · ${esc(e.title || '')}</div></div>${pill(EST_ST, e.status)}</a>`).join('') || '<div class="small muted">None yet.</div>', leadPipe(l) !== 'marketing' ? `<button class="btn sm ghost" data-act="pvEst" data-id="${l.id}" title="Create estimate">＋</button>` : '')}
+    ${box('Projects', jobs.length, jobs.map(j => { projInit(j); const f = flowOf(j), i = j.ops.closed ? f.length : Math.max(0, stageIdx(j)), pc = f.length ? Math.round(i / f.length * 100) : 0; return `<a class="home-row" href="#/job/${j.id}" style="display:block"><div class="b small">${esc(j.number || '')} · ${esc(j.title || '')}</div><div class="small muted">${j.ops.closed ? '✓ Complete' : f[i] ? `Step ${i + 1} of ${f.length}: ${esc(f[i][1])}` : ''}</div><div class="progress mt"><div style="width:${pc}%;background:var(--ok)"></div></div></a>`; }).join('') || '<div class="small muted">No project yet.</div>')}
+    ${box('Documents', (l.docs || []).length, docsCard('lead', l, true).replace(/<h4>Documents[^<]*<span class="muted">\d+<\/span><\/h4>/, ''))}
+    ${others.length ? box('Other deals', others.length, others.map(o => `<a class="home-row" href="#/deal/${o.id}"><div style="flex:1;min-width:0"><div class="b home-main">${esc(o.title || '')}</div><div class="small muted">${esc(leadStageName(o))}</div></div><b class="small">${money(o.value)}</b></a>`).join('')) : ''}
+  </div>`;
+  return `<div class="small muted mb"><a href="#/pipeline" data-act="dealBack" data-pipe="${leadPipe(l)}">← ${esc(P.name)}</a></div><div class="deal-grid">${left}${center}${right}</div>`;
+};
+ROUTES['deal:after'] = id => {
+  const l = dealOf(id), f = $('#dealForm'); if (!l || !f) return;
+  f.onsubmit = ev => {
+    ev.preventDefault(); const t = f.t.value.trim(); if (!t) return; const kind = state.tabs.dealKind || 'note', c = cust(l.customerId), by = (tech(cloud.techId) || {}).name || me();
+    if (kind === 'task') { db.tasks.unshift({ id: uid(), title: t, due: f.d ? f.d.value : ymd(new Date()), assignee: l.owner || cloud.techId || '', done: false, customerId: l.customerId, link: { kind: 'lead', id: l.id }, createdAt: iso(new Date()) }); toast('Task created'); }
+    else {
+      const lbl = { call: 'Call', sms: 'Text', email: 'Email' }[kind];
+      l.history = [{ ts: iso(new Date()), by, text: lbl ? `${lbl} · ${t}` : t }, ...(l.history || [])].slice(0, 120);
+      if (lbl && c.id) c.log = [{ ts: iso(new Date()), by, kind, text: t }, ...(c.log || [])].slice(0, 500);
+      toast(lbl ? `${lbl} logged` : 'Note saved');
+    }
+    save(); render();
+  };
+};
+Object.assign(ACT, {
+  dealCompose: el => { state.tabs.deal = 'activity'; state.tabs.dealKind = el.dataset.k; render(); const t = $('#dealForm textarea'); if (t) t.focus(); },
+  dealFilter: el => { state.tabs.dealF = el.dataset.v; render(); },
+  dealStage: el => { const l = dealOf(el.dataset.id); if (l && moveLeadStage(l, el.dataset.to)) { render(); toast('Moved to ' + leadStageName(l)); } },
+  dealTaskDone: el => { const t = db.tasks.find(x => x.id === el.dataset.id); if (!t) return; t.done = true; t.doneAt = iso(new Date()); save(); render(); toast('Task completed'); },
+  dealBack: el => { state.filters.pipe = el.dataset.pipe; PV().open = ''; location.hash = '#/pipeline'; },
+  dealOpen: el => { PV().open = ''; location.hash = '#/deal/' + el.dataset.id; },
+});
+Object.assign(INPUT, {
+  dealField: el => { const l = dealOf(el.dataset.id); if (!l) return; const k = el.dataset.k, v = k === 'value' ? num(el.value) : el.value; if (l[k] === v) return; l[k] = v; l.history = [{ ts: iso(new Date()), by: (tech(cloud.techId) || {}).name || me(), text: `${{ value: 'Amount', closeDate: 'Close date', source: 'Source' }[k] || k} → ${k === 'value' ? money(v) : v || '—'}` }, ...(l.history || [])].slice(0, 120); save(); render(); },
+  dealPipe: el => { const l = dealOf(el.dataset.id); if (!l) return; const P = PIPELINES[el.value]; if (!P) return; l.pipeline = P.marketing ? '' : el.value; if (P.division) l.division = P.division; if (!P.stages.some(s => s[0] === l.stage)) { l.stage = P.stages[0][0]; l.stageAt = iso(new Date()); } l.history = [{ ts: iso(new Date()), by: me(), text: `Pipeline → ${P.name}` }, ...(l.history || [])].slice(0, 120); save(); render(); },
+});
 
 boot();
 })();
