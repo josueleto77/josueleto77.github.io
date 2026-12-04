@@ -599,3 +599,30 @@ tr.prow-late td{background:var(--bad-soft)}
 .jt{border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer;line-height:1.2}
 .jt:hover{border-color:var(--brand-2)}
 .jt.on{background:var(--brand-soft);border-color:var(--brand);color:var(--brand);font-weight:700}
+
+/* Today */
+.td-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px}
+.td-bar .tabs{margin:0;border:0}
+.td-filters{gap:6px;flex-wrap:wrap}
+.td-filters .inp.sm{width:auto;min-width:130px}
+.td-kpi{text-align:left;font:inherit;color:inherit;cursor:pointer;text-decoration:none;border:1px solid var(--border)}
+.td-kpi:hover,.td-kpi.on{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
+.td-list{display:flex;flex-direction:column}
+.td-row{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:11px 16px;border-top:1px solid var(--border);border-left:3px solid transparent}
+.td-row.g-urgent{border-left-color:var(--bad)}
+.td-row.g-today{border-left-color:var(--brand)}
+.td-main{min-width:0;flex:1}
+.td-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.td-kind{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);background:var(--panel-2);border-radius:6px;padding:2px 7px}
+.g-urgent .td-kind{color:var(--bad);background:var(--bad-soft,rgba(220,38,38,.08))}
+.td-who{font-weight:700;color:var(--text);text-decoration:none}
+.td-who:hover{text-decoration:underline}
+.td-what{font-size:13.5px;margin-top:3px;overflow-wrap:anywhere}
+.td-meta{font-size:12px;color:var(--muted);margin-top:2px}
+.td-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
+@media (max-width:760px){.td-row{flex-direction:column;align-items:stretch}.td-acts{justify-content:flex-start}.td-acts .btn{flex:1;justify-content:center;text-align:center;min-height:40px}}
+.proj-do{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+.proj-do-main .btn{font-size:14px;padding:8px 16px}
+.proj-miss{font-size:13px;color:var(--muted)}
+.proj-miss b{color:var(--text)}
+.grid.g4:has(> .td-kpi){grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}

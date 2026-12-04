@@ -216,3 +216,13 @@ Al hacer clic en el **nombre** de un deal (tablero, tabla, panel lateral con “
 - **Derecha**: contacto (llamar, escribir, mapa), tareas abiertas, estimados, proyectos con su avance, documentos y otros deals del cliente.
 
 Prueba: `node opsboss/tests/deal.js`.
+
+## Today (pantalla de inicio)
+
+- Une Home, My Work y Alerts en una sola lista: **Overdue & urgent**, **Today** y **Next 7 days**. Cada fila dice qué es, la acción pendiente, el responsable y el vencimiento, con los botones para actuar ahí mismo (Call, Log call, Done, Schedule, Assign crew, Prepare invoice, See costs).
+- Por rol: ventas ve leads sin contactar, citas, propuestas y seguimientos; operaciones ve obras por programar, permisos, bloqueos y cuadrillas; finanzas ve facturas vencidas, obras listas para facturar y gastos sin proyecto; dirección ve además el margen bajo y los proyectos atrasados.
+- Los indicadores de arriba filtran la lista con los registros que forman cada cifra.
+- Filtros por área, servicio y responsable. Las tareas vencidas hace más de 30 días van a **Older** (no se borran) y se cargan de 25 en 25.
+- **Log call**: resultado, nota y próximo paso (agendar visita o tarea) sin volver a escribir los datos del cliente.
+- Ficha de proyecto: botón principal según la etapa (resolver bloqueo, solicitar permiso, programar, asignar cuadrilla, preparar factura o avanzar) y la línea **Missing**.
+- Prueba: `tests/today.js`.
