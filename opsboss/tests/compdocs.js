@@ -21,6 +21,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // technician uploads from My documents
   await p.evaluate(() => location.hash = '#/mydocs'); await p.waitForTimeout(300);
   ok(/Required: upload Licenses, Insurance, Vehicles/.test(await p.textContent('#view')), 'technician sees the required documents');
+  ok(/Google Calendar/.test(await p.textContent('#view')), 'technician can connect Google Calendar from My documents');
   await p.click('[data-act=cdUpload][data-f=licenses]'); await p.waitForTimeout(200);
   await p.fill('.modal [name=title]', 'MA Driver license'); await p.fill('.modal [name=number]', 'S12345678');
   await p.click('.modal [data-save]'); await p.waitForTimeout(200);

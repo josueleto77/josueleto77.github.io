@@ -5575,7 +5575,7 @@ function tdLogModal(l) {
       const lt = leadTasks(l)[0]; if (lt && lt.due <= ymd(new Date())) { lt.done = true; lt.doneAt = now; }
       if (v.next === 'visit' && v.date) {
         const start = iso(parseLocal(v.date, v.time || '10:00'));
-        db.appts = db.appts || []; db.appts.unshift({ id: uid(), customerId: l.customerId, leadId: l.id, title: `Visit — ${c.name}`, start, status: 'booked', assignedTo: leadOwnerName(l) || by, source: 'opsboss', createdAt: now });
+        db.appts = db.appts || []; db.appts.unshift({ id: uid(), customerId: l.customerId, leadId: l.id, title: `Visit — ${c.name}`, start, status: 'booked', assignedTo: leadOwnerName(l) || by, techId: l.owner || cloud.techId || '', source: 'opsboss', createdAt: now });
         l.history.unshift({ ts: now, by, text: `Visit booked for ${fDay(start)} ${fT(start)}` }); toast('Call logged · visit booked');
       } else if (v.next === 'task' && v.date) { db.tasks.unshift({ id: uid(), title: `Follow up with ${c.name}`, due: v.date, assignee: l.owner || cloud.techId || '', done: false, customerId: l.customerId, link: { kind: 'lead', id: l.id }, createdAt: now }); toast('Call logged · follow-up created'); }
       else toast('Call logged');
@@ -5677,7 +5677,7 @@ ROUTES.compdocs = () => {
   <div class="grid g-2-1">
     <div class="card"><div class="card-h"><h3>${f ? CF[f].icon + ' ' + CF[f].label : '🗂 All documents'} <span class="muted small">${list.length}</span></h3></div><div class="card-b">${list.map(d => docRow(d, true)).join('') || '<div class="empty small">No documents in this folder yet.</div>'}</div></div>
     <div class="card"><div class="card-h"><h3>Team compliance</h3></div><div class="card-b">${comp.map(({ t, c }) => `<div class="cd-person"><div class="row" style="justify-content:space-between;gap:8px"><div><div class="b">${esc(t.name)}</div><div class="small muted">${esc(t.role || '')}</div></div><select class="inp sm" style="width:auto" data-act-input="cdKind" data-id="${t.id}" aria-label="Type"><option value="tech" ${personKind(t) === 'tech' ? 'selected' : ''}>Technician</option><option value="sub" ${personKind(t) === 'sub' ? 'selected' : ''}>Subcontractor</option></select></div>
-      <div class="cd-chk">${c.map(x => `<span class="pill ${x.st[1]}" title="${esc(CF[x.folder].label)}">${x.st[1] === 'ok' ? '✓' : x.st[1] === 'warn' ? '…' : '✕'} ${esc(CF[x.folder].label)} · ${esc(x.st[0])}</span>`).join('') || '<span class="small muted">Nothing required</span>'}</div></div>`).join('') || '<div class="small muted">No technicians yet.</div>'}
+      <div class="cd-chk"><span class="pill" data-gc-tech="${t.id}">📅 ${cloud.on ? '…' : 'Calendar: sign in to see'}</span>${c.map(x => `<span class="pill ${x.st[1]}" title="${esc(CF[x.folder].label)}">${x.st[1] === 'ok' ? '✓' : x.st[1] === 'warn' ? '…' : '✕'} ${esc(CF[x.folder].label)} · ${esc(x.st[0])}</span>`).join('') || '<span class="small muted">Nothing required</span>'}</div></div>`).join('') || '<div class="small muted">No technicians yet.</div>'}
       <p class="small muted mt">Required — Technicians: ${req.tech.map(k => CF[k].label).join(', ') || 'none'}. Subcontractors: ${req.sub.map(k => CF[k].label).join(', ') || 'none'}.</p></div></div>
   </div>`;
 };
@@ -5754,6 +5754,17 @@ NAV_ITEMS.compdocs = ['compdocs', '🗂', 'Company documents']; NAV_ITEMS.mydocs
   compDocs().filter(d => d.expires && d.status !== 'rejected' && tdDays(d.expires) <= 30).forEach(d => { const n = tdDays(d.expires); out.push({ key: 'cdexp:' + d.id, area: 'ops', kind: n < 0 ? 'Expired document' : 'Document expiring', grp: n < 0 ? 'urgent' : n <= 7 ? 'today' : 'soon', div: '', ownerId: d.techId || '', owner: (tech(d.techId) || {}).name || '', who: esc((tech(d.techId) || {}).name || 'Company'), what: `${esc(d.title)} · ${esc(CF[d.folder].label)}`, due: d.expires, href: '#/compdocs', acts: tdLink('Open folder', '#/compdocs', true) }); });
   fieldPeople().forEach(t => { const miss = docCompliance(t).filter(x => x.st[0] === 'Missing'); if (miss.length) out.push({ key: 'cdmiss:' + t.id, area: 'ops', kind: 'Missing documents', grp: 'today', div: '', ownerId: t.id, owner: t.name, who: esc(t.name), what: `Hasn’t uploaded: ${miss.map(x => CF[x.folder].label).join(', ')}`, due: '', href: '#/compdocs', acts: (t.phone ? tdLink('✆ Call', 'tel:' + esc(t.phone)) : '') + tdLink('Open folder', '#/compdocs', true) }); });
   return out; }; }
+
+/* ── Google Calendar for technicians: connect from their home / My documents; office sees who is connected ── */
+{ const _h = ROUTES.home; ROUTES.home = () => { const html = _h(); if (!['tech', 'sub'].includes(myRole())) return html; return html + `<div id="gcTech">${gcalCard()}</div>`; };
+  const _ha = ROUTES['home:after']; ROUTES['home:after'] = async (...a) => { if (_ha) _ha(...a); if ($('#gcTech')) { await gcalStatus(); const s = gcalState && gcalState.s; if (s && s.connected && $('#gcTech')) $('#gcTech').classList.add('gc-ok'); } }; }
+{ const _m = ROUTES.mydocs; ROUTES.mydocs = () => { const html = _m(); const i = html.indexOf('<div class="cd-req">'); return i > 0 ? html.slice(0, i) + `<div class="mb">${gcalCard().replace('card mt', 'card')}</div>` + html.slice(i) : html; };
+  ROUTES['mydocs:after'] = () => gcalStatus(); }
+{ ROUTES['compdocs:after'] = async () => {
+    if (!cloud.on) return; let s; try { s = (gcalState && Date.now() - gcalState.at < 30000) ? gcalState.s : await gcalCall('status'); gcalState = { at: Date.now(), s }; } catch (e) { return; }
+    const byEmail = new Map((s.team || []).map(m => [String(m.email || '').toLowerCase(), m]));
+    $$('[data-gc-tech]').forEach(el => { const t = tech(el.dataset.gcTech), m = t && byEmail.get(String(t.email || '').toLowerCase()); el.className = 'pill ' + (m && m.connected ? 'ok' : ''); el.textContent = !s.configured ? '📅 Calendar not set up' : m && m.connected ? '📅 Google Calendar connected' : '📅 Calendar not connected'; });
+  }; }
 
 boot();
 })();
