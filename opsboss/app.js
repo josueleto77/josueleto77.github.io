@@ -277,7 +277,7 @@ function migrateEn(d) {
 
 /* ───────────── Nube (Supabase) ───────────── */
 const CFG = window.OPSBOSS_CONFIG || {};
-const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'portals', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'enrollments'];
+const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'portals', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'enrollments', 'compdocs'];
 const TABLE = 'opsboss_records';
 const ROLE_LABEL = { owner: 'Owner', admin: 'Admin (direction)', sales: 'Sales', ops: 'Operations', purchasing: 'Purchasing', finance: 'Finance', office: 'Office', tech: 'Field technician', sub: 'Subcontractor' };
 const cloud = { on: false, sb: null, user: null, role: null, shadow: new Map(), timer: null, busy: false, again: false, pendingRender: false };
@@ -493,7 +493,7 @@ const ROLE_DENY = {
   office: ['accounting', 'exceptions', 'commissions', 'runs', 'audit'],
   ops: ['accounting', 'commissions', 'audit'], purchasing: ['accounting', 'commissions', 'audit'],
 };
-const routeAllowed = r => { if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
+const routeAllowed = r => { if (r === 'mydocs') return !cloud.on || ['tech', 'sub'].includes(cloud.role); if (r === 'compdocs') return !cloud.on || ['owner', 'admin', 'ops', 'office', 'finance'].includes(cloud.role); if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
 function render() {
   const [route, id] = (location.hash.slice(2).split('?')[0] || 'home').split('/');
   applyPipelines(); renderNav(); renderBell();
@@ -5639,6 +5639,121 @@ function projMissing(j) {
     return i > 0 ? html.slice(0, i) + strip + html.slice(i) : html;
   };
 }
+
+/* ═════════════ Company documents (licenses, insurance, vehicles, contractors) ═════════════ */
+// Folders for the business. Technicians and subcontractors must upload the documents their role requires from
+// "My documents"; each upload lands in the matching company folder, tagged with the person. Only owner/admin/ops/
+// office/finance see the folders; a technician only sees their own documents (server rules in supabase/access.sql).
+const COMP_FOLDERS = [['licenses', 'Licenses', '🪪'], ['insurance', 'Insurance', '🛡'], ['vehicles', 'Vehicles', '🚐'], ['contractor_licenses', 'Contractor licenses', '📜'], ['contractor_insurance', 'Contractor insurance', '📋']];
+const CF = Object.fromEntries(COMP_FOLDERS.map(([k, l, i]) => [k, { label: l, icon: i }]));
+const DOC_REQ_DEFAULT = { tech: ['licenses', 'insurance', 'vehicles'], sub: ['contractor_licenses', 'contractor_insurance', 'vehicles'] };
+const CD_HINT = { licenses: 'Driver’s license, trade license (electrician, HVAC, sheet metal, CSL/HIC)', insurance: 'Health / auto / personal liability policy', vehicles: 'Registration and auto insurance card of the vehicle you drive for work', contractor_licenses: 'Company HIC / CSL / electrical license', contractor_insurance: 'Certificate of insurance (general liability + workers’ comp), Nexis Power as certificate holder' };
+const compDocs = () => (db.compdocs = db.compdocs || []);
+const docReqs = () => ({ ...DOC_REQ_DEFAULT, ...(db.settings.docReqs || {}) });
+const canCompDocs = () => !cloud.on || ['owner', 'admin', 'ops', 'office', 'finance'].includes(cloud.role);
+const personKind = t => (t && t.contractor) || (cloud.on && cloud.techId === (t || {}).id && cloud.role === 'sub') ? 'sub' : 'tech';
+const docExpState = d => { if (!d.expires) return ['', '']; const n = tdDays(d.expires); return n < 0 ? ['Expired ' + shortDay(d.expires), 'bad'] : n <= 30 ? [`Expires in ${n} day${n === 1 ? '' : 's'}`, 'warn'] : ['Valid to ' + shortDay(d.expires), 'ok']; };
+const docValid = d => d.status !== 'rejected' && !(d.expires && tdDays(d.expires) < 0);
+// Field crew who must keep documents on file: technicians and subcontractors (not sales or office profiles).
+const fieldPeople = () => db.techs.filter(t => t.contractor || t.docsRequired || !/sales|office|admin|account|manager|owner/i.test(t.role || ''));
+function docCompliance(t) {
+  const need = docReqs()[personKind(t)] || [], mine = compDocs().filter(d => d.techId === t.id);
+  return need.map(f => { const ds = mine.filter(d => d.folder === f), ok = ds.filter(docValid), pend = ok.filter(d => d.status !== 'approved');
+    const st = !ds.length ? ['Missing', 'bad'] : !ok.length ? (ds.some(d => d.status === 'rejected') ? ['Rejected — upload again', 'bad'] : ['Expired', 'bad']) : pend.length === ok.length ? ['Waiting for review', 'warn'] : ok.some(d => d.expires && tdDays(d.expires) <= 30) ? ['Expires soon', 'warn'] : ['OK', 'ok'];
+    return { folder: f, docs: ds, st, ok: st[1] !== 'bad' }; });
+}
+const docRow = (d, admin) => { const t = tech(d.techId), ex = docExpState(d);
+  return `<div class="cd-row"><span class="doc-ic">${/pdf/i.test(d.type || d.name) ? '📄' : /image/i.test(d.type || '') ? '🖼' : '📎'}</span><div class="cd-main"><button class="linkbtn b" data-act="cdOpen" data-id="${d.id}">${esc(d.title || d.name)}</button><div class="small muted">${esc(CF[d.folder] ? CF[d.folder].label : d.folder)}${admin ? ' · ' + (t ? esc(t.name) : 'Company') : ''}${d.number ? ' · #' + esc(d.number) : ''} · uploaded ${fDate(d.ts)}${d.byName ? ' by ' + esc(d.byName) : ''}</div></div>
+  ${ex[0] ? `<span class="pill ${ex[1]}">${ex[0]}</span>` : ''}<span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'rejected' ? 'bad' : 'warn'}">${d.status === 'approved' ? 'Approved' : d.status === 'rejected' ? 'Rejected' : 'Waiting for review'}</span>
+  ${admin ? `<div class="row" style="gap:4px">${d.status !== 'approved' ? `<button class="btn sm ok" data-act="cdReview" data-id="${d.id}" data-s="approved">✓ Approve</button>` : ''}${d.status !== 'rejected' ? `<button class="btn sm" data-act="cdReview" data-id="${d.id}" data-s="rejected">Reject</button>` : ''}<button class="btn sm ghost danger" data-act="cdDel" data-id="${d.id}" title="Delete">✕</button></div>` : ''}</div>${d.status === 'rejected' && d.note ? `<div class="small down cd-note">Reason: ${esc(d.note)}</div>` : ''}`; };
+ROUTES.compdocs = () => {
+  if (!canCompDocs()) return head('Company documents', '') + '<div class="card"><div class="empty">Restricted to owners, admins, operations, office and finance.</div></div>';
+  const f = state.filters.cdFolder || '', all = compDocs(), list = all.filter(d => !f || d.folder === f).sort((a, b) => String(a.expires || '9').localeCompare(String(b.expires || '9')));
+  const people = fieldPeople(), comp = people.map(t => ({ t, c: docCompliance(t) })), missing = comp.filter(x => x.c.some(c => !c.ok)).length, review = all.filter(d => d.status === 'pending').length, expiring = all.filter(d => d.expires && tdDays(d.expires) <= 30 && d.status !== 'rejected').length;
+  const req = docReqs();
+  return head('Company documents', 'Licenses, insurance, vehicles and contractor paperwork — technicians upload theirs from My documents', `<button class="btn" data-act="cdReqs">Required documents</button><button class="btn primary" data-act="cdUpload" data-f="${f}">⬆ Upload</button>`) + `
+  <div class="grid g4 mb">${kpi('People missing documents', missing, `of ${people.length} technicians & subs`)}${kpi('Waiting for review', review, 'approve or reject')}${kpi('Expired or expiring', expiring, 'next 30 days')}${kpi('Documents on file', all.length, `${COMP_FOLDERS.length} folders`)}</div>
+  <div class="cd-folders mb">${[['', 'All', '🗂'], ...COMP_FOLDERS].map(([k, l, i]) => `<button class="cd-folder ${f === k ? 'on' : ''}" data-act="cdFolder" data-v="${k}"><span class="cd-fi">${i}</span><span class="b">${l}</span><span class="small muted">${(k ? all.filter(d => d.folder === k) : all).length} files${k && all.some(d => d.folder === k && d.expires && tdDays(d.expires) < 0) ? ' · <span class="down">expired</span>' : ''}</span></button>`).join('')}</div>
+  <div class="grid g-2-1">
+    <div class="card"><div class="card-h"><h3>${f ? CF[f].icon + ' ' + CF[f].label : '🗂 All documents'} <span class="muted small">${list.length}</span></h3></div><div class="card-b">${list.map(d => docRow(d, true)).join('') || '<div class="empty small">No documents in this folder yet.</div>'}</div></div>
+    <div class="card"><div class="card-h"><h3>Team compliance</h3></div><div class="card-b">${comp.map(({ t, c }) => `<div class="cd-person"><div class="row" style="justify-content:space-between;gap:8px"><div><div class="b">${esc(t.name)}</div><div class="small muted">${esc(t.role || '')}</div></div><select class="inp sm" style="width:auto" data-act-input="cdKind" data-id="${t.id}" aria-label="Type"><option value="tech" ${personKind(t) === 'tech' ? 'selected' : ''}>Technician</option><option value="sub" ${personKind(t) === 'sub' ? 'selected' : ''}>Subcontractor</option></select></div>
+      <div class="cd-chk">${c.map(x => `<span class="pill ${x.st[1]}" title="${esc(CF[x.folder].label)}">${x.st[1] === 'ok' ? '✓' : x.st[1] === 'warn' ? '…' : '✕'} ${esc(CF[x.folder].label)} · ${esc(x.st[0])}</span>`).join('') || '<span class="small muted">Nothing required</span>'}</div></div>`).join('') || '<div class="small muted">No technicians yet.</div>'}
+      <p class="small muted mt">Required — Technicians: ${req.tech.map(k => CF[k].label).join(', ') || 'none'}. Subcontractors: ${req.sub.map(k => CF[k].label).join(', ') || 'none'}.</p></div></div>
+  </div>`;
+};
+// Technician / subcontractor: their own documents and what is still required.
+ROUTES.mydocs = () => {
+  const tid = cloud.on ? cloud.techId : (state.filters.cdAs || (fieldPeople()[0] || {}).id);
+  const t = tech(tid);
+  if (!t) return head('My documents', '') + `<div class="card"><div class="empty">${cloud.on ? 'Your login isn’t linked to a Team profile yet — ask the office to link it.' : 'Add a technician in Team first.'}</div></div>`;
+  const c = docCompliance(t), left = c.filter(x => !x.ok);
+  return head('My documents', left.length ? `Required: upload ${left.map(x => CF[x.folder].label).join(', ')}` : 'All required documents are on file ✓') +
+  (cloud.on ? '' : `<div class="card mb"><div class="card-b row"><span class="small muted">Demo — viewing as</span><select class="inp sm" style="width:auto" data-act-input="cdAs">${fieldPeople().map(x => `<option value="${x.id}" ${x.id === t.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div></div>`) +
+  `<div class="cd-req">${c.map(x => `<div class="card cd-reqcard ${x.ok ? '' : 'need'}"><div class="card-b"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="b">${CF[x.folder].icon} ${CF[x.folder].label}</div><div class="small muted">${esc(CD_HINT[x.folder] || '')}</div></div><span class="pill ${x.st[1]}">${x.st[1] === 'ok' ? '✓ ' : x.st[1] === 'bad' ? '⚠ ' : ''}${esc(x.st[0])}</span></div>
+    ${x.docs.map(d => docRow(d, false)).join('')}
+    <button class="btn ${x.ok ? '' : 'primary'} big mt" data-act="cdUpload" data-f="${x.folder}" data-t="${t.id}">⬆ ${x.docs.length ? 'Upload another' : 'Upload'} ${CF[x.folder].label.toLowerCase()}</button></div></div>`).join('') || '<div class="card"><div class="empty">No documents are required for your role.</div></div>'}</div>
+  <p class="small muted">Files go straight to Nexis Power’s company folders. Only you and the office can see them.</p>`;
+};
+function cdUploadModal(folder, techId) {
+  const admin = canCompDocs() && !techId;
+  const m = form({
+    title: 'Upload document',
+    fields: [
+      { k: 'folder', label: 'Folder', type: 'select', options: COMP_FOLDERS.map(([k, l]) => [k, l]), value: folder || 'licenses' },
+      ...(admin ? [{ k: 'techId', label: 'Belongs to', type: 'select', options: [['', 'The company (Nexis Power)'], ...fieldPeople().map(t => [t.id, t.name])], value: '' }] : []),
+      { k: 'title', label: 'Document', full: true, required: true, ph: 'e.g. MA Driver’s license, HIC registration, GL certificate' },
+      { k: 'number', label: 'Number (license / policy / plate)' }, { k: 'expires', label: 'Expiration date', type: 'date' },
+      { type: 'html', html: `<label class="f full">File (PDF or photo, up to 25 MB)<input type="file" id="cdFile" accept=".pdf,.jpg,.jpeg,.png,.heic" capture="environment"></label>` },
+    ],
+    saveLabel: 'Upload',
+    onSave(v, bg) {
+      const file = $('#cdFile', bg).files[0];
+      if (!file) { toast('Choose the file to upload'); return false; }
+      if (file.size > DOC_MAX) { toast('File larger than 25 MB'); return false; }
+      if (['licenses', 'insurance', 'contractor_licenses', 'contractor_insurance'].includes(v.folder) && !v.expires) { toast('Add the expiration date'); return false; }
+      const btn = $('[data-save]', bg); if (btn.disabled) return false; btn.disabled = true; btn.textContent = 'Uploading…';
+      const owner = admin ? v.techId : techId, id = uid(), safe = file.name.replace(/[^\w.\-]+/g, '_').slice(-80), path = `company/${v.folder}/${owner || 'company'}/${id}-${safe}`;
+      (async () => {
+        if (cloud.on) { const { error } = await cloud.sb.storage.from('opsboss-photos').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false }); if (error) { toast('Upload failed: ' + error.message + ' — try again'); btn.disabled = false; btn.textContent = 'Upload'; return; } }
+        compDocs().unshift({ id, folder: v.folder, techId: owner || '', title: v.title, number: v.number, expires: v.expires, name: file.name, path: cloud.on ? path : '', size: file.size, type: file.type || '', status: canCompDocs() && admin ? 'approved' : 'pending', by: me(), byName: (tech(cloud.techId) || {}).name || '', ts: iso(new Date()) });
+        m.close(); save(); render(); toast(cloud.on ? 'Document uploaded' : 'Saved (demo mode keeps no files)');
+      })();
+      return false;
+    },
+  });
+}
+Object.assign(ACT, {
+  cdFolder: el => { state.filters.cdFolder = el.dataset.v; render(); },
+  cdUpload: el => cdUploadModal(el.dataset.f, el.dataset.t || ''),
+  cdOpen: async el => { const d = compDocs().find(x => x.id === el.dataset.id); if (!d) return; if (!cloud.on || !d.path) { toast('Sign in to open documents'); return; } const w = window.open('', '_blank'); const { data, error } = await cloud.sb.storage.from('opsboss-photos').createSignedUrl(d.path, 600); if (error || !data) { if (w) w.close(); toast('Could not open the file'); return; } if (w) w.location = data.signedUrl; else location.href = data.signedUrl; },
+  cdReview: el => { const d = compDocs().find(x => x.id === el.dataset.id); if (!d) return; const done = () => { const t = db.tasks.find(x => x.dedupe === 'cd:' + d.id && !x.done); if (t) { t.done = true; t.doneAt = iso(new Date()); } };
+    if (el.dataset.s === 'approved') { d.status = 'approved'; d.reviewedBy = me(); d.reviewedAt = iso(new Date()); d.note = ''; done(); save(); render(); toast('Approved'); return; }
+    form({ title: 'Reject document', fields: [{ k: 'note', label: 'Reason (the technician sees it)', full: true, required: true, ph: 'e.g. expired, unreadable, wrong certificate holder' }], saveLabel: 'Reject', onSave(v) { d.status = 'rejected'; d.note = v.note; d.reviewedBy = me(); d.reviewedAt = iso(new Date()); done(); if (d.techId) db.tasks.unshift({ id: uid(), title: `Upload again: ${d.title} (${v.note})`, due: ymd(new Date()), done: false, assignee: d.techId, link: null, wf: 'Company documents', createdAt: iso(new Date()) }); } }); },
+  cdDel: el => { const d = compDocs().find(x => x.id === el.dataset.id); if (!d) return; confirmDlg(`Delete “${esc(d.title || d.name)}”?`, async () => { if (cloud.on && d.path) { const { error } = await cloud.sb.storage.from('opsboss-photos').remove([d.path]); if (error) { toast(error.message); return; } } db.compdocs = compDocs().filter(x => x.id !== d.id); save(); render(); toast('Deleted'); }); },
+  cdReqs: () => { const r = docReqs(); modal({ title: 'Required documents', body: `<p class="small muted">What each person must upload when their account is opened.</p><div class="grid g2">${[['tech', 'Technicians'], ['sub', 'Subcontractors']].map(([k, l]) => `<div><div class="b mb">${l}</div>${COMP_FOLDERS.map(([f, fl]) => `<label class="check"><input type="checkbox" data-rq="${k}" value="${f}" ${r[k].includes(f) ? 'checked' : ''}><span>${fl}</span></label>`).join('')}</div>`).join('')}</div>`, foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="rqSave">Save</button>', onMount(bg, close) { $('#rqSave', bg).onclick = () => { db.settings.docReqs = { tech: $$('[data-rq=tech]:checked', bg).map(i => i.value), sub: $$('[data-rq=sub]:checked', bg).map(i => i.value) }; close(); save(); render(); toast('Saved'); }; } }); },
+});
+Object.assign(INPUT, {
+  cdKind: el => { const t = tech(el.dataset.id); if (!t) return; t.contractor = el.value === 'sub'; save(); render(); },
+  cdAs: el => { state.filters.cdAs = el.value; render(); },
+});
+// Menu, access and reminders
+NAV.splice(NAV.findIndex(n => n[0] === 'team'), 0, ['compdocs', '🗂', 'Company documents']);
+NAV.push(['mydocs', '🗂', 'My documents']);
+NAV_ITEMS.compdocs = ['compdocs', '🗂', 'Company documents']; NAV_ITEMS.mydocs = ['mydocs', '🗂', 'My documents'];
+['tech', 'sub'].forEach(r => NAV_PRIMARY[r] = [...NAV_PRIMARY[r], 'mydocs']);
+{ const _ral = roleAllowList; roleAllowList = function () { const a = _ral(); return a && ['tech', 'sub'].includes(cloud.role) ? [...a, 'mydocs'] : a; };
+}
+// Technician home: mandatory banner until the required documents are on file.
+{ const _h = ROUTES.home; ROUTES.home = () => { const html = _h(); if (!cloud.on || !['tech', 'sub'].includes(cloud.role)) return html; const t = tech(cloud.techId); if (!t) return html;
+  const left = docCompliance(t).filter(x => !x.ok); if (!left.length) return html;
+  const banner = `<a class="card mb cd-banner" href="#/mydocs"><div class="card-b"><b>⚠ Required: upload your documents</b><div class="small">${left.map(x => `${CF[x.folder].label} (${x.st[0].toLowerCase()})`).join(' · ')}</div><span class="btn primary big mt">Upload now</span></div></a>`;
+  const i = html.indexOf('<div class="today-list">'); return i > 0 ? html.slice(0, i) + banner + html.slice(i) : banner + html; }; }
+// Today (office): documents to review, missing, expiring.
+{ const _ti = todayItems; todayItems = function () { const out = _ti(); if (!canCompDocs()) return out;
+  compDocs().filter(d => d.status === 'pending').forEach(d => out.push({ key: 'cdrev:' + d.id, area: 'ops', kind: 'Document', grp: 'today', div: '', ownerId: '', owner: '', who: esc((tech(d.techId) || {}).name || 'Company'), what: `Review ${esc(CF[d.folder].label.toLowerCase())}: ${esc(d.title)}`, due: '', href: '#/compdocs', acts: tdBtn('✓ Approve', `data-act="cdReview" data-id="${d.id}" data-s="approved"`, true) + tdLink('Open folder', '#/compdocs') }));
+  compDocs().filter(d => d.expires && d.status !== 'rejected' && tdDays(d.expires) <= 30).forEach(d => { const n = tdDays(d.expires); out.push({ key: 'cdexp:' + d.id, area: 'ops', kind: n < 0 ? 'Expired document' : 'Document expiring', grp: n < 0 ? 'urgent' : n <= 7 ? 'today' : 'soon', div: '', ownerId: d.techId || '', owner: (tech(d.techId) || {}).name || '', who: esc((tech(d.techId) || {}).name || 'Company'), what: `${esc(d.title)} · ${esc(CF[d.folder].label)}`, due: d.expires, href: '#/compdocs', acts: tdLink('Open folder', '#/compdocs', true) }); });
+  fieldPeople().forEach(t => { const miss = docCompliance(t).filter(x => x.st[0] === 'Missing'); if (miss.length) out.push({ key: 'cdmiss:' + t.id, area: 'ops', kind: 'Missing documents', grp: 'today', div: '', ownerId: t.id, owner: t.name, who: esc(t.name), what: `Hasn’t uploaded: ${miss.map(x => CF[x.folder].label).join(', ')}`, due: '', href: '#/compdocs', acts: (t.phone ? tdLink('✆ Call', 'tel:' + esc(t.phone)) : '') + tdLink('Open folder', '#/compdocs', true) }); });
+  return out; }; }
 
 boot();
 })();
