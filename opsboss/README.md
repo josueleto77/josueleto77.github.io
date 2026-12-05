@@ -226,3 +226,13 @@ Prueba: `node opsboss/tests/deal.js`.
 - **Log call**: resultado, nota y próximo paso (agendar visita o tarea) sin volver a escribir los datos del cliente.
 - Ficha de proyecto: botón principal según la etapa (resolver bloqueo, solicitar permiso, programar, asignar cuadrilla, preparar factura o avanzar) y la línea **Missing**.
 - Prueba: `tests/today.js`.
+
+## Documentos de la compañía
+
+- **Company documents** (menú): carpetas Licenses, Insurance, Vehicles, Contractor licenses y Contractor insurance. Solo owner, admin, operaciones, oficina y finanzas las ven.
+- Cada técnico o subcontratista tiene **My documents**: ve lo que su rol exige y sube cada documento (número y vencimiento) desde el celular. El archivo va directo a la carpeta de la compañía, marcado con su nombre, y queda **Waiting for review**.
+- Requeridos por defecto: técnicos → Licenses, Insurance, Vehicles; subcontratistas → Contractor licenses, Contractor insurance, Vehicles. Se cambia en **Required documents**; el tipo de cada persona se elige en Team compliance.
+- Mientras le falten documentos, el técnico ve un aviso obligatorio en su inicio. La oficina ve en Today lo que hay que revisar, quién no ha subido y lo que vence en 30 días.
+- Aprobar o rechazar con motivo (el técnico recibe una tarea para subirlo de nuevo).
+- Servidor: colección `compdocs` y archivos en `company/<carpeta>/<técnico>/`; un técnico solo puede leer y subir los suyos y no puede aprobarlos (`supabase/access.sql`).
+- Prueba: `tests/compdocs.js`.

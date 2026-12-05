@@ -74,6 +74,7 @@ begin
   if r is null then return false; end if;
   if p_coll in ('comp', 'ledger') or (p_coll = 'settings' and p_id = 'private') then return r in ('owner', 'admin', 'finance'); end if;
   if p_coll in ('pos', 'bills', 'exceptions') then return r in ('owner', 'admin', 'finance', 'ops', 'purchasing'); end if;
+  if p_coll = 'compdocs' then return r in ('owner', 'admin', 'ops', 'office', 'finance') or (r in ('tech', 'sub') and p_data->>'techId' = opsboss_private.my_tech_id()); end if;
   if p_coll = 'runs' and r not in ('sales', 'sub', 'tech') then return r in ('owner', 'admin', 'finance', 'ops', 'purchasing') or lower(coalesce(p_data->>'by', '')) = opsboss_private.my_email(); end if;
   if r = 'sales' then return opsboss_private.sales_can(p_coll, p_id, p_data, false); end if;
   if r not in ('sub', 'tech') then return true; end if;
@@ -98,6 +99,7 @@ begin
   if r is null then return false; end if;
   if p_coll in ('comp', 'ledger') or (p_coll = 'settings' and p_id = 'private') then return r in ('owner', 'admin', 'finance'); end if;
   if p_coll in ('pos', 'bills', 'exceptions') then return r in ('owner', 'admin', 'finance', 'ops', 'purchasing'); end if;
+  if p_coll = 'compdocs' then return r in ('owner', 'admin', 'ops', 'office', 'finance') or (r in ('tech', 'sub') and p_data->>'techId' = opsboss_private.my_tech_id() and coalesce(p_data->>'status', 'pending') = 'pending'); end if;
   if r = 'sales' then return opsboss_private.sales_can(p_coll, p_id, p_data, true); end if;
   if r not in ('sub', 'tech') then return true; end if;
   if p_coll in ('activity', 'runs', 'alerts', 'settings', 'enrollments') then return true; end if;
@@ -222,6 +224,8 @@ language plpgsql stable security definer set search_path = public as $$
 declare r text := opsboss_private.opsboss_role(); a text := (storage.foldername(p_name))[1]; b text := (storage.foldername(p_name))[2]; c text := (storage.foldername(p_name))[3];
 begin
   if r is null then return false; end if;
+  -- Company documents: company/<folder>/<techId|company>/file — office roles, or the technician for their own folder.
+  if a = 'company' then return r in ('owner', 'admin', 'ops', 'office', 'finance') or (r in ('tech', 'sub') and c = opsboss_private.my_tech_id()); end if;
   if r in ('sub', 'tech') then return a = 'jobs' and b in (select opsboss_private.sub_jobs()); end if;
   if r = 'sales' then return (a = 'leads' and b in (select opsboss_private.sales_leads())) or (a = 'jobs' and c = 'docs' and b in (select opsboss_private.sales_jobs())); end if;
   return true;
@@ -232,4 +236,8 @@ $$;
 alter table public.opsboss_records drop constraint if exists opsboss_records_coll_check;
 alter table public.opsboss_records add constraint opsboss_records_coll_check check (coll = any (array[
   'settings','customers','leads','estimates','jobs','invoices','plans','permits','pricebook','techs','activity','workflows','tasks','pos','bills',
-  'ledger','exceptions','runs','alerts','appts','tickets','warranties','comp','enrollments','portals']));
+  'ledger','exceptions','runs','alerts','appts','tickets','warranties','comp','enrollments','portals','compdocs']));
+
+-- Company documents (coll "compdocs"): licenses, insurance, vehicles, contractor licenses/insurance.
+-- Rules live in can_read / can_write / can_file above: office roles see all; a technician or sub only their own,
+-- and can only add or change their own while it is waiting for review (they cannot approve).

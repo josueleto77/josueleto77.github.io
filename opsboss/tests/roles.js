@@ -41,7 +41,7 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   // subcontractor
   let { p, errs } = await session(b, 'sub');
   let nav = await navItems(p);
-  assert(nav.length <= 7 && nav.includes('field') && !nav.includes('finance') && !nav.includes('customers'), `sub menu limited: ${nav.join(', ')}`);
+  assert(nav.length <= 8 && nav.includes('mydocs') && nav.includes('field') && !nav.includes('finance') && !nav.includes('customers'), `sub menu limited: ${nav.join(', ')}`);
   assert(/#\/home/.test(await p.evaluate(() => location.hash)) && /Next 7 days/.test(await p.textContent('#view')) && /Maria Lopez/.test(await p.textContent('#view')), 'sub lands on Home with their upcoming jobs');
   await p.evaluate(() => location.hash = '#/finance'); await p.waitForTimeout(250);
   assert(/isn’t available for your role/.test(await p.textContent('#view')), 'sub blocked from finance page');
