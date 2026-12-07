@@ -41,6 +41,8 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   // subcontractor
   let { p, errs } = await session(b, 'sub');
   let nav = await navItems(p);
+  await p.evaluate(() => location.hash = '#/settings?gcal=connected'); await p.waitForTimeout(500);
+  assert((await p.evaluate(() => location.hash)) === '#/home' && /Google Calendar connected/.test(await p.textContent('#toast, .toast, body')), 'after connecting Google, a technician lands on their home (not Settings)');
   assert(nav.length <= 8 && nav.includes('mydocs') && nav.includes('field') && !nav.includes('finance') && !nav.includes('customers'), `sub menu limited: ${nav.join(', ')}`);
   assert(/#\/home/.test(await p.evaluate(() => location.hash)) && /Next 7 days/.test(await p.textContent('#view')) && /Maria Lopez/.test(await p.textContent('#view')), 'sub lands on Home with their upcoming jobs');
   await p.evaluate(() => location.hash = '#/finance'); await p.waitForTimeout(250);
