@@ -5766,5 +5766,17 @@ NAV_ITEMS.compdocs = ['compdocs', '🗂', 'Company documents']; NAV_ITEMS.mydocs
     $$('[data-gc-tech]').forEach(el => { const t = tech(el.dataset.gcTech), m = t && byEmail.get(String(t.email || '').toLowerCase()); el.className = 'pill ' + (m && m.connected ? 'ok' : ''); el.textContent = !s.configured ? '📅 Calendar not set up' : m && m.connected ? '📅 Google Calendar connected' : '📅 Calendar not connected'; });
   }; }
 
+// After Google sign-in the app comes back to #/settings?gcal=…; people without Settings land on their home instead.
+function gcalReturn() {
+  const h = location.hash; if (!/^#\/settings\?.*gcal=/.test(h) || routeAllowed('settings')) return false;
+  const v = new URLSearchParams(h.split('?')[1]).get('gcal'), okc = v === 'connected';
+  history.replaceState(null, '', location.pathname + location.search + '#/home');
+  toast(okc ? 'Google Calendar connected ✓ — your jobs will appear in your calendar' : 'Google Calendar: ' + v);
+  if (okc) { gcalState = null; gcalSoon(500); }
+  render(); return true;
+}
+window.addEventListener('hashchange', gcalReturn);
+{ const _r = render; render = function (...a) { if (cloud.on && cloud.role && gcalReturn()) return; return _r.apply(this, a); }; }
+
 boot();
 })();
