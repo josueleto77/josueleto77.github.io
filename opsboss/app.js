@@ -480,7 +480,7 @@ const confirmDlg = (msg, yes) => { return modal({ title: 'Confirm', body: `<p>${
 /* ───────────── Navegación ───────────── */
 const NAV = [
   ['sec', 'Operations'], ['mywork', '★', 'My Work'], ['alerts', '🔔', 'Alerts'], ['dashboard', '◧', 'Dashboard'], ['boards', '▥', 'Team dashboards'], ['tasks', '☑', 'Tasks'], ['field', '📱', 'Field work orders'], ['schedule', '▦', 'Schedule & Dispatch'], ['pipeline', '⇶', 'Pipelines'], ['customers', '☺', 'Customers'],
-  ['sec', 'Sales & Jobs'], ['estimates', '✎', 'Estimates'], ['jobs', '⚒', 'Projects'], ['mycomm', '$', 'My commissions'], ['invoices', '$', 'Invoices & Payments'], ['plans', '↻', 'Memberships'], ['service', '🛠', 'Service & warranties'],
+  ['sec', 'Sales & Jobs'], ['quote', '✦', 'Proposal builder'], ['estimates', '✎', 'Estimates'], ['jobs', '⚒', 'Projects'], ['mycomm', '$', 'My commissions'], ['invoices', '$', 'Invoices & Payments'], ['plans', '↻', 'Memberships'], ['service', '🛠', 'Service & warranties'],
   ['sec', 'Projects'], ['permits', '⚑', 'Permits & Inspections'], ['rebates', '🏷', 'Rebates & incentives'], ['tools', '∑', 'Calculators'],
   ['sec', 'Business'], ['finance', '◔', 'Finance'], ['accounting', '⚖', 'Accounting (QuickBooks)'], ['exceptions', '⚠', 'Exceptions'], ['purchasing', '⛟', 'Purchasing & Bills'], ['commissions', '%', 'Commissions'], ['workflows', '⚡', 'Workflows'], ['runs', '⟳', 'Automation log'], ['audit', '🛡', 'Audit log'], ['reports', '▤', 'Reports'], ['pricebook', '☰', 'Price Book'], ['team', '◎', 'Team'], ['setup', '✓', 'Setup'], ['settings', '⚙', 'Settings'],
 ];
@@ -488,7 +488,7 @@ const ROUTES = {};
 // Páginas por rol (el servidor aplica los mismos límites a los datos).
 const ROLE_ALLOW = { sub: ['mywork', 'alerts', 'tasks', 'field', 'wo', 'photos', 'schedule'] };
 const ROLE_DENY = {
-  tech: ['finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'reports', 'audit', 'money', 'rebates'],
+  tech: ['finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'reports', 'audit', 'money', 'rebates', 'quote', 'proposal'],
   sales: ['accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'finance', 'audit', 'workflows', 'boards', 'duplicates', 'field', 'wo', 'photos', 'money'],
   office: ['accounting', 'exceptions', 'commissions', 'runs', 'audit'],
   ops: ['accounting', 'commissions', 'audit'], purchasing: ['accounting', 'commissions', 'audit'],
@@ -4288,7 +4288,7 @@ function pvDrawer() {
       ${l.notes ? `<div class="pv-hist"><div class="small muted">Description</div><div class="small" style="white-space:pre-wrap">${esc(l.notes)}</div></div>` : ''}
       ${(l.history || []).slice(0, 30).map(h => `<div class="pv-hist"><div class="small muted">${esc(h.by || '')} · ${h.ts ? new Date(h.ts).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</div><div class="small" style="white-space:pre-wrap">${esc(h.text)}</div></div>`).join('')}
     </div>
-    <div class="pv-df"><button class="btn sm" data-act="pvEdit" data-id="${l.id}">Edit all fields</button>${leadPipe(l) !== 'marketing' ? `<button class="btn sm" data-act="pvEst" data-id="${l.id}">→ Create estimate</button>` : ''}</div>
+    <div class="pv-df"><button class="btn sm" data-act="pvEdit" data-id="${l.id}">Edit all fields</button>${leadPipe(l) !== 'marketing' ? `<button class="btn sm primary" data-act="qbFromLead" data-id="${l.id}">✦ Build proposal</button><button class="btn sm" data-act="pvEst" data-id="${l.id}">→ Create estimate</button>` : ''}</div>
   </aside>`;
 }
 ROUTES.pipeline = () => {
@@ -4710,7 +4710,7 @@ NAV_ITEMS.mywork = ['mywork', '☰', 'Inbox'];
 const NAV_PRIMARY = {
   owner: ['home', 'mywork', 'pipeline', 'jobs', 'schedule', 'customers', 'money'],
   admin: ['home', 'mywork', 'pipeline', 'jobs', 'schedule', 'customers', 'money'],
-  sales: ['home', 'pipeline', 'customers', 'estimates', 'tasks', 'mycomm'],
+  sales: ['home', 'pipeline', 'quote', 'customers', 'estimates', 'tasks', 'mycomm'],
   tech: ['home', 'schedule', 'jobs', 'field'], sub: ['home', 'schedule', 'jobs', 'field'],
   ops: ['home', 'mywork', 'schedule', 'jobs', 'permits', 'customers', 'purchasing'],
   office: ['home', 'mywork', 'schedule', 'jobs', 'customers', 'invoices', 'permits'],
@@ -5777,6 +5777,505 @@ function gcalReturn() {
 }
 window.addEventListener('hashchange', gcalReturn);
 { const _r = render; render = function (...a) { if (cloud.on && cloud.role && gcalReturn()) return; return _r.apply(this, a); }; }
+
+
+/* ═════════════ Proposal builder (Solar · Roofing · HVAC) ═════════════ */
+// Precios y fórmulas tomados del Nexis Command Center. Los admins los cambian en Proposal builder → Pricing.
+const HV_CAT = `a|Midea|MAUHE-H18B-2A|18000||1302|EVOX G2 air handler
+a|Midea|MAUSE-H18B-2A|18000||1901|EVOX G3 air handler
+a|Midea|MAUSE-H24B-2A|24000||2008|EVOX G3 air handler
+a|Midea|MAUHE-H24B-2A|24000||1322|EVOX G2 air handler
+a|Midea|MAUHE-H30B-2A|30000||1463|EVOX G2 air handler
+a|Midea|MAUSE-H30B-2A|30000||2221|EVOX G3 air handler
+a|Midea|MAUSE-H36B-2A|36000||2170|EVOX G3 air handler
+a|Midea|MAUHE-H36B-2A|36000||1496|EVOX G2 air handler
+a|Midea|MAUSE-H48B-2A|48000||2519|EVOX G3 air handler
+a|Midea|MAUHE-H48B-2A|48000||1852|EVOX G2 air handler
+a|Midea|MAUHE-H60B-2A|60000||1714|EVOX G2 air handler
+a|Midea|MAUSE-H60B-2A|60000||2665|EVOX G3 air handler
+a|Mitsubishi|PVA-AA12NL|12000||2822|P-Series air handler
+a|Mitsubishi|SVZ-AP12NL|12000||2213|SVZ air handler
+a|Mitsubishi|SVZ-AP18NL|18000||2376|SVZ air handler
+a|Mitsubishi|PVA-AA18NL|18000||3027|P-Series air handler
+a|Mitsubishi|PVA-AA24NL|24000||3241|P-Series air handler
+a|Mitsubishi|SVZ-AP24NL|24000||2547|SVZ air handler
+a|Mitsubishi|SVZ-AP30NL|30000||2725|SVZ air handler
+a|Mitsubishi|PVA-AA30NL|30000||3473|P-Series air handler
+a|Mitsubishi|SVZ-AP36NL|36000||2846|SVZ air handler
+a|Mitsubishi|PVA-AA36NL|36000||3707|P-Series air handler
+a|Mitsubishi|PVA-AA42NL|42000||4181|P-Series air handler
+a|Mitsubishi|SVZ-AP48NL|48000||2866|SVZ air handler
+a|Mitsubishi|PVA-AA48NL|48000||4223|P-Series air handler
+a|Mitsubishi|PVA-AA60NL|60000||4265|P-Series air handler
+c4|Midea|MACHU-H36B-2A|36000||1672|ceiling cassette
+c1|Innovair|MCO09H2BHRA|9000||856|1-way cassette
+c1|Innovair|MCO18H2BHRA|18000||914|1-way cassette
+c1|Midea|MCAHU-H06B-2A|6000||925|1-way cassette
+c1|Midea|MCAHU-H09B-2A|9000||960|1-way cassette
+c1|Midea|MCAHU-H12B-2A|12000||986|1-way cassette
+c1|Midea|MCAHU-H18B-2A|18000||1000|1-way cassette
+c4|Innovair|MCS09H2BHRA|9000||630|4-way cassette
+c4|Innovair|MCS12H2BHRA|12000||669|4-way cassette
+c4|Innovair|MCS18H2BHRA|18000||685|4-way cassette
+c4|Innovair|MCS24H2BHRA|24000||757|4-way cassette
+d|Midea|MO1HE-H18B-2A|18000|1|1383|EVOX outdoor (H)
+d|Midea|MO1HE-H24B-2A|24000|1|1816|EVOX outdoor (H)
+d|Midea|MO1HE-H30B-2A|30000|1|2310|EVOX outdoor (H)
+d|Midea|MO1SE-H36B-2A|36000|1|2630|EVOX outdoor
+d|Midea|MO1HE-H36B-2A|36000|1|2522|EVOX outdoor (H)
+d|Midea|MO1HE-H48B-2A|48000|1|3333|EVOX outdoor (H)
+d|Midea|MO1HE-H60B-2A|60000|1|3868|EVOX outdoor (H)
+d|Mitsubishi|PUZ-AK12NL|12000|1|2690|PUZ outdoor
+d|Mitsubishi|SUZ-AA12NL|12000|1|1768|SUZ outdoor
+d|Mitsubishi|SUZ-AA12NLHZ|12000|1|2390|SUZ Hyper-Heat outdoor (H)
+d|Mitsubishi|PUZ-AK18NL|18000|1|3242|PUZ outdoor
+d|Mitsubishi|SUZ-AA18NL|18000|1|2631|SUZ outdoor
+d|Mitsubishi|SUZ-AA18NLHZ|18000|1|3226|SUZ Hyper-Heat outdoor (H)
+d|Mitsubishi|PUZ-AH24NL|24000|1|3724|PUZ outdoor
+d|Mitsubishi|PUZ-AK24NLHZ|24000|1|5710|PUZ Hyper-Heat outdoor (H)
+d|Mitsubishi|SUZ-AK24NLHZ|24000|1|4081|SUZ Hyper-Heat outdoor (H)
+d|Mitsubishi|SUZ-AA24NL|24000|1|3089|SUZ outdoor
+d|Mitsubishi|PUZ-AH30NL|30000|1|4206|PUZ outdoor
+d|Mitsubishi|SUZ-AK30NLHZ|30000|1|5055|SUZ Hyper-Heat outdoor (H)
+d|Mitsubishi|SUZ-AA30NL|30000|1|3646|SUZ outdoor
+d|Mitsubishi|PUZ-AK30NLHZ|30000|1|7059|PUZ Hyper-Heat outdoor (H)
+d|Mitsubishi|PUZ-AK36NLHZ|36000|1|7738|PUZ Hyper-Heat outdoor (H)
+d|Mitsubishi|PUZ-AK36NL|36000|1|4648|PUZ outdoor
+d|Mitsubishi|SUZ-AK36NLHZ|36000|1|5430|SUZ Hyper-Heat outdoor (H)
+d|Mitsubishi|SUZ-AA36NL|36000|1|4109|SUZ outdoor
+d|Mitsubishi|PUZ-AK42NLHZ|42000|1|8357|PUZ Hyper-Heat outdoor (H)
+d|Mitsubishi|PUZ-AK42NL|42000|1|5165|PUZ outdoor
+d|Mitsubishi|PUZ-AK48NLHZ|48000|1|9025|PUZ Hyper-Heat outdoor (H)
+d|Mitsubishi|SUZ-AK48NLHZ|48000|1|6733|SUZ Hyper-Heat outdoor (H)
+d|Mitsubishi|SUZ-AK48NL|48000|1|4959|SUZ outdoor
+d|Mitsubishi|PUZ-AK48NL|48000|1|5584|PUZ outdoor
+d|Mitsubishi|PUZ-AK60NL|60000|1|6028|PUZ outdoor
+f|Innovair|MCW12H2BHRA|12000||752|floor console
+f|Innovair|MCW16H2BHRA|16000||779|floor console
+f|Midea|MFAHU-H09B-2A|9000||742|floor console
+f|Midea|MFAHU-H12B-2A|12000||785|floor console
+f|Midea|MFAHU-H16B-2A|16000||813|floor console
+m|Fujitsu|AOUH18KWAS2|18000|2|2462|multi-zone
+m|Fujitsu|AOUH18KWAH2|18000|2|3332|Hyper Heat multi-zone (H)
+m|Fujitsu|AOUH24KWAS3|24000|3|2708|multi-zone
+m|Fujitsu|AOUH24KWAH3|24000|3|3186|Hyper Heat multi-zone (H)
+m|Fujitsu|AOUH36KWAH4|36000|4|5447|Hyper Heat multi-zone (H)
+m|Fujitsu|AOUH36KWAS4|36000|4|4250|multi-zone
+m|Fujitsu|AOUH45KWBS5|45000|5|4983|multi-zone
+m|Innovair|MOM18H2BH3A|18000|3|1927|Hyper multi-zone (H)
+m|Innovair|MOM18H2BM3A|18000|3|1523|multi-zone
+m|Innovair|MOM27H2BM4B|27000|4|2050|multi-zone
+m|Innovair|MOM27H2BH4A|27000|4|2335|Hyper multi-zone (H)
+m|Innovair|MOM36H2BH5A|36000|5|4303|Hyper multi-zone (H)
+m|Innovair|MOM36H2BM5B|36000|5|3022|multi-zone
+m|Innovair|MOM48H2BH6A|48000|6|4687|Hyper multi-zone (H)
+m|Innovair|MOM48H2BM6B|48000|6|3840|multi-zone
+m|Midea|MO3HX-H18B-2A|18000|3|1891|Hyper Heat multi-zone (H)
+m|Midea|MO4HX-H27B-2A|27000|4|2819|Hyper Heat multi-zone (H)
+m|Midea|MO5HX-H36B-2A|36000|5|3585|Hyper Heat multi-zone (H)
+m|Midea|MO6HX-H48B-2A|48000|6|3988|Hyper Heat multi-zone (H)
+m|Midea|MO6HX-H60B-2A|60000|6|4155|Hyper Heat multi-zone (H)
+m|Mitsubishi|MXZ-2D20NLHZ|20000|2|3234|H2i Hyper-Heat multi-zone (H)
+m|Mitsubishi|MXZ-3D24NLHZ|24000|3|4498|H2i Hyper-Heat multi-zone (H)
+m|Mitsubishi|MXZ-3D30NLHZ|30000|3|4842|H2i Hyper-Heat multi-zone (H)
+m|Mitsubishi|MXZ-SM36NLHZ|36000|8|5494|Smart Multi Hyper-Heat (H)
+m|Mitsubishi|MXZ-SM42NLHZ|42000|8|6702|Smart Multi Hyper-Heat (H)
+m|Quilt|QO1-M2Z18-NC-NA|18000|2|1899|2-zone outdoor
+m|Quilt|QO1-M3Z27-NC-NA|27000|3|2399|3-zone outdoor
+s|Fujitsu|AOUH09KZAH1|9000|1|1484|single-zone (H)
+s|Fujitsu|AOUH12KZAH1|12000|1|1620|single-zone (H)
+s|Fujitsu|AOUH15KZAH1|15000|1|1735|single-zone (H)
+s|Fujitsu|AOUH18KZAH1|18000|1|2087|single-zone (H)
+s|Fujitsu|AOUH24KZAH1|24000|1|2440|single-zone (H)
+s|Fujitsu|AOUH30KPAS1|30000|1|2031|single-zone
+s|Fujitsu|AOUH36KPAS1|36000|1|2707|single-zone
+s|Innovair|MOS09H2BM0A|9000|1|868|single-zone
+s|Innovair|MOS12H2BM0A|12000|1|860|single-zone
+s|Innovair|MOS18H2BM0A|18000|1|1128|single-zone
+s|Innovair|MOS24H2BM0A|24000|1|1418|single-zone
+s|Midea|MO1HS-H06B-2A|6000|1|1022|Hyper Heat single-zone (H)
+s|Midea|MO1HS-H09B-2A|9000|1|1249|Hyper Heat single-zone (H)
+s|Midea|MO1HS-H12B-2A|12000|1|1340|Hyper Heat single-zone (H)
+s|Midea|MO1HS-H18B-2A|18000|1|1587|Hyper Heat single-zone (H)
+s|Midea|MO1HS-H24B-2A|24000|1|1879|Hyper Heat single-zone (H)
+s|Midea|MO1HS-H33B-2A|33000|1|2083|Hyper Heat single-zone (H)
+s|Mitsubishi|MUZ-GX09NLHZ|9000|1|1740|H2i Hyper-Heat single-zone (H)
+s|Mitsubishi|MUZ-GX12NLHZ|12000|1|1959|H2i Hyper-Heat single-zone (H)
+s|Mitsubishi|MUZ-GX15NLHZ|15000|1|2267|H2i Hyper-Heat single-zone (H)
+s|Mitsubishi|MUZ-GX18NLHZ|18000|1|2496|H2i Hyper-Heat single-zone (H)
+s|Mitsubishi|MUZ-GX24NLHZ|24000|1|3166|H2i Hyper-Heat single-zone (H)
+s|Mitsubishi|MUZ-GX30NL|30000|1|3197|single-zone
+s|Mitsubishi|MUZ-GX36NL|36000|1|3822|single-zone
+sd|Midea|MDLHU-H06B-2A|6000||821|low-static slim duct
+sd|Midea|MDHHU-H09B-2A|9000||956|high-static slim duct
+sd|Midea|MDLHU-H09B-2A|9000||927|low-static slim duct
+sd|Midea|MDHHU-H12B-2A|12000||1084|high-static slim duct
+sd|Midea|MDLHU-H12B-2A|12000||993|low-static slim duct
+sd|Midea|MDHHU-H18B-2A|18000||1137|high-static slim duct
+sd|Midea|MDLHU-H18B-2A|18000||1053|low-static slim duct
+sd|Midea|MDHHU-H24B-2A|24000||1334|high-static slim duct
+w|Fujitsu|ASUH07KPAS|7000||602|wall unit
+w|Fujitsu|ASUH09KPAS|9000||618|wall unit
+w|Fujitsu|ASUH09KZAS|9000||810|wall unit
+w|Fujitsu|ASUH12KPAS|12000||665|wall unit
+w|Fujitsu|ASUH12KZAS|12000||892|wall unit
+w|Fujitsu|ASUH15KPAS|15000||958|wall unit
+w|Fujitsu|ASUH15KZAS|15000||960|wall unit
+w|Fujitsu|ASUH18KZAS|18000||1233|wall unit
+w|Fujitsu|ASUH18KPAS|18000||1329|wall unit
+w|Fujitsu|ASUH24KZAS|24000||1312|wall unit
+w|Fujitsu|ASUH30KPAS|30000||1354|wall unit
+w|Fujitsu|ASUH36KPAS|36000||1806|wall unit
+w|Innovair|MHW06H2BHRB|6000||370|E-Z hi-wall
+w|Innovair|MHW09H2BHRB|9000||386|E-Z hi-wall
+w|Innovair|MHW12H2BHRB|12000||436|E-Z hi-wall
+w|Innovair|MHW18H2BHRB|18000||528|E-Z hi-wall
+w|Innovair|MHW24H2BHRB|24000||620|E-Z hi-wall
+w|Midea|MSEHU-H06B-2A|6000||446|Extreme Heat wall unit
+w|Midea|MSEHU-H09B-2A|9000||468|Extreme Heat wall unit
+w|Midea|MSEHU-H12B-2A|12000||496|Extreme Heat wall unit
+w|Midea|MSEHU-H18B-2A|18000||645|Extreme Heat wall unit
+w|Midea|MSEHU-H24B-2A|24000||760|Extreme Heat wall unit
+w|Midea|MSEHU-H33B-2A|33000||810|Extreme Heat wall unit
+w|Mitsubishi|MSZ-GX06NL|6000||704|GX wall unit
+w|Mitsubishi|MSZ-FX06NL|6000||770|FX i-See wall unit
+w|Mitsubishi|MSZ-GX09NL|9000||775|GX wall unit
+w|Mitsubishi|MSZ-FX09NL|9000||848|FX i-See wall unit
+w|Mitsubishi|MSZ-GX12NL|12000||915|GX wall unit
+w|Mitsubishi|MSZ-FX12NL|12000||998|FX i-See wall unit
+w|Mitsubishi|MSZ-FX15NL|15000||1125|FX i-See wall unit
+w|Mitsubishi|MSZ-GX15NL|15000||1038|GX wall unit
+w|Mitsubishi|MSZ-GX18NL|18000||1148|GX wall unit
+w|Mitsubishi|MSZ-FX18NL|18000||1268|FX i-See wall unit
+w|Mitsubishi|MSZ-FX24NL|24000||1421|FX i-See wall unit
+w|Mitsubishi|MSZ-GX24NL|24000||1293|GX wall unit
+w|Mitsubishi|MSZ-GX30NL|30000||1338|GX wall unit
+w|Mitsubishi|MSZ-GX36NL|36000||1852|GX wall unit
+w|Quilt|QI1-M09-N-NA|9000||799|universal wall unit`.split('\n').map(l => { const [c, b, m, btu, z, cost, d] = l.split('|'); return { c, b, m, btu: +btu, z: +z || 0, cost: +cost, d: d.replace(' (H)', ''), hyper: /\(H\)$/.test(d) }; });
+const HV_TYPES = [['w', 'Wall unit'], ['f', 'Floor console'], ['c1', '1-way ceiling cassette'], ['c4', 'Ceiling cassette'], ['sd', 'Slim ducted (concealed)'], ['a', 'Ducted air handler (central)']];
+const HV_TYPE = Object.fromEntries(HV_TYPES);
+const HV_BRANDS = ['Mitsubishi', 'Midea', 'Fujitsu', 'Innovair', 'Quilt'];
+const PR_DEF = {
+  bundle: { per: 500, max: 1000 }, discountCapPct: 5,
+  brand: { color: '#0b2545', accent: '#f5a524', logo: '', web: 'nexispower.com' },
+  solar: { floor: 3.10, ppw: 3.50, panelW: 440, panelModel: 'JA Solar JAM54D41 440 W all-black', inverter: 'Enphase IQ8+ microinverters', battery: 'Enphase IQ Battery 10C', batteryPrice: 15000, deposit: 2000, prodPerKw: 1150, rate: 0.30, escalation: 3, apr: 7.99, termYears: 25,
+    warranty: '25-year Enphase microinverter warranty and 25-year panel product & performance warranty from the manufacturers, plus Nexis Power workmanship warranty.' },
+  roofing: { waste: 10, cost: 450, band: 50, deposit: 1000, materials: [['GAF Timberline HDZ architectural shingles', 700, 643]], tiers: [[40, 13.5], [35, 10], [0, 8]],
+    warranty: 'GAF manufacturer shingle warranty plus Nexis Power workmanship warranty.' },
+  hvac: { marginStd: 35, marginPrem: 40, comm: 8, premBonus: 2, tax: 6.25, laborBase: 300, laborHead: 400, laborCond: 650, lineSet: 285.82, lineHide: 367, cable: 65, drain: 6.22, pump: 160,
+    wholeTon: 2650, partialTon: 1125, rebateCap: 8500, heatTerm: 84, heatMax: 50000, deposit: 0,
+    warranty: 'Manufacturer parts and compressor warranty (typically 10–12 years when registered), plus Nexis Power workmanship warranty.' },
+};
+// Adders: [clave, nombre, unidad, precio, nota]. Unidades: w ($/W), fix, ea (por unidad), ft (por pie), var (precio a mano), sq ($/square)
+const PR_ADD = {
+  solar: [['ground', 'Ground mount', 'w', 0.75, 'Min 9 kW system'], ['trench', 'Trenching (dirt) — first 50 ft', 'fix', 1000], ['trenchFt', 'Trenching beyond 50 ft', 'ft', 30], ['metalRoof', 'Metal, rubber or flat roof', 'w', 0.20], ['critter', 'Critter guard', 'w', 0.20], ['steep', 'Steep roof (over 42°)', 'w', 0.10], ['story3', '3-story building or more', 'w', 0.10, 'Plus lift fee if needed'], ['rafter', 'Rafter sistering', 'ea', 90, 'Per rafter'], ['smart', 'SMART 3.0 incentive enrollment', 'fix', 500], ['align', 'Align Solar Protection Plan', 'w', 0.15],
+    ['mpu100', 'Full service upgrade — 100A', 'fix', 4500], ['mpu200', 'Full service upgrade — 200A', 'fix', 6000], ['swap100', 'Main panel swap (up to 100A)', 'fix', 1875], ['swap200', 'Main panel swap (125–200A)', 'fix', 3750], ['meter', 'Meter & riser swap', 'fix', 2250], ['reloc', 'Panel relocation (beyond 6 ft)', 'fix', 2250], ['subpanel', 'Subpanel', 'fix', 1125], ['ev', 'High-speed EV charger', 'fix', 1500],
+    ['struct', 'Structural reinforcements', 'var', 0, 'Quote required'], ['tech', 'Technical installation adder', 'var', 0], ['consump', 'Consumption meter', 'var', 0], ['premium', 'Premium panel upgrade', 'var', 0]],
+  roofing: [['steepSq', 'Steep-pitch squares', 'sq', 75, 'Per square'], ['highSq', 'High roof (3+ stories) squares', 'sq', 50, 'Per square'], ['layers', 'Extra tear-off layer', 'sq', 60, 'Per square, per layer'], ['fullDeck', 'Full deck replacement', 'ea', 200, 'Per sheet'], ['cdx', 'CDX plywood layover', 'ea', 85, 'Per sheet'], ['boards', 'Board replacement', 'ft', 7, 'Per linear ft'], ['chimney', 'Chimney flashing', 'fix', 450], ['dumpster', 'Extra dumpster', 'fix', 650], ['other', 'Other (skylight, gutters…)', 'var', 0]],
+  hvac: [['erv', 'ERV (fresh-air ventilation)', 'fix', 1650, 'At cost'], ['airzone', 'Airzone 2-zone control', 'fix', 1650, 'At cost'], ['ducts', 'New ductwork', 'fix', 3000, 'At cost'], ['pan', 'Auxiliary drain pan', 'ea', 120, 'At cost'], ['other', 'Other (electrical, removal…)', 'var', 0, 'Enter cost']],
+};
+const PR_INC = {
+  solar: ['Custom system design and engineering', 'All permits, utility interconnection and inspections', 'Installation by Nexis Power crews', 'Enphase app to watch your production', 'Clean-up and final walkthrough'],
+  roofing: ['Tear-off of the existing roof and full debris removal', 'Ice & water shield at eaves and valleys, synthetic underlayment', 'New drip edge, flashing and ridge vent where needed', 'Building permit and final inspection', 'Magnetic nail sweep and full clean-up'],
+  hvac: ['Load-based system design for your home', 'Line sets, line-hide covers, condensate drains and wiring', 'Outdoor pads/stands and electrical connection', 'Permits, start-up and system commissioning', 'Mass Save rebate paperwork handled for you'],
+};
+const PR_STEPS = { solar: ['Site survey', 'We confirm roof, electrical and shading.'], roofing: ['Measure & materials', 'We confirm measurements and order your roof.'], hvac: ['Home visit', 'We confirm placement of every unit with you.'] };
+const PR = () => { const o = db.settings.pricing || {}, r = {}; for (const k of Object.keys(PR_DEF)) r[k] = typeof PR_DEF[k] === 'object' && !Array.isArray(PR_DEF[k]) ? { ...PR_DEF[k], ...(o[k] || {}) } : (o[k] ?? PR_DEF[k]); return r; };
+const prAdders = d => { const o = ((db.settings.pricing || {}).adders || {})[d] || {}; return PR_ADD[d].map(a => { const x = [...a]; if (o[a[0]] != null && o[a[0]] !== '') x[3] = num(o[a[0]]); return x; }); };
+const canPricing = () => !cloud.on || ['owner', 'admin', 'finance'].includes(cloud.role);
+const kw = w => (w / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const btuT = b => num(b).toLocaleString('en-US') + ' BTU';
+
+/* ---- HVAC: equipo ---- */
+function hvIndoor(brand, type, btu) {
+  const list = HV_CAT.filter(x => x.b === brand && x.c === type).sort((a, b) => a.btu - b.btu || a.cost - b.cost);
+  return list.find(x => x.btu === num(btu)) || list.find(x => x.btu >= num(btu)) || list[list.length - 1] || null;
+}
+const hvBtus = (brand, type) => [...new Set(HV_CAT.filter(x => x.b === brand && x.c === type).map(x => x.btu))].sort((a, b) => a - b);
+const hvTypes = brand => HV_TYPES.filter(([t]) => HV_CAT.some(x => x.b === brand && x.c === t));
+function hvPick(list, hyper) { const h = list.filter(x => x.hyper); return (hyper && h.length ? h : list).sort((a, b) => a.cost - b.cost)[0] || null; }
+// Elige las unidades exteriores: aire central = una por air handler; ductless = single-zone o multi-zone.
+function hvOutdoor(h) {
+  const out = [], rows = (h.rows || []).map((r, i) => ({ ...r, i, unit: hvIndoor(h.brand, r.type, r.btu) })).filter(r => r.unit);
+  for (const r of rows.filter(r => r.type === 'a')) { const c = HV_CAT.filter(x => x.b === h.brand && x.c === 'd'); const fit = c.filter(x => x.btu === r.unit.btu); const u = hvPick(fit.length ? fit : c.filter(x => x.btu >= r.unit.btu), h.hyper); if (u) out.push({ unit: u, rows: [r.i] }); }
+  let rest = rows.filter(r => r.type !== 'a').sort((a, b) => b.unit.btu - a.unit.btu);
+  if (rest.length === 1) { const s = HV_CAT.filter(x => x.b === h.brand && x.c === 's' && x.btu >= rest[0].unit.btu); const u = hvPick(s.filter(x => x.btu === Math.min(...s.map(y => y.btu))), h.hyper); if (u) { out.push({ unit: u, rows: [rest[0].i] }); rest = []; } }
+  const multi = HV_CAT.filter(x => x.b === h.brand && x.c === 'm'); let guard = 0;
+  while (rest.length && multi.length && guard++ < 20) {
+    const sum = rest.reduce((a, r) => a + r.unit.btu, 0);
+    const fit = multi.filter(x => x.z >= rest.length && x.btu * 1.3 >= sum);
+    if (fit.length) { const minB = Math.min(...fit.map(x => x.btu)); out.push({ unit: hvPick(fit.filter(x => x.btu === minB), h.hyper), rows: rest.map(r => r.i) }); rest = []; break; }
+    const big = hvPick(multi.filter(x => x.btu === Math.max(...multi.map(y => y.btu))), h.hyper); let cap = big.btu * 1.3, take = [];
+    for (const r of rest) { if (take.length < big.z && (r.unit.btu <= cap || !take.length)) { take.push(r); cap -= r.unit.btu; } }
+    out.push({ unit: big, rows: take.map(r => r.i) }); rest = rest.filter(r => !take.includes(r));
+  }
+  (h.od || []).forEach((m, i) => { const u = m && HV_CAT.find(x => x.m === m && x.b === h.brand); if (u && out[i]) out[i].unit = u; });
+  return { out, rows, orphan: rest };
+}
+
+/* ---- Cálculos ---- */
+function qbAdders(d, sel, W) {
+  const lines = [];
+  for (const [k, name, unit, price] of prAdders(d)) {
+    const v = num((sel || {})[k]); if (!v) continue;
+    const amt = unit === 'w' ? price * W : unit === 'fix' ? price : unit === 'var' ? v : price * v;
+    if (amt) lines.push({ k, name: unit === 'ea' || unit === 'ft' || unit === 'sq' ? `${name} (${v}${unit === 'ft' ? ' ft' : unit === 'sq' ? ' sq' : ''})` : name, amt, qty: v });
+  }
+  return lines;
+}
+function calcSolar(s, P) {
+  const W = num(s.panels) * num(s.panelW || P.solar.panelW), ppw = num(s.ppw || P.solar.ppw), floor = P.solar.floor, warn = [];
+  const base = W * ppw, adders = qbAdders('solar', s.adders, W);
+  if (W && W < 4500) adders.push({ k: 'small', name: 'Small system adder (under 4.5 kW)', amt: 1500 });
+  if (num(s.batteries)) adders.push({ k: 'battery', name: `${P.solar.battery} × ${num(s.batteries)}`, amt: num(s.batteries) * num(s.batteryPrice || P.solar.batteryPrice) });
+  if ((s.adders || {}).ground && W < 9000) warn.push('Ground mount needs a 9 kW system or larger.');
+  if (ppw < floor) warn.push(`Price per watt is below the ${money2(floor)}/W floor.`);
+  const addSum = adders.reduce((a, x) => a + x.amt, 0), price = base + addSum;
+  const align = adders.find(x => x.k === 'align');
+  const comm = Math.max(0, (ppw - floor) * W) + (align ? align.amt * 0.02 : 0);
+  const prod = W / 1000 * P.solar.prodPerKw, use = num(s.usage), offset = use ? prod / use : 0;
+  const y1 = prod * P.solar.rate, g = P.solar.escalation / 100; let y25 = 0; for (let i = 0; i < 25; i++) y25 += y1 * Math.pow(1 + g, i);
+  return { div: 'solar', W, ppw, base, adders, price, cost: floor * W + addSum, comm, warn, prod, offset, y1, y25, deposit: P.solar.deposit,
+    items: [{ name: `Solar PV system ${kw(W)} kW DC — ${num(s.panels)} × ${s.panelModel || P.solar.panelModel}, ${P.solar.inverter}`, qty: 1, price: base, cost: floor * W }, ...adders.map(a => ({ name: a.name, qty: 1, price: a.amt, cost: a.amt }))] };
+}
+function calcRoof(r, P) {
+  const R = P.roofing, mat = R.materials[num(r.mat)] || R.materials[0], warn = [];
+  const sq = num(r.sq), adj = Math.round(sq * (1 + num(r.waste ?? R.waste) / 100) * 100) / 100, pps = num(r.pps || mat[1]), floor = num(mat[2]);
+  const base = adj * pps, adders = qbAdders('roofing', r.adders, 0), addSum = adders.reduce((a, x) => a + x.amt, 0);
+  if (sq && pps < floor) warn.push(`Price per square is below the ${money(floor)}/sq floor.`);
+  const cost = adj * R.cost + addSum * 0.65, price = base + addSum, netM = base ? (base - adj * R.cost) / base * 100 : 0;
+  const tier = (R.tiers.find(([m]) => netM >= m) || [0, 8])[1];
+  const chim = adders.find(a => a.k === 'chimney'), comm = base * tier / 100 + (addSum - (chim ? chim.amt : 0)) * 0.08 + (chim ? 50 : 0);
+  return { div: 'roofing', sq, adj, pps, mat, base, adders, price, cost, comm, tier, netM, warn, deposit: R.deposit,
+    items: [{ name: `Roof replacement — ${mat[0]}, ${adj} squares (incl. ${num(r.waste ?? R.waste)}% waste)`, qty: 1, price: base, cost: adj * R.cost }, ...adders.map(a => ({ name: a.name, qty: 1, price: a.amt, cost: a.amt * 0.65 }))] };
+}
+function calcHvac(h, P) {
+  const H = P.hvac, { out, rows, orphan } = hvOutdoor(h), warn = [];
+  if (orphan.length) warn.push(`${h.brand} has no outdoor unit for ${orphan.length} of the indoor units — change brand or unit types.`);
+  const heads = rows.length, conds = out.length, prem = h.tier === 'premium' || (h.tier !== 'standard' && h.brand === 'Mitsubishi');
+  const indoor = rows.reduce((a, r) => a + r.unit.cost, 0), outdoor = out.reduce((a, o) => a + o.unit.cost, 0);
+  const acc = heads * (H.lineSet + H.lineHide + H.cable + H.drain) + num(h.pumps) * H.pump;
+  const materials = indoor + outdoor + acc, tax = materials * H.tax / 100, labor = heads ? H.laborBase + heads * H.laborHead + conds * H.laborCond : 0;
+  const adders = qbAdders('hvac', h.adders, 0), addCost = adders.reduce((a, x) => a + x.amt, 0);
+  const cogs = materials + tax + labor + addCost, m = (prem ? H.marginPrem : H.marginStd) / 100, c = (H.comm + (prem ? H.premBonus : 0)) / 100;
+  const price = heads ? Math.round(cogs / (1 - m - c)) : 0, k = cogs ? price / cogs : 0;
+  const btu = rows.reduce((a, r) => a + r.unit.btu, 0), tons = btu / 12000;
+  const rebate = h.scope === 'none' || !heads ? 0 : Math.min(H.rebateCap, tons * (h.scope === 'partial' ? H.partialTon : H.wholeTon));
+  const eqName = `${h.brand} heat pump system — ${heads} indoor unit${heads === 1 ? '' : 's'} / ${conds} outdoor unit${conds === 1 ? '' : 's'}`;
+  return { div: 'hvac', rows, out, heads, conds, prem, indoor, outdoor, acc, tax, labor, adders, cogs, price, cost: cogs, comm: price * c, margin: price * m, btu, tons, rebate, warn, deposit: H.deposit,
+    items: [{ name: eqName + ' (equipment, materials & installation)', qty: 1, price: Math.round((cogs - addCost) * k), cost: cogs - addCost }, ...adders.map(a => ({ name: a.name, qty: 1, price: Math.round(a.amt * k), cost: a.amt }))] };
+}
+function qbCalc(q) {
+  const P = PR(), sv = [];
+  if (q.svc.solar) sv.push(calcSolar(q.solar, P)); if (q.svc.roofing) sv.push(calcRoof(q.roofing, P)); if (q.svc.hvac) sv.push(calcHvac(q.hvac, P));
+  const sub = sv.reduce((a, s) => a + s.price, 0), bundle = Math.min(P.bundle.max, Math.max(0, sv.length - 1) * P.bundle.per), extra = num(q.discount);
+  const total = Math.max(0, sub - bundle - extra), rebate = sv.reduce((a, s) => a + (s.rebate || 0), 0), warn = sv.flatMap(s => s.warn);
+  if (extra && sub && extra > sub * P.discountCapPct / 100) warn.push(`Extra discount is over the ${P.discountCapPct}% cap — needs manager approval.`);
+  const deposit = Math.min(total, sv.reduce((a, s) => Math.max(a, s.deposit || 0), 0));
+  return { P, sv, sub, bundle, extra, total, rebate, net: Math.max(0, total - rebate), deposit, comm: sv.reduce((a, s) => a + s.comm, 0), cost: sv.reduce((a, s) => a + s.cost, 0), warn };
+}
+// Lo que ve el cliente (sin costos ni comisiones).
+function qbPub(q, c) {
+  const P = c.P, pub = { brand: P.brand, services: [], discount: c.bundle + c.extra, discountLabel: c.extra && c.bundle ? 'Bundle & special savings' : c.extra ? 'Special savings' : 'Bundle savings (multiple services)', total: c.total, rebate: c.rebate, net: c.net, deposit: c.deposit, notes: q.notes || '', payments: [], fine: [] };
+  for (const s of c.sv) {
+    if (s.div === 'solar') pub.services.push({ div: 'solar', short: 'Solar', title: `${kw(s.W)} kW solar energy system`, headline: `${num(q.solar.panels)} × ${q.solar.panelModel || P.solar.panelModel} with ${P.solar.inverter}`, price: s.price,
+      specs: [['System size', `${kw(s.W)} kW DC`], ['Solar panels', `${num(q.solar.panels)} panels`], ['Inverters', P.solar.inverter.replace(' microinverters', '')], ...(num(q.solar.batteries) ? [['Battery backup', `${num(q.solar.batteries)} × ${P.solar.battery}`]] : []), ['Est. production', `${Math.round(s.prod).toLocaleString('en-US')} kWh/yr`], ...(s.offset ? [['Covers your usage', `${Math.round(s.offset * 100)}%`]] : [])],
+      included: [...PR_INC.solar, ...((q.solar.adders || {}).smart ? ['SMART 3.0 incentive enrollment'] : []), ...((q.solar.adders || {}).align ? ['Align Solar Protection Plan'] : [])], warranty: P.solar.warranty,
+      lines: [[`Solar system (${kw(s.W)} kW)`, s.base], ...s.adders.map(a => [a.name, a.amt])],
+      savings: [['Est. first-year savings', money(s.y1)], ['Est. 25-year savings', money(s.y25)], ...(s.y1 ? [['Est. payback', `${(Math.max(0, s.price) / s.y1).toFixed(1)} years`]] : [])] });
+    if (s.div === 'roofing') pub.services.push({ div: 'roofing', short: 'Roof', title: 'Full roof replacement', headline: s.mat[0], price: s.price,
+      specs: [['Roof area', `${s.sq} squares`], ['Material ordered', `${s.adj} squares`], ['Shingles', s.mat[0].replace(/ shingles$/, '')], ['Scope', 'Full tear-off & replace']],
+      included: PR_INC.roofing, warranty: P.roofing.warranty, lines: [['Roof replacement', s.base], ...s.adders.map(a => [a.name, a.amt])] });
+    if (s.div === 'hvac') pub.services.push({ div: 'hvac', short: 'Heat pumps', title: `${q.hvac.brand} heat pump system`, headline: `${s.heads} indoor unit${s.heads === 1 ? '' : 's'} · ${s.conds} outdoor unit${s.conds === 1 ? '' : 's'} · ${s.tons.toFixed(1)} tons`, price: s.price,
+      specs: [...s.rows.map(r => [r.room || HV_TYPE[r.type], `${(r.unit.btu / 1000).toFixed(0)}K BTU ${HV_TYPE[r.type].toLowerCase()}`]), ...s.out.map((o, i) => [`Outdoor unit ${s.out.length > 1 ? i + 1 : ''}`.trim(), `${o.unit.m}${o.unit.hyper ? ' · cold-climate' : ''}`])],
+      included: [...PR_INC.hvac, ...s.adders.map(a => a.name)], warranty: P.hvac.warranty, lines: s.items.map((it, i) => [i ? it.name : 'Heat pump system — equipment & installation', it.price]),
+      rebate: s.rebate ? { label: `Mass Save heat pump rebate (${q.hvac.scope === 'partial' ? 'partial' : 'whole'}-home)`, amount: s.rebate } : null });
+  }
+  const apr = num(db.settings.apr), term = num(db.settings.term), net = c.net;
+  pub.payments.push({ title: 'Pay in full', big: money(c.total), sub: c.deposit ? `${money(c.deposit)} deposit to start, balance at completion${c.rebate ? '. Rebates are paid to you after the install.' : ''}` : `Due at completion${c.rebate ? '. Rebates are paid to you after the install.' : ''}` });
+  if (q.svc.hvac && c.sv.find(s => s.div === 'hvac')?.price) { const h = c.sv.find(s => s.div === 'hvac'); const amt = Math.min(h.price - h.rebate, P.hvac.heatMax); pub.payments.push({ title: 'Mass Save HEAT Loan · 0% APR', big: `${money(amt / P.hvac.heatTerm)}/mo`, sub: `0% interest for ${P.hvac.heatTerm / 12} years on the heat pump portion (up to ${money(P.hvac.heatMax)}), subject to approval.`, rec: true }); }
+  if (apr && term && c.total) { const mo = monthly(c.total, apr, term); pub.payments.push({ title: `Finance · ${term / 12} years`, big: `${money(mo)}/mo`, sub: `Estimated at ${apr}% APR for ${term} months, subject to credit approval.`, rec: !q.svc.hvac }); pub.payFrom = { amount: mo, label: 'financing' }; }
+  if (q.svc.solar && !q.svc.hvac && c.sv[0]) { const s = c.sv.find(x => x.div === 'solar'); if (s && s.y1) pub.payments.push({ title: 'Value of your solar power', big: `${money(s.y1 / 12)}/mo`, sub: 'Estimated electricity your system makes each month, at today’s utility rates.' }); }
+  pub.steps = [['Sign your proposal', 'Approve online in a minute — your price is locked in.'], ...c.sv.map(s => PR_STEPS[s.div]), ['Permits', 'We handle the paperwork and approvals.'], ['Installation', 'Our crews install, clean up and walk you through it.'], ...(q.svc.solar ? [['Turn on & save', 'After utility approval your system goes live.']] : [])];
+  pub.why = [['Licensed & insured', 'Massachusetts-licensed for solar, roofing and HVAC.'], ['One team, start to finish', 'Design, permits, installation and support in-house.'], ['Local service', 'A Massachusetts team you can call after the install.']];
+  pub.headline = c.sv.length > 1 ? 'Your home energy upgrade' : { solar: 'Your solar energy proposal', roofing: 'Your new roof proposal', hvac: 'Your heat pump proposal' }[c.sv[0]?.div] || 'Your proposal';
+  if (q.svc.solar) pub.fine.push(`Solar production and savings are estimates based on ${P.solar.prodPerKw.toLocaleString('en-US')} kWh per kW per year and a ${money2(P.solar.rate)}/kWh utility rate rising ${P.solar.escalation}% a year; actual results vary with weather, shading and utility rates.`);
+  if (c.rebate) pub.fine.push('Rebate amounts are estimates and subject to program approval and funding.');
+  if (q.svc.roofing) pub.fine.push('Decking or wood replacement beyond what is listed is billed at the listed unit rates after tear-off.');
+  pub.fine.push('Financing is subject to credit approval; monthly amounts are estimates.');
+  return pub;
+}
+
+/* ---- Estado del cotizador ---- */
+const qbNew = () => { const P = PR(); return { id: null, customerId: '', leadId: '', svc: { solar: true, roofing: false, hvac: false }, solar: { panels: 20, panelW: P.solar.panelW, panelModel: P.solar.panelModel, ppw: P.solar.ppw, batteries: 0, batteryPrice: P.solar.batteryPrice, usage: '', adders: {} }, roofing: { sq: '', waste: P.roofing.waste, mat: 0, pps: '', adders: {} }, hvac: { brand: 'Mitsubishi', tier: 'auto', scope: 'whole', hyper: true, rows: [{ room: 'Living room', type: 'w', btu: 12000 }, { room: 'Primary bedroom', type: 'w', btu: 9000 }], od: [], pumps: 0, adders: {} }, discount: 0, notes: '', tab: 'build' }; };
+let QB = null;
+function qbLoad(id, params) {
+  if (id) { const e = db.estimates.find(x => x.id === id); if (e && e.proposal && e.proposal.input && (!QB || QB.id !== id)) QB = { ...qbNew(), ...JSON.parse(JSON.stringify(e.proposal.input)), id }; else if (e && (!QB || QB.id !== id)) { QB = qbNew(); QB.id = id; QB.customerId = e.customerId; QB.svc = { solar: e.division === 'solar', roofing: e.division === 'roofing', hvac: e.division === 'hvac' }; } }
+  if (!id && QB && QB.id) QB = null;
+  if (!QB) QB = qbNew();
+  if (params) { const lead = params.get('lead') && db.leads.find(l => l.id === params.get('lead')); if (lead && QB.leadId !== lead.id) { QB = qbNew(); QB.leadId = lead.id; QB.customerId = lead.customerId; if (lead.division && QB.svc[lead.division] != null) QB.svc = { solar: false, roofing: false, hvac: false, [lead.division]: true }; } const cid = params.get('customer'); if (cid && !QB.id && QB.customerId !== cid) { QB = qbNew(); QB.customerId = cid; } }
+  return QB;
+}
+const qbParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
+
+/* ---- Pantalla ---- */
+const qbHeadTxt = s => !s || !s.price ? '' : s.div === 'solar' ? `${kw(s.W)} kW · ${money(s.price)}` : s.div === 'roofing' ? `${s.adj} sq · ${money(s.price)}` : `${s.tons.toFixed(1)} tons · ${money(s.price)}`;
+const qIn = (path, val, attrs = '') => `<input class="inp" data-q="${path}" value="${esc(val ?? '')}" ${attrs}>`;
+const qNum = (path, val, attrs = '') => qIn(path, val, `type="number" step="any" inputmode="decimal" ${attrs}`);
+function qbAdderList(d, sel, W) {
+  return `<div class="qb-adders">${prAdders(d).map(([k, name, unit, price, note]) => { const v = (sel || {})[k], on = v !== undefined && v !== '' && v !== 0 && v !== false;
+    const unitTxt = unit === 'w' ? `${money2(price)}/W${W ? ` · ${money(price * W)}` : ''}` : unit === 'fix' ? money(price) : unit === 'var' ? 'enter price' : `${money(price)} ${unit === 'ft' ? '/ft' : unit === 'sq' ? '/sq' : 'each'}`;
+    const ctl = unit === 'w' || unit === 'fix' ? `<input type="checkbox" data-q="${d}.adders.${k}" ${on ? 'checked' : ''}>` : `<input class="inp sm" type="number" min="0" step="any" data-q="${d}.adders.${k}" value="${on ? esc(v) : ''}" placeholder="${unit === 'var' ? '$' : 'qty'}">`;
+    return `<label class="qb-ad ${on ? 'on' : ''}">${ctl}<span class="n">${esc(name)}${note ? `<small>${esc(note)}</small>` : ''}</span><span class="p">${unitTxt}</span></label>`; }).join('')}</div>`;
+}
+function qbSolarCard(q, c) {
+  const s = q.solar, r = c.sv.find(x => x.div === 'solar') || {}, P = c.P.solar;
+  return `<div class="card mb qb-svc"><div class="card-h"><h3>☀ Solar</h3><span class="small muted" id="qbP-solar">${qbHeadTxt(r)}</span></div><div class="card-b">
+    <div class="qb-grid"><label class="f">Panels${qNum('solar.panels', s.panels, 'min="0"')}</label><label class="f">Panel watts${qNum('solar.panelW', s.panelW)}</label>
+    <label class="f">Price per watt <span class="small muted">floor ${money2(P.floor)}</span>${qNum('solar.ppw', s.ppw, 'step="0.01"')}</label><label class="f">Batteries (${esc(P.battery)})${qNum('solar.batteries', s.batteries, 'min="0"')}</label>
+    ${num(s.batteries) ? `<label class="f">Price per battery${qNum('solar.batteryPrice', s.batteryPrice)}</label>` : ''}<label class="f">Yearly usage (kWh) <span class="small muted">optional</span>${qNum('solar.usage', s.usage, 'placeholder="from utility bill"')}</label>
+    <label class="f full">Panel model${qIn('solar.panelModel', s.panelModel)}</label></div>
+    <div class="qb-pp">${[3.3, 3.4, 3.5, 3.6, 3.75].map(v => `<button class="btn sm ${num(s.ppw) === v ? 'primary' : ''}" data-act="qbSet" data-p="solar.ppw" data-v="${v}">${money2(v)}/W</button>`).join('')}</div>
+    <details ${Object.keys(s.adders || {}).some(k => s.adders[k]) ? 'open' : ''}><summary class="b">Adders</summary>${qbAdderList('solar', s.adders, r.W)}</details></div></div>`;
+}
+function qbRoofCard(q, c) {
+  const r = q.roofing, x = c.sv.find(y => y.div === 'roofing') || {}, R = c.P.roofing;
+  return `<div class="card mb qb-svc"><div class="card-h"><h3>⌂ Roofing</h3><span class="small muted" id="qbP-roofing">${qbHeadTxt(x)}</span></div><div class="card-b">
+    <div class="qb-grid"><label class="f">Roof squares (from report)${qNum('roofing.sq', r.sq, 'min="0" placeholder="e.g. 28"')}</label><label class="f">Waste %${qNum('roofing.waste', r.waste)}</label>
+    <label class="f full">Material<select class="inp" data-q="roofing.mat">${R.materials.map((m, i) => `<option value="${i}" ${num(r.mat) === i ? 'selected' : ''}>${esc(m[0])} — ${money(m[1])}/sq</option>`).join('')}</select></label>
+    <label class="f">Price per square <span class="small muted">floor ${money(x.mat ? x.mat[2] : 0)}</span>${qNum('roofing.pps', r.pps, `placeholder="${x.mat ? x.mat[1] : ''}"`)}</label></div>
+    <details ${Object.keys(r.adders || {}).some(k => r.adders[k]) ? 'open' : ''}><summary class="b">Extras & decking</summary>${qbAdderList('roofing', r.adders, 0)}</details></div></div>`;
+}
+function qbHvacCard(q, c) {
+  const h = q.hvac, x = c.sv.find(y => y.div === 'hvac') || { rows: [], out: [] }, types = hvTypes(h.brand);
+  return `<div class="card mb qb-svc"><div class="card-h"><h3>❄ HVAC — heat pumps</h3><span class="small muted" id="qbP-hvac">${qbHeadTxt(x)}</span></div><div class="card-b">
+    <div class="qb-grid"><label class="f">Brand<select class="inp" data-q="hvac.brand">${HV_BRANDS.map(b => `<option ${h.brand === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
+    <label class="f">Pricing tier<select class="inp" data-q="hvac.tier">${[['auto', 'Auto (Mitsubishi = premium)'], ['standard', 'Standard'], ['premium', 'Premium']].map(([k, v]) => `<option value="${k}" ${h.tier === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label class="f">Mass Save rebate<select class="inp" data-q="hvac.scope">${[['whole', 'Whole-home'], ['partial', 'Partial-home'], ['none', 'Not eligible']].map(([k, v]) => `<option value="${k}" ${h.scope === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label class="f">Condensate pumps${qNum('hvac.pumps', h.pumps, 'min="0"')}</label><label class="check full"><input type="checkbox" data-q="hvac.hyper" ${h.hyper ? 'checked' : ''}><span>Prefer cold-climate (hyper-heat) outdoor units</span></label></div>
+    <div class="qb-h">Indoor units — one per room/zone</div>
+    <div class="qb-rows">${(h.rows || []).map((r, i) => { const u = x.rows.find(y => y.i === i); return `<div class="qb-row"><input class="inp" data-q="hvac.rows.${i}.room" value="${esc(r.room || '')}" placeholder="Room">
+      <select class="inp" data-q="hvac.rows.${i}.type">${types.map(([t, l]) => `<option value="${t}" ${r.type === t ? 'selected' : ''}>${l}</option>`).join('')}${types.some(t => t[0] === r.type) ? '' : `<option selected value="${r.type}">${HV_TYPE[r.type]} (n/a)</option>`}</select>
+      <select class="inp" data-q="hvac.rows.${i}.btu">${hvBtus(h.brand, r.type).map(b => `<option value="${b}" ${num(r.btu) === b ? 'selected' : ''}>${b / 1000}K BTU</option>`).join('')}</select>
+      <span class="small muted qb-model">${u ? esc(u.unit.m) : '—'}</span><button class="btn ghost sm danger" data-act="qbRowDel" data-i="${i}" title="Remove">✕</button></div>`; }).join('')}</div>
+    <div class="row mt"><button class="btn sm" data-act="qbRowAdd" data-t="w">＋ Wall unit</button>${types.some(t => t[0] === 'a') ? '<button class="btn sm" data-act="qbRowAdd" data-t="a">＋ Ducted air handler</button>' : ''}${types.some(t => t[0] === 'f') ? '<button class="btn sm" data-act="qbRowAdd" data-t="f">＋ Floor console</button>' : ''}</div>
+    ${x.out.length ? `<div class="qb-h">Outdoor units <span class="small muted">picked automatically — change if needed</span></div>${x.out.map((o, i) => `<div class="qb-row od"><select class="inp" data-q="hvac.od.${i}">${HV_CAT.filter(y => y.b === h.brand && ['s', 'm', 'd'].includes(y.c)).sort((a, b) => a.c.localeCompare(b.c) || a.btu - b.btu).map(y => `<option value="${y.m}" ${y.m === o.unit.m ? 'selected' : ''}>${y.m} · ${y.btu / 1000}K · ${y.c === 'm' ? y.z + ' zones' : y.c === 'd' ? 'ducted' : 'single'}${y.hyper ? ' · hyper' : ''}</option>`).join('')}</select><span class="small muted">serves ${o.rows.map(i2 => esc((h.rows[i2] || {}).room || 'unit ' + (i2 + 1))).join(', ')}</span></div>`).join('')}` : ''}
+    <details ${Object.keys(h.adders || {}).some(k => h.adders[k]) ? 'open' : ''}><summary class="b">Adders (entered at cost)</summary>${qbAdderList('hvac', h.adders, 0)}</details></div></div>`;
+}
+function qbNums(q, c) {
+  const rep = c.sv.length ? `<div class="qb-int"><div class="small b">Internal — not shown to the customer</div>
+    ${c.sv.map(s => `<div class="qb-l"><span>${DIV[s.div].name} ${s.div === 'roofing' ? `· ${s.tier}% tier (${s.netM.toFixed(0)}% net)` : s.div === 'hvac' ? `· ${s.prem ? 'premium' : 'standard'} · cost ${money(s.cogs)}` : `· floor ${money2(c.P.solar.floor)}/W`}</span><b>${money2(s.comm)}</b></div>`).join('')}
+    <div class="qb-l"><span>Your commission (est.)</span><b class="up">${money2(c.comm)}</b></div><div class="qb-l"><span>Gross margin</span><b>${c.total ? Math.round((c.total - c.cost) / c.total * 100) + '%' : '—'}</b></div></div>` : '';
+  return `${c.sv.map(s => `<div class="qb-l"><span>${DIV[s.div].name}</span><b>${money(s.price)}</b></div>`).join('') || '<div class="small muted">Pick at least one service.</div>'}
+    ${c.bundle ? `<div class="qb-l up"><span>Bundle savings</span><b>−${money(c.bundle)}</b></div>` : ''}
+    ${c.extra ? `<div class="qb-l up"><span>Extra discount</span><b>−${money(c.extra)}</b></div>` : ''}
+    <div class="qb-tot"><span>Total</span><b>${money(c.total)}</b></div>
+    ${c.rebate ? `<div class="qb-l up"><span>Est. rebates</span><b>−${money(c.rebate)}</b></div><div class="qb-l b"><span>After rebates</span><b>${money(c.net)}</b></div>` : ''}
+    ${c.deposit ? `<div class="qb-l small muted"><span>Deposit to start</span><span>${money(c.deposit)}</span></div>` : ''}
+    ${c.warn.map(w => `<div class="qb-warn">⚠ ${esc(w)}</div>`).join('')}
+    ${rep}`;
+}
+function qbSummary(q, c) {
+  return `<div class="card qb-sum"><div class="card-h"><h3>Customer price</h3></div><div class="card-b"><div id="qbNums">${qbNums(q, c)}</div>
+    <label class="f mt">Extra discount ($) <span class="small muted">up to ${c.P.discountCapPct}% without approval</span><input class="inp" type="number" min="0" step="any" data-q="discount" value="${num(q.discount) || ''}" placeholder="0"></label>
+    <label class="f mt">Note for the customer<textarea class="inp" data-q="notes" rows="2" placeholder="Optional">${esc(q.notes || '')}</textarea></label>
+    <div class="qb-act"><button class="btn" data-act="qbPreview">👁 Preview</button><button class="btn primary" data-act="qbSave">${q.id ? 'Update proposal' : 'Save proposal'}</button></div>
+  </div></div>`;
+}
+ROUTES.quote = id => {
+  const q = qbLoad(id, qbParams()), c = qbCalc(q);
+  if (q.tab === 'pricing' && canPricing()) return qbHead(q) + qbPricing();
+  const svcBtn = (k, l) => `<button class="qb-chip ${q.svc[k] ? 'on' : ''}" data-act="qbSvc" data-k="${k}">${q.svc[k] ? '✓ ' : ''}${l}</button>`;
+  return qbHead(q) + `<div class="card mb"><div class="card-b qb-top">
+      <label class="f" style="flex:1;min-width:220px">Customer<select class="inp" data-q="customerId"><option value="">Choose a customer…</option>${custOptions().map(([k, v]) => `<option value="${k}" ${q.customerId === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <div><div class="small muted" style="margin-bottom:4px">Services ${c.sv.length > 1 ? `<span class="up">· bundle saves ${money(c.bundle)}</span>` : '· add another for a bundle discount'}</div><div class="row">${svcBtn('solar', '☀ Solar')}${svcBtn('roofing', '⌂ Roofing')}${svcBtn('hvac', '❄ HVAC')}</div></div></div></div>
+    <div class="qb-wrap"><div>${q.svc.solar ? qbSolarCard(q, c) : ''}${q.svc.roofing ? qbRoofCard(q, c) : ''}${q.svc.hvac ? qbHvacCard(q, c) : ''}</div><div id="qbSum">${qbSummary(q, c)}</div></div>`;
+};
+const qbHead = q => head(q.id ? `Proposal · ${esc((db.estimates.find(e => e.id === q.id) || {}).number || '')}` : 'New proposal', 'Price solar, roofing and HVAC in one place — the customer gets a clean, branded proposal',
+  `${q.id ? `<a class="btn" href="#/estimate/${q.id}">Open estimate</a>` : ''}<button class="btn" data-act="qbNew">＋ Start over</button>${canPricing() ? `<button class="btn ${q.tab === 'pricing' ? 'primary' : ''}" data-act="qbTab" data-t="${q.tab === 'pricing' ? 'build' : 'pricing'}">${q.tab === 'pricing' ? '← Back to builder' : '⚙ Pricing'}</button>` : ''}`);
+function qbSetPath(o, path, v) { const p = path.split('.'); let t = o; for (let i = 0; i < p.length - 1; i++) { if (t[p[i]] == null) t[p[i]] = /^\d+$/.test(p[i + 1]) ? [] : {}; t = t[p[i]]; } t[p[p.length - 1]] = v; }
+function qbVal(el) { if (el.type === 'checkbox') return el.checked ? 1 : 0; if (el.type === 'number') return el.value === '' ? '' : num(el.value); return el.value; }
+ROUTES['quote:after'] = () => {
+  const root = $('#view'); if (!root || !QB) return;
+  root.oninput = e => { const el = e.target.closest('[data-q]'); if (!el || el.tagName === 'SELECT' || el.type === 'checkbox') return; qbSetPath(QB, el.dataset.q, qbVal(el)); const c = qbCalc(QB), box = $('#qbNums'); if (box) box.innerHTML = qbNums(QB, c); c.sv.forEach(s => { const h = $('#qbP-' + s.div); if (h) h.textContent = qbHeadTxt(s); }); };
+  root.onchange = e => { const el = e.target.closest('[data-q]'); if (!el) return; qbSetPath(QB, el.dataset.q, qbVal(el));
+    // Los campos de texto ya actualizaron los totales al escribir; re-dibujar aquí se comería el siguiente clic.
+    if (el.tagName !== 'SELECT' && el.type !== 'checkbox' && el.dataset.q !== 'solar.batteries') { const a = el.closest('.qb-ad'); if (a) a.classList.toggle('on', !!num(el.value)); return; } if (el.dataset.q === 'hvac.brand') { QB.hvac.od = []; QB.hvac.rows.forEach(r => { if (!hvTypes(QB.hvac.brand).some(t => t[0] === r.type)) r.type = 'w'; const b = hvBtus(QB.hvac.brand, r.type); if (!b.includes(num(r.btu))) r.btu = b.find(x => x >= num(r.btu)) || b[b.length - 1]; }); }
+    if (/^hvac\.rows\.\d+\.type$/.test(el.dataset.q)) { const r = QB.hvac.rows[+el.dataset.q.split('.')[2]], b = hvBtus(QB.hvac.brand, r.type); if (!b.includes(num(r.btu))) r.btu = b.find(x => x >= num(r.btu)) || b[b.length - 1]; QB.hvac.od = []; }
+    if (/^hvac\.rows/.test(el.dataset.q) || el.dataset.q === 'hvac.hyper') QB.hvac.od = el.dataset.q.startsWith('hvac.od') ? QB.hvac.od : [];
+    const y = scrollY; render(); scrollTo(0, y); };
+};
+function qbSave(go) {
+  const q = QB, c = qbCalc(q);
+  if (!q.customerId) { toast('Choose a customer first'); return null; }
+  if (!c.sv.length || !c.total) { toast('Add a service with a price first'); return null; }
+  const pub = qbPub(q, c), items = c.sv.flatMap(s => s.items).map(it => ({ id: uid(), ...it, price: Math.round(it.price * 100) / 100, cost: Math.round(it.cost * 100) / 100 }));
+  if (c.bundle) items.push({ id: uid(), name: 'Bundle savings (multiple services)', qty: 1, price: -c.bundle, cost: 0 });
+  if (c.extra) items.push({ id: uid(), name: 'Special savings', qty: 1, price: -c.extra, cost: 0 });
+  const title = c.sv.map(s => s.div === 'solar' ? `Solar ${kw(s.W)} kW` : s.div === 'roofing' ? `Roof replacement ${s.sq} sq` : `Heat pumps ${s.heads} zone${s.heads === 1 ? '' : 's'}`).join(' + ');
+  let e = q.id && db.estimates.find(x => x.id === q.id);
+  if (e && e.status === 'approved') { toast('This proposal is already signed — start a new one to change it'); return null; }
+  if (!e) { e = createEstimate({ customerId: q.customerId, division: c.sv[0].div, title, items }); q.id = e.id; }
+  else { e.customerId = q.customerId; e.division = c.sv[0].div; e.title = title; e.options = [{ id: e.options[0]?.id || uid(), name: 'Proposal', items }]; }
+  e.options[0].name = 'Proposal';
+  e.deposit = c.total ? Math.round(c.deposit / c.total * 1e8) / 1e6 : 0; // % exacto para que el depósito salga en dólares redondos
+  e.notes = q.notes || '';
+  const author = (cloud.on && (db.techs.find(t => t.id === cloud.techId) || {}).name) || '';
+  e.proposal = { v: 1, input: JSON.parse(JSON.stringify({ ...q, id: undefined, tab: 'build' })), pub, internal: { comm: Math.round(c.comm * 100) / 100, cost: Math.round(c.cost * 100) / 100, rebate: c.rebate, services: c.sv.map(s => ({ div: s.div, price: s.price, comm: s.comm })) }, by: author || me(), at: iso(new Date()) };
+  if (q.leadId) { const l = db.leads.find(x => x.id === q.leadId); if (l) { l.estimateId = e.id; l.value = c.total; if (!CLOSED.includes(l.stage)) { l.stage = 'proposal'; l.stageAt = iso(new Date()); } } }
+  log(`Proposal ${e.number} saved for ${cust(e.customerId).name} — ${money(c.total)}`); save(); toast(`Proposal ${e.number} saved`);
+  if (go) location.hash = go.replace('{id}', e.id);
+  return e;
+}
+const propCtx = e => { const s = db.settings, c = cust(e.customerId); return { company: { name: s.company, phone: s.phone, email: s.email, address: s.address, license: s.license, terms: s.terms }, customer: c, number: e.number, date: e.createdAt, validUntil: e.validUntil, preparedBy: e.proposal && e.proposal.by && !String(e.proposal.by).includes('@') && e.proposal.by !== 'local' ? e.proposal.by : '' }; };
+ROUTES.proposal = id => {
+  const e = db.estimates.find(x => x.id === id); if (!e || !e.proposal) return '<div class="empty">Proposal not found</div>';
+  return `<div class="no-print row mb" style="justify-content:space-between;flex-wrap:wrap"><div class="small muted"><a href="#/estimate/${e.id}">${esc(e.number)}</a> / Customer proposal</div><div class="row">${e.status !== 'approved' ? `<a class="btn" href="#/quote/${e.id}">✎ Edit pricing</a>` : ''}${e.status !== 'declined' ? `<button class="btn" data-act="portalLink" data-kind="estimate" data-id="${e.id}">🔗 Send signing link</button>` : ''}<button class="btn primary" onclick="window.print()">⎙ Print / PDF</button></div></div><div id="portalInfo" class="mb no-print" hidden></div><div class="qb-doc">${window.NexisProposal.html(e.proposal.pub, propCtx(e))}</div>`;
+};
+ROUTES['proposal:after'] = id => { if (typeof portalInfo === 'function') portalInfo('estimate', id); };
+
+/* ---- Pricing (admins) ---- */
+const PR_FIELDS = [
+  ['Solar', [['solar.floor', 'Floor price ($/W)'], ['solar.ppw', 'Default sell price ($/W)'], ['solar.panelW', 'Default panel watts'], ['solar.panelModel', 'Default panel model', 'text'], ['solar.inverter', 'Inverter', 'text'], ['solar.battery', 'Battery', 'text'], ['solar.batteryPrice', 'Default battery price ($)'], ['solar.deposit', 'Deposit ($)'], ['solar.prodPerKw', 'Production (kWh per kW per year)'], ['solar.rate', 'Utility rate ($/kWh)'], ['solar.escalation', 'Utility rate increase (%/yr)'], ['solar.warranty', 'Warranty text', 'text']]],
+  ['Roofing', [['roofing.waste', 'Default waste (%)'], ['roofing.cost', 'Install cost ($/sq)'], ['roofing.deposit', 'Deposit ($)'], ['roofing.warranty', 'Warranty text', 'text']]],
+  ['HVAC', [['hvac.marginStd', 'Target margin — standard (%)'], ['hvac.marginPrem', 'Target margin — premium (%)'], ['hvac.comm', 'Rep commission (%)'], ['hvac.premBonus', 'Premium commission bonus (%)'], ['hvac.tax', 'Sales tax on materials (%)'], ['hvac.laborBase', 'Labor — per job ($)'], ['hvac.laborHead', 'Labor — per indoor unit ($)'], ['hvac.laborCond', 'Labor — per outdoor unit ($)'], ['hvac.lineSet', 'Line set per indoor unit ($)'], ['hvac.lineHide', 'Line-hide per indoor unit ($)'], ['hvac.cable', 'Cable per indoor unit ($)'], ['hvac.drain', 'Drain per indoor unit ($)'], ['hvac.pump', 'Condensate pump ($)'], ['hvac.wholeTon', 'Mass Save whole-home ($/ton)'], ['hvac.partialTon', 'Mass Save partial-home ($/ton)'], ['hvac.rebateCap', 'Rebate cap ($)'], ['hvac.heatTerm', 'HEAT Loan term (months)'], ['hvac.deposit', 'Deposit ($)'], ['hvac.warranty', 'Warranty text', 'text']]],
+  ['Bundle & brand', [['bundle.per', 'Bundle discount per extra service ($)'], ['bundle.max', 'Bundle discount max ($)'], ['discountCapPct', 'Extra discount cap (%)'], ['brand.color', 'Brand color', 'color'], ['brand.accent', 'Accent color', 'color'], ['brand.logo', 'Logo image URL', 'text'], ['brand.web', 'Website', 'text']]],
+];
+function qbPricing() {
+  const P = PR(), get = p => p.split('.').reduce((o, k) => o == null ? o : o[k], P);
+  return `<div class="auth-msg mb">Prices come from the Nexis Command Center. Changes apply to new and edited proposals; saved proposals keep their price.</div>
+  <div class="grid g2">${PR_FIELDS.map(([t, fs]) => `<div class="card mb"><div class="card-h"><h3>${t}</h3></div><div class="card-b qb-grid">${fs.map(([p, l, ty]) => `<label class="f ${ty === 'text' ? 'full' : ''}">${l}<input class="inp" data-act-input="prSet" data-p="${p}" ${ty === 'text' ? '' : ty === 'color' ? 'type="color"' : 'type="number" step="any"'} value="${esc(get(p))}"></label>`).join('')}</div></div>`).join('')}
+  <div class="card mb"><div class="card-h"><h3>Roofing materials</h3><button class="btn sm" data-act="prMat">＋ Material</button></div><div class="card-b">${P.roofing.materials.map((m, i) => `<div class="qb-row"><input class="inp" data-act-input="prMatSet" data-i="${i}" data-f="0" value="${esc(m[0])}"><label class="small">$/sq<input class="inp sm" type="number" data-act-input="prMatSet" data-i="${i}" data-f="1" value="${m[1]}"></label><label class="small">floor<input class="inp sm" type="number" data-act-input="prMatSet" data-i="${i}" data-f="2" value="${m[2]}"></label>${i ? `<button class="btn ghost sm danger" data-act="prMatDel" data-i="${i}">✕</button>` : ''}</div>`).join('')}</div></div>
+  ${['solar', 'roofing', 'hvac'].map(d => `<div class="card mb"><div class="card-h"><h3>${DIV[d].name} adders</h3></div><div class="card-b">${prAdders(d).filter(a => a[2] !== 'var').map(([k, n, u, p]) => `<div class="qb-l"><span>${esc(n)} <span class="small muted">${u === 'w' ? '$/W' : u === 'fix' ? 'flat $' : u === 'sq' ? '$/sq' : u === 'ft' ? '$/ft' : '$ each'}</span></span><input class="inp sm" style="width:100px;text-align:right" type="number" step="any" data-act-input="prAdd" data-d="${d}" data-k="${k}" value="${p}"></div>`).join('')}</div></div>`).join('')}</div>`;
+}
+function prStore() { return db.settings.pricing = db.settings.pricing || {}; }
+Object.assign(INPUT, {
+  prSet: el => { const s = prStore(), [a, b] = el.dataset.p.split('.'), v = el.type === 'number' ? num(el.value) : el.value; if (b) { s[a] = s[a] || {}; s[a][b] = v; } else s[a] = v; runLog('settings', `Pricing ${el.dataset.p} = ${v} (${me()})`); save(); toast('Pricing saved'); },
+  prAdd: el => { const s = prStore(); s.adders = s.adders || {}; s.adders[el.dataset.d] = s.adders[el.dataset.d] || {}; s.adders[el.dataset.d][el.dataset.k] = num(el.value); runLog('settings', `Pricing adder ${el.dataset.d}.${el.dataset.k} = ${el.value} (${me()})`); save(); toast('Pricing saved'); },
+  prMatSet: el => { const s = prStore(); s.roofing = s.roofing || {}; const m = s.roofing.materials = JSON.parse(JSON.stringify(PR().roofing.materials)); m[+el.dataset.i][+el.dataset.f] = el.dataset.f === '0' ? el.value : num(el.value); save(); toast('Pricing saved'); },
+});
+Object.assign(ACT, {
+  qbSvc: el => { QB.svc[el.dataset.k] = !QB.svc[el.dataset.k]; render(); },
+  qbSet: el => { qbSetPath(QB, el.dataset.p, num(el.dataset.v)); render(); },
+  qbRowAdd: el => { const t = el.dataset.t, b = hvBtus(QB.hvac.brand, t); QB.hvac.rows.push({ room: t === 'a' ? 'Whole floor (ducted)' : 'Room ' + (QB.hvac.rows.length + 1), type: t, btu: t === 'a' ? (b.find(x => x >= 24000) || b[0]) : (b.find(x => x >= 9000) || b[0]) }); QB.hvac.od = []; render(); },
+  qbRowDel: el => { QB.hvac.rows.splice(+el.dataset.i, 1); QB.hvac.od = []; render(); },
+  qbNew: () => { QB = qbNew(); location.hash = '#/quote'; render(); },
+  qbTab: el => { QB.tab = el.dataset.t; render(); },
+  qbSave: () => qbSave('#/proposal/{id}'),
+  qbPreview: () => { const c = qbCalc(QB); if (!c.sv.length) { toast('Pick a service first'); return; } const fake = { number: 'DRAFT', createdAt: iso(new Date()), validUntil: ymd(addDays(new Date(), 30)), customerId: QB.customerId, proposal: { by: '' } };
+    modal({ title: 'Customer view (draft)', wide: true, body: `<div class="qb-doc">${window.NexisProposal.html(qbPub(QB, c), propCtx(fake))}</div>`, foot: `<button class="btn" data-dismiss>Close</button><button class="btn primary" id="qbPvSave">Save proposal</button>`, onMount(bg, close) { $('#qbPvSave', bg).onclick = () => { close(); qbSave('#/proposal/{id}'); }; } }); },
+  prMat: () => { const s = prStore(); s.roofing = s.roofing || {}; s.roofing.materials = [...JSON.parse(JSON.stringify(PR().roofing.materials)), ['New material', 700, 643]]; save(); render(); },
+  prMatDel: el => { const s = prStore(); s.roofing = s.roofing || {}; const m = JSON.parse(JSON.stringify(PR().roofing.materials)); m.splice(+el.dataset.i, 1); s.roofing.materials = m; save(); render(); },
+  qbFromLead: el => { QB = null; location.hash = '#/quote?lead=' + el.dataset.id; },
+});
+// La vista previa de un estimado con propuesta abre la propuesta con marca.
+const _previewEstimate = previewEstimate;
+previewEstimate = e => { if (e && e.proposal) { location.hash = '#/proposal/' + e.id; return; } _previewEstimate(e); };
+// Botones en el estimado.
+const _estRoute = ROUTES.estimate;
+ROUTES.estimate = id => { const html = _estRoute(id), e = db.estimates.find(x => x.id === id); if (!e) return html;
+  const btns = e.proposal ? `<a class="btn" href="#/proposal/${e.id}">✦ Customer proposal</a>${e.status !== 'approved' ? `<a class="btn" href="#/quote/${e.id}">✎ Edit pricing</a>` : ''}` : (e.status !== 'approved' ? `<a class="btn" href="#/quote/${e.id}">✦ Build proposal</a>` : '');
+  return html.replace('<button class="btn" data-act="previewEst"', btns + '<button class="btn" data-act="previewEst"'); };
 
 boot();
 })();

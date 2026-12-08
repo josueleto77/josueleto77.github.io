@@ -236,3 +236,26 @@ Prueba: `node opsboss/tests/deal.js`.
 - Aprobar o rechazar con motivo (el técnico recibe una tarea para subirlo de nuevo).
 - Servidor: colección `compdocs` y archivos en `company/<carpeta>/<técnico>/`; un técnico solo puede leer y subir los suyos y no puede aprobarlos (`supabase/access.sql`).
 - Prueba: `tests/compdocs.js`.
+
+## Proposal builder (propuestas Nexis Power)
+
+Menú **Sales & Jobs → Proposal builder** (`#/quote`), o **✦ Build proposal** en un deal. El rep elige el cliente y uno o varios servicios, y el precio se calcula mientras escribe. Los precios y fórmulas vienen del Nexis Command Center:
+
+- **Solar:** paneles × watts × $/W (piso **$3.10/W**, avisa si vende por debajo). Adders del catálogo del Command Center ($/W, fijos, por pie, por rafter o con precio a mano). Si el sistema es menor de 4.5 kW se suma el adder de $1,500. La comisión del rep es (venta − piso) × W, más el 2% del Align Protection Plan. La producción (1,150 kWh/kW) y los ahorros (tarifa $0.30/kWh que sube 3% al año) son estimados.
+- **Roofing:** squares × (1 + 10% de desperdicio) × $/sq (por defecto $700, piso $643). El costo es $450/sq. La comisión depende del margen neto: 13.5% si es ≥40%, 10% si es ≥35% y 8% si es menor. Los extras y el decking tienen comisión del 8%, y la chimenea $50 fijos.
+- **HVAC:** el rep pone un cuarto por línea (wall, floor, cassette, slim duct o air handler) y la herramienta escoge las unidades exteriores del catálogo del Command Center (171 equipos, con preferencia por las hyper-heat).
+  - Precio = COGS / (1 − margen − comisión). El margen es 35% en standard y 40% en premium; la comisión es 8%, o 10% en premium.
+  - COGS = equipo + accesorios + 6.25% de impuesto sobre materiales + mano de obra ($300 + $400 por unidad interior + $650 por exterior) + adders al costo.
+  - Rebate Mass Save: $2,650 por tonelada en whole-home o $1,125 en partial-home, con tope de $8,500. El HEAT Loan es al 0% a 84 meses.
+- **Bundle:** $500 menos por cada servicio extra, hasta $1,000. El descuento adicional es libre, con aviso si pasa del 5%.
+
+Al guardar se crea (o actualiza) un **estimado** con las líneas, los costos y el depósito (el mayor de los servicios: $2,000 solar o $1,000 roofing). Abre la **propuesta para el cliente** (`#/proposal/<id>`), con la marca Nexis Power y estas secciones:
+- resumen de la inversión;
+- detalle por servicio: qué incluye, garantía y ahorros;
+- formas de pago;
+- próximos pasos;
+- letra pequeña.
+
+Se imprime a PDF y el **Send signing link** de siempre la muestra en el portal para que el cliente firme. El cliente nunca ve costos, márgenes ni comisiones: solo la parte pública (`proposal.pub`). Los admins y finanzas cambian precios, adders, materiales de techo, colores, logo y textos de garantía en **⚙ Pricing**. Las propuestas ya guardadas mantienen su precio.
+
+Prueba: `node opsboss/tests/proposal.js`.

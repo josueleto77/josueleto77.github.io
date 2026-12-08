@@ -118,7 +118,7 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   await p.evaluate(() => location.hash = '#/home'); await p.waitForTimeout(600);
   const sh = await p.textContent('#view');
   assert(/New leads not contacted/.test(sh) && /Follow-ups/.test(sh) && /Overdue & urgent/.test(sh) && /Commissions owed to you\$1,200\.00/.test(sh) && !/Low margin|Overdue invoice/.test(sh), 'sales Today: leads, follow-ups, urgent list and commissions owed; no margins or invoices');
-  nav = await navItems(p); assert(nav.slice(0, 6).join(',') === 'home,pipeline,customers,estimates,tasks,mycomm', `sales primary menu: ${nav.slice(0, 6).join(', ')}`);
+  nav = await navItems(p); assert(nav.slice(0, 7).join(',') === 'home,pipeline,quote,customers,estimates,tasks,mycomm', `sales primary menu: ${nav.slice(0, 7).join(', ')}`);
   await p.evaluate(() => location.hash = '#/pipeline'); await p.waitForTimeout(300);
   await p.click('.kcard[data-lead="L1"]'); await p.waitForTimeout(300);
   assert(await p.$eval('.pv-drawer [data-act-input=pvOwner]', e => e.disabled), 'sales cannot reassign the deal owner');
