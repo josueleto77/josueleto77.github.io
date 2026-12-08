@@ -260,6 +260,14 @@ Se imprime a PDF y el **Send signing link** de siempre la muestra en el portal p
 
 Prueba: `node opsboss/tests/proposal.js`.
 
+### Fotos del proposal (portada y equipos)
+
+- **Portada:** lleva una foto según el primer servicio: casa con paneles (solar), casa con techo nuevo (roofing), mini split + condensador (HVAC). Si la marca de HVAC elegida (Midea, Mitsubishi…) tiene su propia foto de portada, se usa esa.
+- **Your equipment:** sección con foto, modelo y detalle de cada equipo: panel, inversor, batería, material del techo, y en HVAC las unidades interiores por tipo y las exteriores, con la marca elegida.
+- **Fotos por defecto:** imágenes genéricas sin marca, generadas con IA, en `opsboss/img/proposal/`.
+- **Fotos de marca:** se suben en **⚙ Pricing → Proposal photos**, con un espacio por marca y por tipo de unidad. Usen las fotos oficiales del kit de mercadeo del fabricante. Se guardan en el bucket público `opsboss-brand` de Supabase; solo owner y admin pueden subir.
+- Las propuestas guardadas mantienen sus fotos. Para que una tome las fotos nuevas, ábranla y guárdenla otra vez.
+
 ### Enviar la propuesta por email y firmar el contrato
 
 - **✉ Email to customer** aparece en la propuesta, en el estimado y en el contrato. Abre un mensaje ya escrito (para, CC, asunto y texto) que se puede editar. El cliente recibe un correo con la marca Nexis Power: resumen de precios y el botón **Review & sign your proposal**, que lleva al portal. Las respuestas le llegan al rep. Al enviarlo, el estimado queda como *sent* y el envío se registra.

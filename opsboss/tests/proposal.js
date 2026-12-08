@@ -65,6 +65,19 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   ok(/What’s included/.test(v) && /Ways to pay/.test(v) && /What happens next/.test(v) && /nexispower\.com/.test(v), 'proposal has included, payment options, next steps and website');
   ok(/HEAT Loan/.test(v) && /Mass Save/.test(v), 'HVAC shows HEAT Loan and Mass Save rebate');
   ok(/tree trimming/.test(v), 'advisor note on the proposal');
+  // Cover photo + “Your equipment” with photos matching the brand
+  const ph = await p.evaluate(async () => {
+    const cv = document.querySelector('.nxp-cover.hero'), imgs = [...document.querySelectorAll('.nxp-eqc img')];
+    await Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+    const hero = cv && getComputedStyle(cv).getPropertyValue('--hero');
+    const heroOk = hero ? await new Promise(r => { const m = new Image(); m.onload = () => r(m.naturalWidth > 0); m.onerror = () => r(false); m.src = hero.match(/url\(['"]?(.*?)['"]?\)/)[1]; }) : false;
+    return { heroOk, hero, cards: [...document.querySelectorAll('.nxp-eqc')].map(c => c.textContent), loaded: imgs.filter(i => i.naturalWidth > 0).length, total: imgs.length };
+  });
+  ok(ph.heroOk && /hero-solar/.test(ph.hero), 'cover shows the solar house photo (first service)');
+  ok(/Your equipment/.test(v) && ph.cards.some(t => /Solar panels/.test(t) && /JA Solar/.test(t)) && ph.cards.some(t => /Inverters/.test(t)) && ph.cards.some(t => /Roofing system/.test(t) && /GAF/.test(t)), 'equipment lists the panel, inverter and roof material');
+  ok(ph.cards.some(t => /Indoor · Wall unit/.test(t) && /Mitsubishi/.test(t)) && ph.cards.some(t => /Outdoor unit/.test(t) && /Mitsubishi/.test(t)), 'equipment lists the Mitsubishi indoor and outdoor units');
+  ok(ph.total >= 5 && ph.loaded === ph.total, `equipment photos load (${ph.loaded}/${ph.total})`);
+  ok(/^https?:\/\//.test(e.proposal.pub.hero) && e.proposal.pub.equipment.every(x => !x.img || /^https?:\/\//.test(x.img)), 'photo URLs are absolute so the portal can load them');
   // Estimate page links back
   await p.evaluate(id => location.hash = '#/estimate/' + id, e.id); await p.waitForTimeout(300);
   ok(await p.$('a[href="#/proposal/' + e.id + '"]') && await p.$('a[href="#/quote/' + e.id + '"]'), 'estimate links to the proposal and pricing');
@@ -85,6 +98,18 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   await p.click('[data-act=qbTab][data-t=pricing]'); await p.waitForTimeout(200);
   await p.fill('[data-p="solar.floor"]', '3.2'); await p.dispatchEvent('[data-p="solar.floor"]', 'change'); await p.waitForTimeout(150);
   ok((await DB()).settings.pricing.solar.floor === 3.2, 'admin changes the solar floor');
+  // Brand photo library: a Mitsubishi outdoor photo replaces the generic one
+  ok(/Proposal photos/.test(await p.textContent('#view')) && await p.$('[data-ph-up="hvac.Midea.w"]'), 'pricing has a photo library with per-brand slots');
+  await p.click('details:has([data-k="hvac.Mitsubishi.out"]) summary');
+  await p.fill('[data-k="hvac.Mitsubishi.out"]', 'img/proposal/eq-panel.jpg'); await p.dispatchEvent('[data-k="hvac.Mitsubishi.out"]', 'change'); await p.waitForTimeout(150);
+  ok((await DB()).settings.pricing.photos['hvac.Mitsubishi.out'] === 'img/proposal/eq-panel.jpg', 'admin sets a brand photo');
+  await p.evaluate(() => location.hash = '#/quote'); await p.waitForTimeout(200);
+  const ids = await p.evaluate(() => JSON.parse(localStorage.getItem('opsboss.v1')).estimates.find(x => x.proposal).id);
+  await p.evaluate(id => location.hash = '#/quote/' + id, ids); await p.waitForTimeout(300);
+  await p.click('[data-act=qbSave]'); await p.waitForTimeout(300);
+  const eq2 = (await DB()).estimates.find(x => x.id === ids).proposal.pub.equipment;
+  ok(eq2.some(x => /Outdoor/.test(x.label) && /eq-panel\.jpg$/.test(x.img)) && eq2.some(x => /Indoor/.test(x.label) && /eq-indoor\.jpg$/.test(x.img)), 'saved proposal uses the brand photo, generic photo for the rest');
+  await p.evaluate(() => location.hash = '#/quote'); await p.waitForTimeout(200); await p.click('[data-act=qbTab][data-t=pricing]'); await p.waitForTimeout(200);
   await p.click('[data-act=qbTab][data-t=build]'); await p.click('[data-act=qbNew]'); await p.waitForTimeout(250);
   ok(/\$2,640\.00/.test(await sum()), 'new floor applies to the rep commission');
   // Mobile layout

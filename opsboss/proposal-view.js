@@ -7,6 +7,8 @@
   const m0 = v => (n(v) < 0 ? '-$' : '$') + Math.abs(Math.round(n(v))).toLocaleString('en-US');
   const m2 = v => (n(v) < 0 ? '-$' : '$') + Math.abs(n(v)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fD = s => { if (!s) return ''; const d = new Date(String(s).length === 10 ? s + 'T12:00' : s); return isNaN(d) ? '' : d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); };
+  // Solo URLs http(s) o rutas relativas; se codifican los caracteres que romperían url('…').
+  const safeUrl = u => { u = String(u || '').trim(); if (!u || /^(javascript|data|vbscript):/i.test(u) || !/^(https?:\/\/|\.?\/?[\w-])/i.test(u)) return ''; return u.replace(/[\s'"()\\<>]/g, c => encodeURIComponent(c)); };
   const ICON = {
     solar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     roofing: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>',
@@ -114,7 +116,24 @@
 @media(max-width:640px){.nxa{padding:24px 18px}.nxa-parties,.nxa-sig{grid-template-columns:1fr}.nxa-meta{text-align:left}.nxa td.r,.nxa th.r{width:96px}}
 @media print{.nxa{padding:0;max-width:none}.nxa h2{break-after:avoid}.nxa-sig{break-inside:avoid}}
 @media print{.nxp{box-shadow:none;border-radius:0;max-width:none}.nxp-cover,.nxp-save>div,.nxp-spec,.nxp-big,.nxp-po.rec,.nxp-steps>div,.nxp-foot{-webkit-print-color-adjust:exact;print-color-adjust:exact}.nxp-card,.nxp-sec{break-inside:avoid}}`;
-  function css() { if (document.getElementById('nxp-css')) return; const s = document.createElement('style'); s.id = 'nxp-css'; s.textContent = CSS; document.head.appendChild(s); }
+  const CSS2 = `
+.nxp-cover.hero{background:linear-gradient(100deg,var(--nx) 0%,rgba(11,37,69,.86) 40%,rgba(11,37,69,.25) 72%,rgba(11,37,69,0) 100%),var(--hero) center/cover no-repeat,var(--nx);background:linear-gradient(100deg,var(--nx) 0%,color-mix(in srgb,var(--nx) 86%,transparent) 40%,color-mix(in srgb,var(--nx) 22%,transparent) 72%,transparent 100%),var(--hero) center/cover no-repeat,var(--nx);min-height:360px;display:flex;flex-direction:column}
+.nxp-cover.hero h1,.nxp-cover.hero .sub,.nxp-cover.hero .nxp-for{max-width:520px;text-shadow:0 1px 12px rgba(0,0,0,.25)}
+.nxp-cover.hero h1{margin-top:auto;padding-top:40px}
+.nxp-cover.hero .nxp-meta,.nxp-cover.hero .nxp-logo{text-shadow:0 1px 8px rgba(0,0,0,.55)}
+.nxp-lead{color:var(--mut);font-size:13.5px;margin:-6px 0 14px}
+.nxp-eq{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+.nxp-eqc{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;break-inside:avoid}
+.nxp-eqc .ph{aspect-ratio:4/3;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--nx)}
+.nxp-eqc .ph img{width:100%;height:100%;object-fit:cover;display:block}
+.nxp-eqc .ph svg{width:44px;height:44px;opacity:.5}
+.nxp-eqc .b{padding:10px 13px 12px}
+.nxp-eqc .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);font-weight:600}
+.nxp-eqc .t{font-weight:700;font-size:14px;line-height:1.3;margin-top:2px}
+.nxp-eqc .s{color:var(--mut);font-size:12.5px;margin-top:3px}
+@media(max-width:640px){.nxp-cover.hero{background:linear-gradient(180deg,rgba(11,37,69,.7) 0,rgba(11,37,69,0) 115px,rgba(11,37,69,0) 140px,rgba(11,37,69,1) 205px),var(--hero) center top/100% auto no-repeat,var(--nx);background:linear-gradient(180deg,color-mix(in srgb,var(--nx) 70%,transparent) 0,transparent 115px,transparent 140px,var(--nx) 205px),var(--hero) center top/100% auto no-repeat,var(--nx);min-height:0}.nxp-cover.hero h1{padding-top:96px;margin-top:0}.nxp-eq{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
+@media print{.nxp-eqc,.nxp-cover.hero{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
+  function css() { if (document.getElementById('nxp-css')) return; const s = document.createElement('style'); s.id = 'nxp-css'; s.textContent = CSS + CSS2; document.head.appendChild(s); }
 
   // p: propuesta pública · o: { company, customer, number, date, validUntil, preparedBy, signed }
   function html(p, o) {
@@ -145,13 +164,17 @@
     const pays = (p.payments || []).length ? `<div class="nxp-sec"><h2>Ways to pay</h2><div class="nxp-pay">${p.payments.map((x, i) => `<div class="nxp-po ${x.rec ? 'rec' : ''}"><div class="t">${esc(x.title)}${x.rec ? ' · <span style="color:#b45309">Popular</span>' : ''}</div><div class="v">${esc(x.big)}</div><div class="s">${esc(x.sub || '')}</div></div>`).join('')}</div></div>` : '';
     const steps = (p.steps || []).length ? `<div class="nxp-sec"><h2>What happens next</h2><div class="nxp-steps">${p.steps.map(([t, d]) => `<div><b>${esc(t)}</b>${esc(d)}</div>`).join('')}</div></div>` : '';
     const why = (p.why || []).length ? `<div class="nxp-sec"><h2>Why ${esc(co.name || 'Nexis Power')}</h2><div class="nxp-why">${p.why.map(([t, d]) => `<div><b>${esc(t)}</b>${esc(d)}</div>`).join('')}</div></div>` : '';
+    const hero = safeUrl(p.hero);
+    const eqs = (p.equipment || []).filter(x => x && x.name);
+    const equip = eqs.length ? `<div class="nxp-sec"><h2>Your equipment</h2><p class="nxp-lead">The products we’ll install in your home.</p><div class="nxp-eq">${eqs.map(x => { const u = safeUrl(x.img); return `<div class="nxp-eqc"><div class="ph">${u ? `<img src="${u}" alt="${esc(x.name)}">` : (ICON[x.div] || '')}</div><div class="b"><div class="k">${esc(x.label || '')}</div><div class="t">${esc(x.name)}</div>${x.spec ? `<div class="s">${esc(x.spec)}</div>` : ''}</div></div>`; }).join('')}</div></div>` : '';
     return `<div class="nxp" style="${style}">
-      <div class="nxp-cover"><div class="nxp-top"><div class="nxp-logo">${logo}</div><div class="nxp-meta">Proposal ${esc(o.number || '')}<br>${fD(o.date)}${o.validUntil ? `<br>Valid until ${fD(o.validUntil)}` : ''}</div></div>
+      <div class="nxp-cover${hero ? ' hero' : ''}"${hero ? ` style="--hero:url('${hero}')"` : ''}><div class="nxp-top"><div class="nxp-logo">${logo}</div><div class="nxp-meta">Proposal ${esc(o.number || '')}<br>${fD(o.date)}${o.validUntil ? `<br>Valid until ${fD(o.validUntil)}` : ''}</div></div>
         <h1>${esc(p.headline || 'Your home energy proposal')}</h1><div class="sub">${esc(names.join(' · '))}</div>
         <div class="nxp-for"><div><span>Prepared for</span><b>${esc(cu.name || '')}</b>${esc([cu.address, [cu.city, cu.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</div>${o.preparedBy ? `<div><span>Your advisor</span><b>${esc(o.preparedBy)}</b>${esc(co.phone || '')}</div>` : ''}</div></div>
       <div class="nxp-body">
         <div><h2>Your investment at a glance</h2>${glance}</div>
         <div class="nxp-sec"><h2>Your project</h2>${svcs.map(card).join('')}</div>
+        ${equip}
         ${pays}${steps}${why}
         ${p.notes ? `<div class="nxp-sec"><h2>Notes from your advisor</h2><div class="nxp-note">${esc(p.notes)}</div></div>` : ''}
         <div class="nxp-fine">${(p.fine || []).map(esc).join(' ')}${co.terms ? ' ' + esc(co.terms) : ''}</div>

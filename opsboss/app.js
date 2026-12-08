@@ -5958,6 +5958,8 @@ const HV_BRANDS = ['Mitsubishi', 'Midea', 'Fujitsu', 'Innovair', 'Quilt'];
 const PR_DEF = {
   bundle: { per: 500, max: 1000 }, discountCapPct: 5,
   brand: { color: '#0b2545', accent: '#f5a524', logo: '', web: 'nexispower.com' },
+  // Fotos del proposal: portada por servicio y equipos. Claves planas; las de marca son hvac.<Marca>.<tipo|out|hero>.
+  photos: { 'hero.solar': 'img/proposal/hero-solar.jpg', 'hero.roofing': 'img/proposal/hero-roofing.jpg', 'hero.hvac': 'img/proposal/hero-hvac.jpg', 'solar.panel': 'img/proposal/eq-panel.jpg', 'solar.inverter': 'img/proposal/eq-inverter.jpg', 'solar.battery': 'img/proposal/eq-battery.jpg', 'roofing.material': '', 'hvac.w': 'img/proposal/eq-indoor.jpg', 'hvac.out': 'img/proposal/eq-outdoor.jpg' },
   solar: { floor: 3.10, ppw: 3.50, panelW: 440, panelModel: 'JA Solar JAM54D41 440 W all-black', inverter: 'Enphase IQ8+ microinverters', battery: 'Enphase IQ Battery 10C', batteryPrice: 15000, deposit: 2000, prodPerKw: 1150, rate: 0.30, escalation: 3, apr: 7.99, termYears: 25,
     warranty: '25-year Enphase microinverter warranty and 25-year panel product & performance warranty from the manufacturers, plus Nexis Power workmanship warranty.' },
   roofing: { waste: 10, cost: 450, band: 50, deposit: 1000, materials: [['GAF Timberline HDZ architectural shingles', 700, 643]], tiers: [[40, 13.5], [35, 10], [0, 8]],
@@ -6412,6 +6414,79 @@ qbPricing = () => { const t = agrTerms(); return _qbPricing() + `<div class="car
   <p class="small muted">Applies to proposals saved from now on; proposals already sent keep the terms the customer saw. Have your attorney review these terms before using them.</p></div></div>`; };
 Object.assign(INPUT, { agrSet: el => { const s = prStore(); s.contract = s.contract || {}; s.contract[el.dataset.k] = el.value; runLog('settings', `Agreement ${el.dataset.k} updated (${me()})`); save(); toast('Agreement saved'); } });
 Object.assign(ACT, { agrReset: () => confirmDlg('Restore the default agreement terms?', () => { const s = prStore(); s.contract = s.contract || {}; delete s.contract.terms; }) });
+
+/* ───────────── PROPOSAL PHOTOS (portada y equipos) ─────────────
+   Portada según el servicio (HVAC: foto de la marca elegida si existe) y sección “Your equipment”.
+   Las fotos de marca se suben en ⚙ Pricing al bucket público opsboss-brand; por defecto se usan imágenes genéricas. */
+const PH_SLOTS = [
+  ['Cover photos', [['hero.solar', 'Solar cover'], ['hero.roofing', 'Roofing cover'], ['hero.hvac', 'HVAC cover (any brand)']]],
+  ['Solar equipment', [['solar.panel', 'Solar panel'], ['solar.inverter', 'Inverter'], ['solar.battery', 'Battery']]],
+  ['Roofing & HVAC (generic)', [['roofing.material', 'Roofing material'], ['hvac.w', 'Wall unit (any brand)'], ['hvac.out', 'Outdoor unit (any brand)']]],
+];
+const phAbs = u => { u = String(u || '').trim(); if (!u) return ''; try { return new URL(u, location.href).href; } catch (e) { return ''; } };
+const phGet = (P, k) => phAbs((P.photos || {})[k]);
+function phEquipment(q, c) {
+  const P = c.P, eq = []; let hero = '';
+  for (const s of c.sv) {
+    if (s.div === 'solar') {
+      hero = hero || phGet(P, 'hero.solar');
+      eq.push({ div: 'solar', label: 'Solar panels', name: q.solar.panelModel || P.solar.panelModel, spec: `${num(q.solar.panels)} panels · ${kw(s.W)} kW system`, img: phGet(P, 'solar.panel') });
+      eq.push({ div: 'solar', label: 'Inverters', name: P.solar.inverter, spec: /micro/i.test(P.solar.inverter) ? 'One under every panel — panel-level monitoring' : 'Converts solar power for your home', img: phGet(P, 'solar.inverter') });
+      if (num(q.solar.batteries)) eq.push({ div: 'solar', label: 'Battery backup', name: P.solar.battery, spec: `${num(q.solar.batteries)} batter${num(q.solar.batteries) === 1 ? 'y' : 'ies'} · keeps power on in an outage`, img: phGet(P, 'solar.battery') });
+    }
+    if (s.div === 'roofing') {
+      hero = hero || phGet(P, 'hero.roofing');
+      eq.push({ div: 'roofing', label: 'Roofing system', name: s.mat[0], spec: `${s.adj} squares · full tear-off & replace`, img: phGet(P, 'roofing.material') || phGet(P, 'hero.roofing') });
+    }
+    if (s.div === 'hvac') {
+      const b = q.hvac.brand, bk = `hvac.${b}.`;
+      hero = hero || phGet(P, bk + 'hero') || phGet(P, 'hero.hvac');
+      const byType = {};
+      s.rows.forEach(r => { (byType[r.type] = byType[r.type] || []).push(r); });
+      for (const [t, rs] of Object.entries(byType)) {
+        const models = [...new Set(rs.map(r => r.unit.m))];
+        eq.push({ div: 'hvac', label: `Indoor · ${HV_TYPE[t] || t}${rs.length > 1 ? ` × ${rs.length}` : ''}`, name: `${b} ${models.join(' / ')}`, spec: rs.map(r => `${(r.unit.btu / 1000).toFixed(0)}K BTU${r.room ? ' · ' + r.room : ''}`).join(', '), img: phGet(P, bk + t) || (t === 'w' ? phGet(P, 'hvac.w') : '') });
+      }
+      const byM = {};
+      s.out.forEach(o => { (byM[o.unit.m] = byM[o.unit.m] || []).push(o); });
+      for (const [m, os] of Object.entries(byM)) eq.push({ div: 'hvac', label: `Outdoor unit${os.length > 1 ? ` × ${os.length}` : ''}`, name: `${b} ${m}`, spec: [os[0].unit.z > 1 ? `Multi-zone (up to ${os[0].unit.z} rooms)` : 'Single-zone', os[0].unit.hyper ? 'cold-climate heat pump' : 'heat pump'].join(' · '), img: phGet(P, bk + 'out') || phGet(P, 'hvac.out') });
+    }
+  }
+  return { hero, equipment: eq };
+}
+const _qbPubPh = qbPub;
+qbPub = (q, c) => { const pub = _qbPubPh(q, c); try { Object.assign(pub, phEquipment(q, c)); } catch (e) { console.warn('photos', e); } return pub; };
+
+// ⚙ Pricing → biblioteca de fotos.
+const phSlot = (P, k, label) => { const v = (P.photos || {})[k] || '', def = (PR_DEF.photos || {})[k] || '', set = ((db.settings.pricing || {}).photos || {})[k] !== undefined, u = phAbs(v);
+  return `<div class="qb-ph"><div class="th">${u ? `<img src="${esc(u)}" alt="">` : '<span>No photo</span>'}</div><div class="bd"><b>${esc(label)}</b>
+    <input class="inp sm" data-act-input="phSet" data-k="${esc(k)}" value="${esc(v)}" placeholder="Image URL (https://…)">
+    <div class="row"><label class="btn sm">⇧ Upload<input type="file" accept="image/jpeg,image/png,image/webp" hidden data-ph-up="${esc(k)}"></label>${set && v !== def ? `<button class="btn ghost sm" data-act="phReset" data-k="${esc(k)}">${def ? 'Use default' : 'Remove'}</button>` : ''}</div></div></div>`; };
+const _qbPricingPh = qbPricing;
+qbPricing = () => { const P = PR(); return _qbPricingPh() + `<div class="card mb"><div class="card-h"><h3>Proposal photos</h3></div><div class="card-b">
+  <p class="small muted" style="margin-top:0">The cover photo and the “Your equipment” section of each proposal use these photos. For brand equipment (Midea, Mitsubishi…) upload the official product photos from the manufacturer’s dealer marketing kit. Use landscape photos (4:3 or 16:9), at least 1200 px wide.</p>
+  ${PH_SLOTS.map(([t, ks]) => `<div class="qb-phh">${t}</div><div class="qb-phs">${ks.map(([k, l]) => phSlot(P, k, l)).join('')}</div>`).join('')}
+  ${HV_BRANDS.map(b => `<details class="mt"><summary class="b">${esc(b)} photos</summary><div class="qb-phs">${[['hero', 'Cover (indoor + outdoor)'], ['out', 'Outdoor unit'], ...HV_TYPES].map(([t, l]) => phSlot(P, `hvac.${b}.${t}`, l)).join('')}</div></details>`).join('')}
+  <p class="small muted">Saved proposals keep the photos they were saved with; open and save a proposal again to use new photos.</p></div></div>`; };
+Object.assign(INPUT, { phSet: el => { const s = prStore(); s.photos = s.photos || {}; s.photos[el.dataset.k] = el.value.trim(); runLog('settings', `Proposal photo ${el.dataset.k} updated (${me()})`); save(); toast('Photo saved'); render(); } });
+Object.assign(ACT, { phReset: el => { const s = prStore(); if (s.photos) delete s.photos[el.dataset.k]; save(); render(); } });
+function phResize(file) {
+  return new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const sc = Math.min(1, 1800 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc); const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); cv.toBlob(b => b ? res(b) : rej(new Error('Could not process the photo')), 'image/jpeg', 0.86); }; img.onerror = () => { URL.revokeObjectURL(u); rej(new Error('That file is not an image')); }; img.src = u; });
+}
+document.addEventListener('change', async e => {
+  const inp = e.target.closest && e.target.closest('[data-ph-up]'); if (!inp || !inp.files || !inp.files[0]) return;
+  const k = inp.dataset.phUp, f = inp.files[0]; inp.value = '';
+  if (!cloud.on) { toast('Sign in to upload photos'); return; }
+  if (f.size > 15e6) { toast('Photo is too large (max 15 MB)'); return; }
+  const btn = inp.closest('label'); if (btn) btn.firstChild.textContent = 'Uploading…';
+  try {
+    const blob = await phResize(f), path = `proposal/${k.replace(/[^\w.-]/g, '_')}-${Date.now()}.jpg`;
+    const { error } = await cloud.sb.storage.from('opsboss-brand').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+    if (error) throw error;
+    const { data } = cloud.sb.storage.from('opsboss-brand').getPublicUrl(path);
+    const s = prStore(); s.photos = s.photos || {}; s.photos[k] = data.publicUrl; runLog('settings', `Proposal photo ${k} uploaded (${me()})`); save(); toast('Photo uploaded'); render();
+  } catch (err) { toast('Upload failed: ' + (err.message || err)); if (btn) btn.firstChild.textContent = '⇧ Upload'; }
+});
 
 boot();
 })();

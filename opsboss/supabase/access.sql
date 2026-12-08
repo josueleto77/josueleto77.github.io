@@ -241,3 +241,19 @@ alter table public.opsboss_records add constraint opsboss_records_coll_check che
 -- Company documents (coll "compdocs"): licenses, insurance, vehicles, contractor licenses/insurance.
 -- Rules live in can_read / can_write / can_file above: office roles see all; a technician or sub only their own,
 -- and can only add or change their own while it is waiting for review (they cannot approve).
+
+-- Fotos de marca para los proposals (portada y equipos). Bucket público: el portal del cliente las carga sin sesión.
+-- Solo owner/admin suben, cambian o borran. (Aplicado como migración opsboss_brand_bucket.)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('opsboss-brand', 'opsboss-brand', true, 5242880, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+drop policy if exists opsboss_brand_insert on storage.objects;
+drop policy if exists opsboss_brand_update on storage.objects;
+drop policy if exists opsboss_brand_delete on storage.objects;
+create policy opsboss_brand_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'opsboss-brand' and (select opsboss_private.opsboss_role()) = any (array['owner','admin']));
+create policy opsboss_brand_update on storage.objects for update to authenticated
+  using (bucket_id = 'opsboss-brand' and (select opsboss_private.opsboss_role()) = any (array['owner','admin']))
+  with check (bucket_id = 'opsboss-brand' and (select opsboss_private.opsboss_role()) = any (array['owner','admin']));
+create policy opsboss_brand_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'opsboss-brand' and (select opsboss_private.opsboss_role()) = any (array['owner','admin']));
