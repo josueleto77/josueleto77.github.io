@@ -183,6 +183,10 @@ begin
   v_tax := coalesce(nullif(s->>'taxRate', '')::numeric, 0);
   v_total := round(opsboss_private.items_total(r->'options'->p_option->'items', v_tax), 2);
   r := r || jsonb_build_object('status', 'approved', 'selected', p_option, 'approvedAt', v_now, 'approvedVia', 'portal', 'signedBy', trim(p_name), 'signedAt', v_now);
+  -- Propuesta con contrato: se guarda una copia exacta de lo que el cliente firmó.
+  if r->'proposal'->'pub' is not null then
+    r := r || jsonb_build_object('agreement', jsonb_build_object('pub', r->'proposal'->'pub', 'name', trim(p_name), 'signedAt', v_now, 'ip', m->>'ip', 'ua', m->>'ua'));
+  end if;
 
   if coalesce(nullif(r->>'deposit', '')::numeric, 0) > 0 and v_total > 0 then
     v_dep := round(v_total * (r->>'deposit')::numeric / 100, 2);
@@ -192,7 +196,7 @@ begin
     insert into public.opsboss_records (coll, id, data) values ('invoices', v_inv_id, jsonb_build_object(
       'id', v_inv_id, 'number', 'INV-' || v_n, 'customerId', r->'customerId', 'jobId', null, 'division', r->'division',
       'items', jsonb_build_array(jsonb_build_object('id', substr(replace(gen_random_uuid()::text, '-', ''), 1, 8),
-        'name', 'Deposit ' || (r->>'deposit') || '% — ' || (r->>'number') || ' ' || coalesce(r->>'title', ''), 'qty', 1, 'price', v_dep / (1 + v_tax / 100), 'cost', 0)),
+        'name', case when r->'proposal' is not null then 'Deposit — ' else 'Deposit ' || (r->>'deposit') || '% — ' end || (r->>'number') || ' ' || coalesce(r->>'title', ''), 'qty', 1, 'price', v_dep / (1 + v_tax / 100), 'cost', 0)),
       'status', 'sent', 'createdAt', v_now, 'due', to_char(current_date, 'YYYY-MM-DD'), 'payments', '[]'::jsonb, 'notes', '', 'estimateId', l.record_id, 'kind', 'deposit'));
     update public.opsboss_records set data = jsonb_set(data, '{counters,inv}', to_jsonb(v_n)) where coll = 'settings' and id = 'main' and data ? 'counters';
     r := r || jsonb_build_object('depositInvoiceId', v_inv_id);

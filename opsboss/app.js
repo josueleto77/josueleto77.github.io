@@ -6277,5 +6277,141 @@ ROUTES.estimate = id => { const html = _estRoute(id), e = db.estimates.find(x =>
   const btns = e.proposal ? `<a class="btn" href="#/proposal/${e.id}">✦ Customer proposal</a>${e.status !== 'approved' ? `<a class="btn" href="#/quote/${e.id}">✎ Edit pricing</a>` : ''}` : (e.status !== 'approved' ? `<a class="btn" href="#/quote/${e.id}">✦ Build proposal</a>` : '');
   return html.replace('<button class="btn" data-act="previewEst"', btns + '<button class="btn" data-act="previewEst"'); };
 
+
+/* ═════════════ Contrato y envío de propuestas por email ═════════════ */
+// Términos por defecto del contrato (Massachusetts). Editables en Proposal builder → Pricing → Agreement.
+// Marcadores: {company} {email} {phone} {address} {hic} {number} {total} {deposit} {balance} {warranties}
+const AGR_DEFAULT = `## Scope of work
+{company} ("Contractor") will furnish all labor, materials, equipment and permits needed to complete the work described in Proposal {number} (the "Proposal"), which is part of this Agreement. Materials will be new and of the brands and models listed in the Proposal, or of equal or better quality if a listed item is unavailable.
+
+## Contract price and payments
+The contract price is {total}. A deposit of {deposit} is due when you sign this Agreement, and the balance of {balance} is due upon substantial completion of the work. If you finance the project, payments follow your financing agreement. As required by Massachusetts law, no deposit will exceed one-third of the contract price, except for special-order materials.
+
+## Schedule
+Work is expected to start within 60 days after all permits and any utility, financing or HOA approvals are received, weather permitting. Contractor will keep you informed of the schedule. Delays caused by permitting, utilities, weather, material supply or other conditions outside Contractor's control are not a breach of this Agreement.
+
+## Permits, inspections and access
+Contractor obtains the required permits and schedules inspections. You agree to give reasonable access to the property, electrical panel, attic and utilities during working hours, and to keep pets and vehicles clear of the work area.
+
+## Changes and hidden conditions
+Any change to the work or the price must be agreed in writing in a change order signed by both parties. If hidden conditions are found once work begins (for example rotted decking, structural issues or code-required electrical upgrades), Contractor will explain them and price them at the unit rates in the Proposal before going ahead.
+
+## Rebates, incentives and savings
+Rebates, incentives, energy production and savings shown in the Proposal are estimates. Their approval and amounts are decided by third parties and are not guaranteed, and they do not change the contract price unless agreed in writing. Contractor will help prepare the rebate paperwork.
+
+## Warranties
+{warranties} Manufacturer warranties are passed through to you and handled under each manufacturer's terms.
+
+## Insurance and registration
+Contractor carries general liability and workers' compensation insurance. Massachusetts Home Improvement Contractor registration #{hic}.
+
+NOTICE: All home improvement contractors and subcontractors shall be registered with the Office of Consumer Affairs and Business Regulation. Any inquiries about a contractor's registration should be directed to that office. Homeowners who contract with a registered contractor may have access to the Residential Contractors' Guaranty Fund (M.G.L. c. 142A).
+
+## Your right to cancel
+NOTICE OF RIGHT TO CANCEL: You may cancel this Agreement without any penalty or obligation within three (3) business days from the date you sign it, by sending a written notice (email is fine) to {company} at {email} or {address}. If you cancel, any deposit you paid will be returned within ten (10) business days after we receive your notice.
+
+## Electronic signature and entire agreement
+You agree to sign this Agreement electronically, and your electronic signature has the same effect as a handwritten one. This Agreement and the Proposal are the entire agreement between you and Contractor and replace any earlier statements. Massachusetts law governs this Agreement.`;
+const agrTerms = () => { const c = (db.settings.pricing || {}).contract || {}; return { hic: c.hic || '', title: c.title || 'Home Improvement Agreement', text: c.terms || AGR_DEFAULT }; };
+function agrBuild(pub, e) {
+  const s = db.settings, t = agrTerms(), bal = Math.max(0, num(pub.total) - num(pub.deposit));
+  const vals = { company: s.company || 'Nexis Power', email: s.email || '', phone: s.phone || '', address: s.address || '', hic: t.hic || '__________', number: e ? e.number : '', total: money2(pub.total), deposit: money2(pub.deposit), balance: money2(bal),
+    warranties: (pub.services || []).map(x => x.warranty ? `${x.short}: ${x.warranty}` : '').filter(Boolean).join(' ') || 'Workmanship and manufacturer warranties as stated in the Proposal.' };
+  const fill = x => x.replace(/\{(\w+)\}/g, (m, k) => vals[k] ?? m);
+  const sections = fill(t.text).split(/^## /m).map(x => x.trim()).filter(Boolean).map(x => { const i = x.indexOf('\n'); return i < 0 ? [x, ''] : [x.slice(0, i).trim(), x.slice(i + 1).trim()]; });
+  return { title: t.title, hic: t.hic, sections };
+}
+// La propuesta lleva su contrato (se congela al guardar; lo que el cliente firma es exactamente esto).
+const _qbPub = qbPub;
+qbPub = (q, c) => { const pub = _qbPub(q, c); const e = q.id && db.estimates.find(x => x.id === q.id); pub.agreement = agrBuild(pub, e || { number: '(new)' }); return pub; };
+const _qbSave = qbSave;
+qbSave = go => { const e = _qbSave(null); if (!e) return null; if (e.proposal && e.proposal.pub) { e.proposal.pub.agreement = agrBuild(e.proposal.pub, e); save(); } if (go) location.hash = go.replace('{id}', e.id); return e; };
+
+// Contrato en OpsBoss (firmado o por firmar). La firma (imagen) se lee del registro del portal.
+const agrSigned = e => e.status === 'approved' ? { name: e.signedBy || (e.agreement && e.agreement.name) || '', at: e.signedAt || e.approvedAt, image: state.agrSig && state.agrSig[e.id] } : null;
+ROUTES.agreement = id => {
+  const e = db.estimates.find(x => x.id === id); if (!e || !e.proposal || !e.proposal.pub) return '<div class="empty">Agreement not found</div>';
+  const pub = (e.agreement && e.agreement.pub) || e.proposal.pub, signed = agrSigned(e);
+  if (!pub.agreement) pub.agreement = agrBuild(pub, e);
+  return `<div class="no-print row mb" style="justify-content:space-between;flex-wrap:wrap"><div class="small muted"><a href="#/estimate/${e.id}">${esc(e.number)}</a> / <a href="#/proposal/${e.id}">Proposal</a> / Agreement</div><div class="row">${signed ? `<span class="pill ok">✍ Signed by ${esc(signed.name)} · ${fDate(signed.at)}</span>` : '<span class="pill warn">Waiting for signature</span>'}${e.status !== 'approved' && e.status !== 'declined' ? `<button class="btn" data-act="propEmail" data-id="${e.id}">✉ Email to customer</button>` : ''}<button class="btn primary" onclick="window.print()">⎙ Print / PDF</button></div></div>
+  <div class="qb-doc">${window.NexisProposal.agreement(pub, { ...propCtx(e), signed })}</div>`;
+};
+ROUTES['agreement:after'] = async id => {
+  const e = db.estimates.find(x => x.id === id); if (!e || e.status !== 'approved' || !cloud.on || (state.agrSig && state.agrSig[id] !== undefined)) return;
+  state.agrSig = state.agrSig || {}; state.agrSig[id] = '';
+  try { const { data } = await cloud.sb.from('opsboss_portal_events').select('signature,created_at').eq('record_id', id).eq('event', 'approved').order('created_at', { ascending: false }).limit(1);
+    const sig = data && data[0] && data[0].signature; if (sig && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(sig)) { state.agrSig[id] = sig; if (location.hash === '#/agreement/' + id) render(); } } catch (err) { /* sin firma visible */ }
+};
+
+// Enviar propuesta por email (Resend vía opsboss-email; si no está configurado: HighLevel o la app de correo).
+async function emailCall(action, payload = {}) {
+  const { data: { session } } = await cloud.sb.auth.getSession();
+  const r = await fetch(`${CFG.url}/functions/v1/opsboss-email`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.key, Authorization: `Bearer ${session ? session.access_token : ''}` }, body: JSON.stringify({ action, ...payload }) });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok || out.error) throw Object.assign(new Error(out.message || { not_configured: 'Email sending isn’t set up yet', bad_email: 'Check the email address', bad_base: 'This page must be served over https to email links', closed: 'This proposal was declined' }[out.error] || out.error || 'Email failed'), { code: out.error });
+  return out;
+}
+const portalBase = () => location.origin + location.pathname.replace(/[^/]*$/, '') + 'portal.html';
+const repName = () => (cloud.on && (db.techs.find(t => t.id === cloud.techId) || {}).name) || '';
+function propEmailText(e) {
+  const c = cust(e.customerId), first = String(c.name || '').split(' ')[0] || 'there', pub = e.proposal && e.proposal.pub, rn = repName();
+  return `Hi ${first},\n\nThank you for the time you spent with us. Your ${pub ? (pub.services || []).map(s => s.short.toLowerCase()).join(' + ') : ''} proposal from ${db.settings.company} is ready. It shows exactly what's included, your price${pub && num(pub.rebate) ? ', the rebates you can expect' : ''} and your payment options.\n\nWhen you're ready, click the button below to review it and sign your agreement online — it only takes a minute. If you have any questions, just reply to this email or call me${db.settings.phone ? ' at ' + db.settings.phone : ''}.\n\n${rn ? 'Best,\n' + rn : 'Best regards'}`;
+}
+async function propEmailModal(e) {
+  const c = cust(e.customerId), subj = `Your ${db.settings.company} proposal ${e.number}`;
+  let status = null;
+  if (cloud.on) { try { status = await emailCall('status'); } catch (err) { status = { configured: false }; } }
+  const direct = !!(status && status.configured);
+  const m = form({ title: `Email proposal ${e.number}`, wide: true, saveLabel: direct ? '✉ Send email' : ghlOn() ? '⚡ Send via HighLevel' : '@ Open in my email app',
+    fields: [
+      { type: 'html', html: `<div class="f full small ${direct ? 'muted' : ''}">${direct ? `Sends a branded email from <b>${esc(status.from)}</b> with a button to review the proposal and sign the agreement. Replies go to you.` : cloud.on ? `<div class="auth-msg">Direct email isn’t set up yet (an admin adds a Resend key — see README). ${ghlOn() ? 'This will send through HighLevel.' : 'This opens your email app with the message and the signing link ready.'}</div>` : '<div class="auth-msg">Demo mode: opens your email app with the message.</div>'}</div>` },
+      { k: 'to', label: 'To', required: true, value: c.email || '', ph: 'customer@email.com' },
+      { k: 'cc', label: 'CC (optional)', value: '' },
+      { k: 'subject', label: 'Subject', full: true, required: true, value: subj },
+      { k: 'message', label: 'Message', type: 'textarea', full: true, value: propEmailText(e) },
+    ],
+    onSave(v) {
+      (async () => {
+        const btn = $('.modal [data-save]'); if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+        try {
+          let how = '', link = '';
+          if (direct) { const r = await emailCall('send', { estimateId: e.id, to: v.to, cc: v.cc, subject: v.subject, message: v.message, base: portalBase(), repName: repName() }); how = 'email'; link = r.link; }
+          else {
+            if (cloud.on) { const { data, error } = await cloud.sb.rpc('opsboss_portal_link', { p_kind: 'estimate', p_id: e.id }); if (error) throw error; link = portalUrl(data); }
+            const body = `${v.message}\n\nReview and sign your proposal:\n${link || '(link available once you sign in)'}`;
+            if (ghlOn() && c.id) { await ghlSend(c, 'Email', body, v.subject); how = 'HighLevel'; }
+            else { location.href = `mailto:${encodeURIComponent(v.to)}?${v.cc ? 'cc=' + encodeURIComponent(v.cc) + '&' : ''}subject=${encodeURIComponent(v.subject)}&body=${encodeURIComponent(body)}`; how = 'email app'; }
+          }
+          if (e.status === 'draft') { e.status = 'sent'; e.sentAt = iso(new Date()); emit('estimate.sent', 'estimate', e); }
+          (e.emails = e.emails || []).push({ at: iso(new Date()), to: v.to, cc: v.cc || '', subject: v.subject, via: how, by: me() });
+          log(`Proposal ${e.number} emailed to ${v.to} (${how})`); save(); m.close(); render();
+          toast(how === 'email app' ? 'Email app opened — press send there' : `✉ Proposal sent to ${v.to}`);
+        } catch (err) { if (btn) { btn.disabled = false; btn.textContent = direct ? '✉ Send email' : 'Try again'; } toast('Not sent: ' + err.message); }
+      })();
+      return false;
+    } });
+}
+Object.assign(ACT, { propEmail: el => propEmailModal(byId('estimates', el.dataset.id)) });
+
+// Botones: email y contrato en la propuesta y en el estimado.
+const _propRoute = ROUTES.proposal;
+ROUTES.proposal = id => { const html = _propRoute(id), e = db.estimates.find(x => x.id === id); if (!e || !e.proposal) return html;
+  const sent = (e.emails || []).slice(-1)[0];
+  return html.replace('<button class="btn primary" onclick="window.print()">', `<a class="btn" href="#/agreement/${e.id}">📄 Agreement${e.status === 'approved' ? ' ✓' : ''}</a>${e.status !== 'approved' && e.status !== 'declined' ? `<button class="btn ok" data-act="propEmail" data-id="${e.id}">✉ Email to customer</button>` : ''}<button class="btn primary" onclick="window.print()">`)
+    .replace('<div id="portalInfo"', `${sent ? `<div class="small muted mb no-print">Last emailed to ${esc(sent.to)} · ${fDate(sent.at)} ${fTime(sent.at)} (${esc(sent.via)})</div>` : ''}<div id="portalInfo"`); };
+const _estRoute2 = ROUTES.estimate;
+ROUTES.estimate = id => { const html = _estRoute2(id), e = db.estimates.find(x => x.id === id); if (!e || !e.proposal) return html;
+  return html.replace('<a class="btn" href="#/proposal/', `${e.status !== 'approved' && e.status !== 'declined' ? `<button class="btn ok" data-act="propEmail" data-id="${e.id}">✉ Email proposal</button>` : ''}<a class="btn" href="#/agreement/${e.id}">📄 Agreement${e.status === 'approved' ? ' ✓' : ''}</a><a class="btn" href="#/proposal/`); };
+ROLE_DENY.tech.push('agreement');
+
+// Pricing → contrato (registro HIC y términos).
+const _qbPricing = qbPricing;
+qbPricing = () => { const t = agrTerms(); return _qbPricing() + `<div class="card mb"><div class="card-h"><h3>Customer agreement</h3><button class="btn sm" data-act="agrReset">Restore default terms</button></div><div class="card-b">
+  <div class="qb-grid"><label class="f">MA Home Improvement Contractor reg. #<input class="inp" data-act-input="agrSet" data-k="hic" value="${esc(t.hic)}" placeholder="e.g. 123456"></label><label class="f">Agreement title<input class="inp" data-act-input="agrSet" data-k="title" value="${esc(t.title)}"></label></div>
+  <label class="f mt">Terms <span class="small muted">· each section starts with “## Title”. Placeholders: {company} {email} {phone} {address} {hic} {number} {total} {deposit} {balance} {warranties}. A paragraph starting with NOTICE is boxed.</span><textarea class="inp" rows="16" style="font-family:ui-monospace,monospace;font-size:12.5px" data-act-input="agrSet" data-k="terms">${esc(t.text)}</textarea></label>
+  <p class="small muted">Applies to proposals saved from now on; proposals already sent keep the terms the customer saw. Have your attorney review these terms before using them.</p></div></div>`; };
+Object.assign(INPUT, { agrSet: el => { const s = prStore(); s.contract = s.contract || {}; s.contract[el.dataset.k] = el.value; runLog('settings', `Agreement ${el.dataset.k} updated (${me()})`); save(); toast('Agreement saved'); } });
+Object.assign(ACT, { agrReset: () => confirmDlg('Restore the default agreement terms?', () => { const s = prStore(); s.contract = s.contract || {}; delete s.contract.terms; }) });
+
 boot();
 })();
