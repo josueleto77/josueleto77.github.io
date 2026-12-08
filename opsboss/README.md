@@ -259,3 +259,19 @@ Al guardar se crea (o actualiza) un **estimado** con las líneas, los costos y e
 Se imprime a PDF y el **Send signing link** de siempre la muestra en el portal para que el cliente firme. El cliente nunca ve costos, márgenes ni comisiones: solo la parte pública (`proposal.pub`). Los admins y finanzas cambian precios, adders, materiales de techo, colores, logo y textos de garantía en **⚙ Pricing**. Las propuestas ya guardadas mantienen su precio.
 
 Prueba: `node opsboss/tests/proposal.js`.
+
+### Enviar la propuesta por email y firmar el contrato
+
+- **✉ Email to customer** aparece en la propuesta, en el estimado y en el contrato. Abre un mensaje ya escrito (para, CC, asunto y texto) que se puede editar. El cliente recibe un correo con la marca Nexis Power: resumen de precios y el botón **Review & sign your proposal**, que lleva al portal. Las respuestas le llegan al rep. Al enviarlo, el estimado queda como *sent* y el envío se registra.
+- **Envío directo:** lo hace la Edge Function `opsboss-email` con [Resend](https://resend.com). Para activarlo, un admin:
+  1. crea la cuenta en Resend y verifica el dominio `nexispower.com` (agrega los registros DNS que pide Resend);
+  2. en Supabase, *Edge Functions → Secrets*, agrega `RESEND_API_KEY` y, si quiere, `EMAIL_FROM` (por ejemplo `Nexis Power <proposals@nexispower.com>`). La llave nunca va en el código ni en el chat.
+- **Si Resend no está configurado:** se envía por HighLevel si está conectado. Si no, se abre la app de correo del rep con el mensaje y el link ya puestos.
+- **Contrato:** cada propuesta lleva su *Home Improvement Agreement*. Incluye partes, dirección, precio, depósito y saldo, y estas cláusulas: alcance, pagos (con el tope de 1/3 de depósito de MA), calendario, permisos, cambios, rebates, garantías, seguro y registro HIC con el aviso de c.142A, **derecho a cancelar en 3 días hábiles** y firma electrónica. El número HIC, el título y los términos se editan en **⚙ Pricing → Customer agreement**. Que los revise su abogado.
+- **En el portal:** la propuesta termina con **✍ Sign Agreement**. El cliente abre el contrato, escribe su nombre, firma con el dedo o el mouse y acepta los términos. Al firmar, el servidor:
+  - guarda una copia exacta de lo firmado (`agreement`), con IP y navegador;
+  - crea la factura del depósito;
+  - le muestra al cliente su contrato firmado, con el botón para pagar el depósito.
+- En OpsBoss, `#/agreement/<id>` muestra el contrato con la firma y se imprime a PDF.
+
+Pruebas: `node opsboss/tests/agreement.js`.

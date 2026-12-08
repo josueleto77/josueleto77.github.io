@@ -86,6 +86,33 @@
 .nxp-foot{background:var(--soft);padding:16px 38px;font-size:12.5px;color:var(--mut);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .nxp-foot b{color:var(--nx)}
 @media(max-width:640px){.nxp-cover,.nxp-body{padding-left:20px;padding-right:20px}.nxp-foot{padding:14px 20px}.nxp-glance,.nxp-cols{grid-template-columns:minmax(0,1fr)}.nxp-specs,.nxp-save{grid-template-columns:repeat(2,minmax(0,1fr))}.nxp-card{padding:16px}.nxp-lines td{word-break:break-word}.nxp-cover h1{font-size:25px}.nxp-big .v{font-size:32px}.nxp-meta{text-align:left}}
+.nxa{font-family:Georgia,"Times New Roman",serif;color:#111827;background:#fff;max-width:900px;margin:0 auto;padding:40px 46px;line-height:1.55;font-size:14px}
+.nxa *{box-sizing:border-box}
+.nxa-top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;border-bottom:3px solid var(--nx,#0b2545);padding-bottom:14px;flex-wrap:wrap}
+.nxa-co{font-family:Inter,system-ui,sans-serif;font-weight:800;letter-spacing:.14em;color:var(--nx,#0b2545);font-size:17px}
+.nxa-co img{max-height:42px}
+.nxa-meta{font-family:Inter,system-ui,sans-serif;font-size:12px;color:#5b6476;text-align:right}
+.nxa h1{font-size:24px;margin:22px 0 4px;text-align:center;letter-spacing:.02em}
+.nxa .sub{text-align:center;color:#5b6476;font-size:13px;margin-bottom:20px}
+.nxa-parties{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px}
+.nxa-parties>div{border:1px solid #e3e6ee;border-radius:10px;padding:12px 14px;font-size:13px}
+.nxa-parties b{display:block;font-size:14.5px}
+.nxa-lbl{font-family:Inter,system-ui,sans-serif;font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:#6b7280;margin-bottom:3px}
+.nxa table{width:100%;border-collapse:collapse;margin:6px 0 4px;table-layout:fixed}
+.nxa td,.nxa th{padding:7px 8px;border-bottom:1px solid #e3e6ee;text-align:left;vertical-align:top;white-space:normal;background:none;font-size:13.5px}
+.nxa th{font-family:Inter,system-ui,sans-serif;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#6b7280}
+.nxa td.r,.nxa th.r{text-align:right;width:120px}
+.nxa tr.tot td{font-weight:700;border-bottom:2px solid #111827}
+.nxa h2{font-size:15.5px;margin:20px 0 6px}
+.nxa p{margin:0 0 8px}
+.nxa-notice{border:1.5px solid #111827;padding:10px 14px;margin:12px 0;font-size:13px}
+.nxa-sig{display:grid;grid-template-columns:1fr 1fr;gap:26px;margin-top:28px}
+.nxa-sig>div{border-top:1.5px solid #111827;padding-top:6px;font-size:12.5px}
+.nxa-sig .who{font-weight:700;font-size:14px}
+.nxa-sig img{max-height:70px;display:block;margin-bottom:4px}
+.nxa-stamp{font-family:Inter,system-ui,sans-serif;font-size:11.5px;color:#047857}
+@media(max-width:640px){.nxa{padding:24px 18px}.nxa-parties,.nxa-sig{grid-template-columns:1fr}.nxa-meta{text-align:left}.nxa td.r,.nxa th.r{width:96px}}
+@media print{.nxa{padding:0;max-width:none}.nxa h2{break-after:avoid}.nxa-sig{break-inside:avoid}}
 @media print{.nxp{box-shadow:none;border-radius:0;max-width:none}.nxp-cover,.nxp-save>div,.nxp-spec,.nxp-big,.nxp-po.rec,.nxp-steps>div,.nxp-foot{-webkit-print-color-adjust:exact;print-color-adjust:exact}.nxp-card,.nxp-sec{break-inside:avoid}}`;
   function css() { if (document.getElementById('nxp-css')) return; const s = document.createElement('style'); s.id = 'nxp-css'; s.textContent = CSS; document.head.appendChild(s); }
 
@@ -132,5 +159,35 @@
       <div class="nxp-foot"><span><b>${esc(co.name || 'Nexis Power')}</b>${co.license ? ' · ' + esc(co.license) : ''}</span><span>${[co.phone, co.email, b.web || 'nexispower.com'].filter(Boolean).map(esc).join(' · ')}</span></div>
     </div>`;
   }
-  window.NexisProposal = { html, money: m0, money2: m2 };
+
+  // Contrato (Home Improvement Agreement) generado desde la propuesta. o.signed = { name, at, image? }
+  function agreement(p, o) {
+    css(); p = p || {}; o = o || {};
+    const co = o.company || {}, cu = o.customer || {}, b = p.brand || {}, a = p.agreement || {}, sg = o.signed, csg = o.contractorSigned;
+    const style = `${b.color ? `--nx:${esc(b.color)};` : ''}`;
+    const addr = [cu.address, [cu.city, cu.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const svc = p.services || [], bal = Math.max(0, n(p.total) - n(p.deposit));
+    return `<div class="nxa" style="${style}">
+      <div class="nxa-top"><div class="nxa-co">${b.logo ? `<img src="${esc(b.logo)}" alt="${esc(co.name || '')}">` : esc((co.name || 'Nexis Power').toUpperCase())}</div>
+        <div class="nxa-meta">${esc(co.address || '')}<br>${[co.phone, co.email].filter(Boolean).map(esc).join(' · ')}<br>${esc(co.license || '')}${a.hic ? ` · MA HIC Reg. #${esc(a.hic)}` : ''}</div></div>
+      <h1>${esc(a.title || 'Home Improvement Agreement')}</h1>
+      <div class="sub">Agreement for Proposal ${esc(o.number || '')} · ${fD(sg ? sg.at : o.date)}</div>
+      <div class="nxa-parties"><div><div class="nxa-lbl">Contractor</div><b>${esc(co.name || '')}</b>${esc(co.address || '')}<br>${esc(co.phone || '')}${co.email ? ' · ' + esc(co.email) : ''}</div>
+        <div><div class="nxa-lbl">Customer (Owner)</div><b>${esc(cu.name || '')}</b>${esc(addr)}<br>${[cu.phone, cu.email].filter(Boolean).map(esc).join(' · ')}</div></div>
+      <div class="nxa-lbl">Project address</div><p><b>${esc(addr || 'As listed above')}</b></p>
+      <h2>Work and contract price</h2>
+      <table><thead><tr><th>Work</th><th class="r">Price</th></tr></thead><tbody>
+        ${svc.map(x => `<tr><td><b>${esc(x.title)}</b><br><span style="color:#5b6476">${esc(x.headline || '')}</span></td><td class="r">${m2(x.price)}</td></tr>`).join('')}
+        ${n(p.discount) ? `<tr><td>${esc(p.discountLabel || 'Discount')}</td><td class="r">−${m2(p.discount)}</td></tr>` : ''}
+        <tr class="tot"><td>Contract price</td><td class="r">${m2(p.total)}</td></tr>
+        ${n(p.deposit) ? `<tr><td>Deposit due at signing</td><td class="r">${m2(p.deposit)}</td></tr><tr><td>Balance due at substantial completion</td><td class="r">${m2(bal)}</td></tr>` : ''}
+      </tbody></table>
+      ${n(p.rebate) ? `<p style="font-size:12.5px;color:#5b6476">Estimated rebates of ${m0(p.rebate)} are not deducted from the contract price; they are paid by the program and are not guaranteed.</p>` : ''}
+      ${(a.sections || []).map(([t, x], i) => `<h2>${i + 1}. ${esc(t)}</h2>${String(x || '').split(/\n{2,}/).map(par => /^NOTICE/i.test(par) ? `<div class="nxa-notice">${esc(par)}</div>` : `<p>${esc(par)}</p>`).join('')}`).join('')}
+      <div class="nxa-sig">
+        <div>${sg ? `${sg.image ? `<img src="${esc(sg.image)}" alt="Signature">` : ''}<div class="who">${esc(sg.name)}</div><div class="nxa-stamp">✓ Signed electronically ${fD(sg.at)}${sg.time ? ' · ' + esc(sg.time) : ''}</div>` : '<div style="height:44px"></div>'}<div>Customer (Owner) signature${sg ? '' : ' and date'}</div></div>
+        <div>${csg ? `<div class="who">${esc(csg)}</div><div class="nxa-stamp">For ${esc(co.name || '')}</div>` : `<div class="who">${esc(co.name || '')}</div>`}<div>Contractor — authorized representative</div></div>
+      </div></div>`;
+  }
+  window.NexisProposal = { html, agreement, money: m0, money2: m2 };
 })();

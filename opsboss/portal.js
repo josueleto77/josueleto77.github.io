@@ -54,7 +54,7 @@ function renderEstimate() {
     ${r.notes ? `<p style="white-space:pre-wrap;background:#f8fafc;border-radius:10px;padding:12px">${esc(r.notes)}</p>` : ''}
     ${num(c.apr) && num(c.term) ? `<p class="small muted">*Estimated monthly payment over ${c.term} months at ${c.apr}% APR, subject to credit approval.</p>` : ''}
   </div>`}
-  ${expired ? `<div class="pcard"><p>This estimate has expired. Call us at <b>${esc(c.phone)}</b> and we’ll be glad to update it.</p></div>` : `
+  ${prop && !expired ? `<div class="pcard noprint" style="text-align:center"><h2 style="margin-top:0">Ready to move forward?</h2><p class="muted">Review your agreement and sign it online — it takes about a minute.</p><button class="btn ok bigbtn" id="toAgree" style="max-width:380px;margin:0 auto">✍ Sign Agreement</button><div style="margin-top:14px"><button class="btn ghost sm" id="declineBtn">Not interested / decline</button></div></div>` : expired ? `<div class="pcard"><p>This estimate has expired. Call us at <b>${esc(c.phone)}</b> and we’ll be glad to update it.</p></div>` : `
   <div class="pcard noprint" id="approveCard">
     <h2>Approve "${esc(opt.name)}" — ${money2(t)}</h2>
     ${dep ? `<p class="muted">Approving creates a deposit of <b>${money2(dep)}</b>${r.proposal ? '' : ` (${num(r.deposit)}%)`} to reserve your project.</p>` : '<p class="muted">Sign below to approve this work.</p>'}
@@ -68,7 +68,8 @@ function renderEstimate() {
     <div style="text-align:center;margin-top:14px"><button class="btn ghost sm" id="declineBtn">Not interested / decline</button></div>
   </div>`}` + footer();
   root.querySelectorAll('[data-opt]').forEach(b => b.onclick = () => { sel = +b.dataset.opt; renderEstimate(); document.querySelector('#approveCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
-  if (!expired) wireSignature();
+  if (prop && !expired) { $('#toAgree').onclick = () => { renderAgreement(); window.scrollTo(0, 0); }; wireDecline(); }
+  else if (!expired) wireSignature();
 }
 function wireSignature() {
   const cv = $('#sig'), ctx = cv.getContext('2d');
@@ -91,19 +92,44 @@ function wireSignature() {
     const btn = $('#approveBtn'); btn.disabled = true; btn.textContent = 'Processing…';
     const { data: res, error } = await sb.rpc('opsboss_portal_approve', { p_token: token, p_option: sel, p_name: name, p_signature: out.toDataURL('image/png') });
     if (error || res?.error) {
-      btn.disabled = false; btn.textContent = '✓ Approve and sign';
+      btn.disabled = false; btn.textContent = btn.dataset.label || '✓ Approve and sign';
       const m = { expired: 'This estimate has expired.', already: 'This estimate was already approved.', closed: 'This estimate is no longer available.', invalid: 'This link is no longer valid.' }[res?.error] || 'Something went wrong. Please try again or call us.';
       err.innerHTML = `<div class="err">${m}</div>`; return;
     }
     await load();
   };
-  $('#declineBtn').onclick = async () => {
+  wireDecline();
+}
+function wireDecline() {
+  const b = $('#declineBtn'); if (!b) return;
+  b.onclick = async () => {
     const reason = prompt('Would you tell us why? (optional)') ;
     if (reason === null) return;
     const { data: res, error } = await sb.rpc('opsboss_portal_decline', { p_token: token, p_reason: reason });
     if (error || res?.error) { alert('Could not save your answer. Please try again.'); return; }
     await load();
   };
+}
+// Contrato: se abre desde “Sign Agreement” al final de la propuesta.
+function agrCtx(signed) { const r = data.record; return { company: data.company, customer: data.customer, number: r.number, date: new Date().toISOString(), validUntil: r.validUntil, signed }; }
+function renderAgreement() {
+  const r = data.record, c = data.company;
+  const total = (r.proposal || {}).total, dep = (r.proposal || {}).deposit;
+  root.innerHTML = `<div class="ptop noprint"><button class="btn sm" id="backProp">← Back to proposal</button><button class="btn sm" onclick="window.print()">⎙ Print / PDF</button></div>
+  <div class="pcard" style="padding:0;overflow:hidden">${window.NexisProposal.agreement(r.proposal, agrCtx(null))}</div>
+  <div class="pcard noprint" id="approveCard">
+    <h2>Sign your agreement — ${money2(total)}</h2>
+    ${num(dep) ? `<p class="muted">After you sign, you’ll be able to pay the <b>${money2(dep)}</b> deposit to reserve your project.</p>` : ''}
+    <label class="f" style="margin-bottom:12px">Full legal name<input class="inp" id="sname" autocomplete="name" value="${esc(data.customer.name || '')}"></label>
+    <div class="small muted" style="margin-bottom:6px">Sign with your finger or mouse:</div>
+    <canvas class="sig" id="sig"></canvas>
+    <div class="row2" style="justify-content:space-between;margin:6px 0 14px"><button class="btn sm ghost" id="sigClear">Clear signature</button><span class="small muted" id="sigHint">Signature required</span></div>
+    <label class="check" style="align-items:flex-start"><input type="checkbox" id="agree"><span class="small">I have read the Proposal and this Agreement, including my right to cancel within three business days, and I agree to its terms. I authorize ${esc(c.name)} to perform the work described and agree that my electronic signature is as valid as a handwritten one.</span></label>
+    <button class="btn ok bigbtn mt" id="approveBtn" data-label="✍ Sign Agreement">✍ Sign Agreement</button>
+    <div id="aerr"></div>
+  </div>` + footer();
+  $('#backProp').onclick = () => { renderEstimate(); window.scrollTo(0, 0); };
+  wireSignature();
 }
 // Propuesta con la marca de Nexis Power (si el estimado se hizo con el Proposal builder).
 function propHTML() {
@@ -112,6 +138,13 @@ function propHTML() {
 }
 function renderApproved() {
   const r = data.record, c = data.company, opt = (r.options || [])[r.selected ?? 0];
+  if (r.proposal && window.NexisProposal) {
+    root.innerHTML = `<div class="ptop noprint" style="justify-content:flex-end"><button class="btn sm" onclick="window.print()">⎙ Print / PDF</button></div>
+    <div class="pcard done noprint"><div class="ic">✓</div><h2>Agreement signed!</h2><p class="muted">Signed by ${esc(r.signedBy || '')} on ${fDate(r.signedAt)}. A copy of your signed agreement is below — print or save it as a PDF for your records.</p>
+    ${data.depositToken ? `<a class="btn primary bigbtn" style="max-width:380px;margin:12px auto 0" href="?t=${esc(data.depositToken)}">Pay deposit to reserve your project →</a>` : `<p>We’ll be in touch soon to schedule. Questions? Call <b>${esc(c.phone)}</b>.</p>`}</div>
+    <div class="pcard" style="padding:0;overflow:hidden">${window.NexisProposal.agreement(r.proposal, agrCtx({ name: r.signedBy, at: r.signedAt }))}</div>` + footer();
+    return;
+  }
   root.innerHTML = header() + `<div class="pcard done"><div class="ic">✓</div><h2>Project approved!</h2><p class="muted">${esc(r.title)}${opt ? ` — <b>${esc(opt.name)}</b> option, ${money2(total(opt.items))}` : ''}<br>Signed by ${esc(r.signedBy || '')} on ${fDate(r.signedAt)}.</p>
   ${data.depositToken ? `<a class="btn primary bigbtn" style="max-width:380px;margin:12px auto 0" href="?t=${esc(data.depositToken)}">View and pay deposit →</a>` : `<p>We’ll be in touch soon to schedule. Questions? Call <b>${esc(c.phone)}</b>.</p>`}</div>` + (opt ? `<div class="pcard"><h3 style="margin-top:0">Summary</h3>${itemsTable(opt.items)}</div>` : '') + footer();
 }
