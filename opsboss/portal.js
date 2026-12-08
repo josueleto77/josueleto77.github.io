@@ -41,22 +41,23 @@ function renderEstimate() {
   sel = Math.min(sel, opts.length - 1);
   const opt = opts[sel], t = total(opt.items), dep = t * num(r.deposit) / 100;
   const best = opts.length > 1 ? opts.length - 1 : -1;
-  root.innerHTML = header() + `
-  <div class="pcard">
+  const prop = propHTML();
+  root.innerHTML = (prop ? `<div class="ptop noprint" style="justify-content:flex-end"><button class="btn sm" onclick="window.print()">⎙ Print / PDF</button></div>` + prop : header()) + `
+  ${prop && opts.length === 1 ? '' : `<div class="pcard">
     <div class="small muted">Estimate ${esc(r.number)} · ${DIV[r.division] || ''} · ${fDate(r.createdAt)}</div>
     <h2>${esc(r.title)}</h2>
     ${r.validUntil ? `<div class="small ${expired ? '' : 'muted'}" style="${expired ? 'color:#dc2626;font-weight:600' : ''}">${expired ? 'This estimate expired on ' : 'Valid until '}${fDate(r.validUntil)}</div>` : ''}
     ${opts.length > 1 ? `<p class="muted" style="margin-bottom:0">Choose the option you prefer:</p>` : ''}
     <div class="opts">${opts.map((o, i) => { const ot = total(o.items); return `<button class="opt ${i === sel ? 'on' : ''}" data-opt="${i}">${i === best ? '<span class="badge">Recommended</span>' : ''}<div class="b">${esc(o.name)}</div><div class="pr">${money(ot)}</div>${num(c.apr) && num(c.term) ? `<div class="small muted">or ${money(monthly(ot, num(c.apr), num(c.term)))}/mo financed*</div>` : ''}<div class="small muted">${o.items.length} items</div></button>`; }).join('')}</div>
-    <h3 style="margin:8px 0">Details — ${esc(opt.name)}</h3>
-    ${itemsTable(opt.items)}
+    ${prop ? '' : `<h3 style="margin:8px 0">Details — ${esc(opt.name)}</h3>
+    ${itemsTable(opt.items)}`}
     ${r.notes ? `<p style="white-space:pre-wrap;background:#f8fafc;border-radius:10px;padding:12px">${esc(r.notes)}</p>` : ''}
     ${num(c.apr) && num(c.term) ? `<p class="small muted">*Estimated monthly payment over ${c.term} months at ${c.apr}% APR, subject to credit approval.</p>` : ''}
-  </div>
+  </div>`}
   ${expired ? `<div class="pcard"><p>This estimate has expired. Call us at <b>${esc(c.phone)}</b> and we’ll be glad to update it.</p></div>` : `
   <div class="pcard noprint" id="approveCard">
     <h2>Approve "${esc(opt.name)}" — ${money2(t)}</h2>
-    ${dep ? `<p class="muted">Approving creates a deposit of <b>${money2(dep)}</b> (${num(r.deposit)}%) to reserve your project.</p>` : '<p class="muted">Sign below to approve this work.</p>'}
+    ${dep ? `<p class="muted">Approving creates a deposit of <b>${money2(dep)}</b>${r.proposal ? '' : ` (${num(r.deposit)}%)`} to reserve your project.</p>` : '<p class="muted">Sign below to approve this work.</p>'}
     <label class="f" style="margin-bottom:12px">Full name<input class="inp" id="sname" autocomplete="name" value="${esc(data.customer.name || '')}"></label>
     <div class="small muted" style="margin-bottom:6px">Sign with your finger or mouse:</div>
     <canvas class="sig" id="sig"></canvas>
@@ -103,6 +104,11 @@ function wireSignature() {
     if (error || res?.error) { alert('Could not save your answer. Please try again.'); return; }
     await load();
   };
+}
+// Propuesta con la marca de Nexis Power (si el estimado se hizo con el Proposal builder).
+function propHTML() {
+  const r = data.record; if (!r.proposal || !window.NexisProposal) return '';
+  return `<div style="margin-bottom:16px">${window.NexisProposal.html(r.proposal, { company: data.company, customer: data.customer, number: r.number, date: r.createdAt, validUntil: r.validUntil })}</div>`;
 }
 function renderApproved() {
   const r = data.record, c = data.company, opt = (r.options || [])[r.selected ?? 0];

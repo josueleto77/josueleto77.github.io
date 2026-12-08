@@ -149,6 +149,7 @@ begin
     out := out || jsonb_build_object('depositToken', v_dep_token, 'record', jsonb_build_object(
       'number', r->'number', 'title', r->'title', 'division', r->'division', 'status', r->'status', 'createdAt', r->'createdAt', 'validUntil', r->'validUntil',
       'notes', r->'notes', 'deposit', r->'deposit', 'selected', r->'selected', 'signedBy', r->'signedBy', 'signedAt', r->'signedAt',
+      'proposal', r->'proposal'->'pub',
       'options', (select coalesce(jsonb_agg(jsonb_build_object('name', o->'name', 'items', opsboss_private.strip_items(o->'items')) order by ord), '[]'::jsonb)
                   from jsonb_array_elements(coalesce(r->'options', '[]'::jsonb)) with ordinality as t(o, ord))));
   else
