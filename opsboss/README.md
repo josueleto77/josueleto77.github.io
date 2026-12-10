@@ -292,6 +292,7 @@ Prueba: `node opsboss/tests/proposal.js`.
   - Un producto se usa cuando su texto de *match* aparece en el material de techo, en el modelo de panel o inversor, o en la marca de HVAC.
   - Vienen cargados GAF Timberline HDZ®, Enphase IQ8 y Mitsubishi Hyper-Heat.
   - Se conservan los logos de marca (GAF). Las fotos de portada, del producto y del equipo son propias (`img/proposal/roof-cover.jpg`, `roof-shingle-detail.jpg`, `job-roof-crew.jpg`), no las del PDF. Un producto puede tener `cover` (foto de portada) además de `photo`.
+  - Solar y HVAC tienen lo mismo: portada (`solar-cover.jpg`, `hvac-cover.jpg`), foto de producto (`solar-microinverter.jpg` para Enphase, `hvac-outdoor-winter.jpg` para Mitsubishi) y foto del equipo de trabajo por servicio (`job-solar-crew.jpg`, `job-hvac-tech.jpg`). En Company profile hay una foto y caption por división (roofing, solar, HVAC); el proposal usa la del primer servicio.
   - Para otras marcas (Midea, Fujitsu, paneles…) usen "+ HVAC brand" y suban las fotos oficiales del fabricante.
 
 ### Rendimiento

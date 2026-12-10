@@ -263,6 +263,7 @@
 .nxd-inside{border-top:1px solid var(--line);margin-top:22px;padding-top:14px;color:var(--mut);font-size:13px}
 .nxd-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px}
 .nxd-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.nxd-tiles.nxd-4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .nxd-tile{background:var(--tint);padding:14px 16px;border-radius:14px}
 .nxd-tile .nxd-mono{color:var(--ac);font-size:10px}
 .nxd-tile b{display:block;font-size:20px;margin-top:4px;letter-spacing:-.02em;font-weight:800;color:var(--dk)}
@@ -376,7 +377,7 @@
 .nxd-save b{display:block;font-size:21px;color:#05603a;font-weight:800}
 .nxd-notes{background:var(--soft);border-radius:14px;padding:14px 16px;font-size:14px;white-space:pre-wrap;margin-top:12px}
 @media(max-width:700px){.nxd{gap:14px;font-size:14.5px}.nxd-pg{padding:24px 18px 16px;border-radius:16px}.nxd-cover{padding:0}.nxd-cover .ph{height:250px}.nxd-cover .ph .nxd-hd{left:16px;right:16px;top:16px}.nxd-cover .bd{margin:-60px 12px 16px;padding:22px 18px 16px}.nxd-cover h1{font-size:30px}.nxd-sh{grid-template-columns:auto minmax(0,1fr)}.nxd-sh .sub{grid-column:1/-1;text-align:left;max-width:none}.nxd-sh h2{font-size:23px}.nxd-sh .num{width:40px;height:40px}
-.nxd-sum,.nxd-meta,.nxd-2,.nxd-revs,.nxd-inc,.nxd-steps,.nxd-price,.nxd-big,.nxd-chk,.nxd-dark ul{grid-template-columns:minmax(0,1fr)}.nxd-3,.nxd-save{grid-template-columns:repeat(2,minmax(0,1fr))}.nxd-lines td:last-child{width:100px}.nxd-lines td{overflow-wrap:anywhere;padding:10px}
+.nxd-sum,.nxd-meta,.nxd-2,.nxd-revs,.nxd-inc,.nxd-steps,.nxd-price,.nxd-big,.nxd-chk,.nxd-dark ul{grid-template-columns:minmax(0,1fr)}.nxd-3,.nxd-save,.nxd-tiles.nxd-4{grid-template-columns:repeat(2,minmax(0,1fr))}.nxd-lines td:last-child{width:100px}.nxd-lines td{overflow-wrap:anywhere;padding:10px}
 .nxd-prod{grid-template-columns:72px minmax(0,1fr);gap:14px;padding:16px}.nxd-prod .lg{width:72px;height:72px}.nxd-layers>div{grid-template-columns:34px minmax(0,1fr);gap:4px 12px}.nxd-layers span:last-child{grid-column:2}.nxd-dark,.nxd-cta{grid-template-columns:1fr}.nxd-dark img{display:none}.nxd-war.hasyr{grid-template-columns:1fr}.nxd-hd .nxd-mono{display:none}.nxd-ft span:first-child{display:none}}
 @media print{@page{size:letter;margin:.35in}.nxd{max-width:none;gap:0;font-size:13.5px}.nxd-pg{box-shadow:none;border-radius:0;break-after:page;page-break-after:always;padding:0 4px;min-height:10.2in}.nxd-pg:last-child{break-after:auto;page-break-after:auto}.nxd-cover{background:#fff}.nxd-cover .bd{box-shadow:0 0 0 1px var(--line)}.nxd *{-webkit-print-color-adjust:exact;print-color-adjust:exact}.nxd-layers,.nxd-war,.nxd-inc>div,.nxd-rev,.nxd-big>div,.nxd-step,.nxd-dark{break-inside:avoid}}`;
   const LOGO_MK = '<svg viewBox="0 0 32 32"><path d="M9 22V10h6.5a4 4 0 0 1 0 8H12" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="22" cy="21" r="3" fill="#fbbf24"/></svg>';
@@ -427,7 +428,7 @@
       pages.push(`<div class="nxd-pg">${H1('Your ' + (s.noun || (s.short || '').toLowerCase()), s.pageTitle || s.title, addr)}
         ${pr.name ? `<div class="nxd-prod"><div class="lg">${safeUrl(pr.logo) ? `<img src="${safeUrl(pr.logo)}" alt="${esc(pr.brand || '')}">` : ''}<div><div class="nxd-mono">${esc(pr.kind || '')}</div><div>${esc(pr.brand || '')}</div></div></div><div><h4>${esc([pr.brand, pr.name].filter(Boolean).join(' '))}</h4>${pr.desc ? `<p>${esc(pr.desc)}</p>` : ''}</div></div>` : `<p>${esc(s.headline || '')}</p>`}
         ${safeUrl(pr.photo) && safeUrl(pr.photo) !== safeUrl(p.hero) ? `<div class="nxd-prodph"><img src="${safeUrl(pr.photo)}" alt="${esc(pr.name || '')}"></div>` : ''}
-        ${(s.stats || []).length ? `<div class="nxd-tiles nxd-3">${s.stats.slice(0, 6).map(tile).join('')}</div>` : (s.specs || []).length ? `<div class="nxd-tiles nxd-3">${s.specs.map(([l, v]) => tile([l, v])).join('')}</div>` : ''}
+        ${(s.stats || []).length ? `<div class="nxd-tiles ${s.stats.length === 4 ? 'nxd-4' : 'nxd-3'}">${s.stats.slice(0, 6).map(tile).join('')}</div>` : (s.specs || []).length ? `<div class="nxd-tiles nxd-3">${s.specs.map(([l, v]) => tile([l, v])).join('')}</div>` : ''}
         ${eq.length ? `<h3>Your equipment</h3><div class="nxd-eq">${eq.map(x => `<div><div class="im" style="${bg(x.img)}"></div><div class="b"><div class="nxd-mono">${esc(x.label || '')}</div><strong>${esc(x.name)}</strong>${x.spec ? `<span style="color:var(--mut)">${esc(x.spec)}</span>` : ''}</div></div>`).join('')}</div>` : ''}
         ${(s.layers || []).length ? `<h3>${esc(s.layersTitle || 'How it’s built')}</h3><div class="nxd-layers">${s.layers.map(([t, d], i) => `<div><span class="nxd-mono n">${String(i + 1).padStart(2, '0')}</span><b>${esc(t)}</b><span>${esc(d)}</span></div>`).join('')}</div>${s.layersNote ? `<div class="nxd-note">${esc(s.layersNote)}</div>` : ''}` : ''}
         ${s.savings ? `<div class="nxd-save">${s.savings.map(([l, v]) => `<div><div class="nxd-mono">${esc(l)}</div><b>${esc(v)}</b></div>`).join('')}</div>` : ''}</div>`);

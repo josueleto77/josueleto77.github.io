@@ -5962,7 +5962,7 @@ const PR_DEF = {
   bundle: { per: 500, max: 1000 }, discountCapPct: 5,
   brand: { color: '#0b2545', accent: '#f5a524', logo: '', web: 'nexispower.com' },
   // Fotos del proposal: portada por servicio y equipos. Claves planas; las de marca son hvac.<Marca>.<tipo|out|hero>.
-  photos: { 'hero.solar': 'img/proposal/hero-solar.jpg', 'hero.roofing': 'img/proposal/hero-roofing.jpg', 'hero.hvac': 'img/proposal/hero-hvac.jpg', 'solar.panel': 'img/proposal/eq-panel.jpg', 'solar.inverter': 'img/proposal/eq-inverter.jpg', 'solar.battery': 'img/proposal/eq-battery.jpg', 'roofing.material': '', 'hvac.w': 'img/proposal/eq-indoor.jpg', 'hvac.out': 'img/proposal/eq-outdoor.jpg' },
+  photos: { 'hero.solar': 'img/proposal/solar-cover.jpg', 'hero.roofing': 'img/proposal/hero-roofing.jpg', 'hero.hvac': 'img/proposal/hvac-cover.jpg', 'solar.panel': 'img/proposal/eq-panel.jpg', 'solar.inverter': 'img/proposal/eq-inverter.jpg', 'solar.battery': 'img/proposal/eq-battery.jpg', 'roofing.material': '', 'hvac.w': 'img/proposal/eq-indoor.jpg', 'hvac.out': 'img/proposal/eq-outdoor.jpg' },
   solar: { floor: 3.10, ppw: 3.50, panelW: 440, panelModel: 'JA Solar JAM54D41 440 W all-black', inverter: 'Enphase IQ8+ microinverters', battery: 'Enphase IQ Battery 10C', batteryPrice: 15000, deposit: 2000, prodPerKw: 1150, rate: 0.30, escalation: 3, apr: 7.99, termYears: 25,
     warranty: '25-year Enphase microinverter warranty and 25-year panel product & performance warranty from the manufacturers, plus Nexis Power workmanship warranty.' },
   roofing: { waste: 10, cost: 450, band: 50, deposit: 1000, materials: [['GAF Timberline HDZ architectural shingles', 700, 643]], tiers: [[40, 13.5], [35, 10], [0, 8]],
@@ -6502,6 +6502,8 @@ const CO_DEF = {
   creds: 'Fully licensed and fully insured. All electrical work is done by licensed electricians and Master Electricians.',
   lic: 'MA HIC #209646 · CSL CS-106943 · Master Electrician 8785 A1 · Mass Save HPIN installer',
   photo: 'img/proposal/job-roof-crew.jpg', photoCap: 'Our crew · new shingles going on',
+  photoSolar: 'img/proposal/job-solar-crew.jpg', photoSolarCap: 'Our crew · panels going on in Massachusetts',
+  photoHvac: 'img/proposal/job-hvac-tech.jpg', photoHvacCap: 'Our technician · cold-climate heat pump install',
   reviews: '“One team did our roof and solar together. One timeline, one warranty, no finger-pointing.” | James P. | South Shore, MA | Roof + solar\n“They handled the rebates and the town permit start to finish. Approved and installed in about six weeks.” | Diane M. | Hingham, MA |',
   workRoofing: '10', workSolar: '', workHvac: '',
 };
@@ -6516,7 +6518,7 @@ const LIB_DEF = [
     mfg: { brand: 'GAF', title: 'GAF Lifetime Limited Warranty with Smart Choice® Protection', body: 'Your Timberline HDZ® shingles carry GAF’s standard limited warranty against manufacturing defects. It comes with the product, so no registration or contractor certification is needed. For the first 10 years, GAF supplies replacement shingles and accessories and pays reasonable labor to install them.',
       bullets: ['Lifetime coverage for the original owner of a single-family home (40 years otherwise)', '10-year Smart Choice® Protection: materials and labor, not prorated', 'WindProven™: 15 years, no maximum wind speed, with qualifying GAF accessories', 'StainGuard Plus™: 25 years against algae discoloration, where labeled'] },
     warr: [['GAF shingles · manufacturing defects', 'Lifetime limited'], ['GAF Smart Choice® (materials + labor)', 'First 10 years'], ['GAF WindProven™ wind', '15 years, no max speed*'], ['GAF StainGuard Plus™ algae', '25 years*']] },
-  { key: 'enphase-iq8', match: 'Enphase IQ8', div: 'solar', brand: 'Enphase', name: 'IQ8 Microinverters', kind: 'Inverter', logo: '', photo: '',
+  { key: 'enphase-iq8', match: 'Enphase IQ8', div: 'solar', brand: 'Enphase', name: 'IQ8 Microinverters', kind: 'Inverter', logo: '', photo: 'img/proposal/solar-microinverter.jpg',
     desc: 'Enphase IQ8 microinverters convert power at every panel, so one shaded or dirty panel doesn’t pull down the rest of the system, and you can watch each panel’s production in the Enphase App.',
     why: { title: 'Why Enphase', sub: 'IQ8 Microinverters', kicker: 'Microinverter technology', head: 'A small inverter under every panel, not one big box on the wall',
       body: 'Each panel gets its own IQ8 microinverter. If one panel is shaded or has an issue, the others keep producing at full power, and there is no single central inverter that can take the whole system down.',
@@ -6525,7 +6527,7 @@ const LIB_DEF = [
       foot: 'Source: enphase.com. See Enphase’s limited warranty for complete coverage and restrictions.' },
     mfg: { brand: 'Enphase', title: 'Enphase 25-year limited warranty', body: 'Your IQ8 microinverters are covered by Enphase’s 25-year limited warranty.', bullets: [] },
     warr: [['Enphase IQ8 microinverters', '25 years']] },
-  { key: 'mitsubishi', match: 'Mitsubishi', div: 'hvac', brand: 'Mitsubishi Electric', name: 'Hyper-Heat heat pumps', kind: 'Heat pump', logo: '', photo: '',
+  { key: 'mitsubishi', match: 'Mitsubishi', div: 'hvac', brand: 'Mitsubishi Electric', name: 'Hyper-Heat heat pumps', kind: 'Heat pump', logo: '', photo: 'img/proposal/hvac-outdoor-winter.jpg',
     desc: 'Ductless and ducted heat pumps from Mitsubishi Electric that heat and cool your home room by room, with inverter-driven compressors that adjust their speed instead of switching on and off.',
     why: { title: 'Why Mitsubishi Electric', sub: 'Hyper-Heat (H2i®) technology', kicker: 'Hyper-Heat technology', head: 'Built for New England winters',
       body: 'Mitsubishi Electric Hyper-Heat (H2i®) outdoor units are designed to keep heating your home on the coldest days, while the same system cools in summer.',
@@ -6596,6 +6598,8 @@ function propV2(q, c, pub) {
   }
   if (pub.services.length === 1 || !pub.hero) pub.hero = hero || pub.hero;
   else if (pub.services[0].div === 'roofing') pub.hero = hero;
+  { const d0 = pub.services[0] && pub.services[0].div, k = d0 === 'solar' ? 'photoSolar' : d0 === 'hvac' ? 'photoHvac' : '';
+    if (k && phAbs(C[k])) { pub.co.photo = phAbs(C[k]); pub.co.photoCap = fillCo(C[k + 'Cap'] || '', coName); } }
   pub.equipment = (pub.equipment || []).filter(x => x.div !== 'roofing');
   pub.steps = pub.services.length === 1 ? STEPS2[pub.services[0].div] : [['Sign & schedule', 'E-sign your agreement; your deposit holds your dates and price.'], ['Site visit', 'We confirm measurements and placement for every part of the project.'], ['Permits & materials', 'We pull permits and order your materials.'], ['Install', 'One team installs each part of your project in the right order.'], ['Walkthrough', 'Final walkthrough, warranty documents and turn-on.']];
   pub.payNote = pub.deposit ? 'Pay the deposit by card or ACH when you sign; the balance is due when the job is complete. Financing is subject to credit approval.' : '';
@@ -6615,7 +6619,7 @@ qbPricing = () => { const T = brandTheme(), C = coProfile(), L = libAll();
   return `<div class="card mb"><div class="card-h"><h3>Proposal branding</h3><button class="btn sm" data-act="pvPreview">👁 Preview a sample proposal</button></div><div class="card-b"><p class="small muted" style="margin-top:0">Logo and colors on every proposal. Each account can use its own brand; leave the logo empty to use the ${esc(THEME_DEF.name)} wordmark.</p><div class="qb-grid">
     ${pf('theme.name', 'Brand name (wordmark)', T.name)}${pf('theme.accent', 'Accent color', T.accent, 'color')}${pf('theme.dark', 'Dark color', T.dark, 'color')}${pf('theme.highlight', 'Highlight color', T.highlight, 'color')}${imgField('theme.logo', 'Logo (PNG with transparent background)', T.logo)}</div></div></div>
   <div class="card mb"><div class="card-h"><h3>Company profile (“Why us” page)</h3></div><div class="card-b"><p class="small muted" style="margin-top:0">Use {company} for your company name. Stats: one per line as <code>LABEL | value | detail</code>. Reviews: <code>quote | name | town | tag</code>.</p><div class="qb-grid">
-    ${pf('profile.headline', 'Headline', C.headline)}${pf('profile.place', 'Location line', C.place)}${pf('profile.intro', 'Intro paragraph', C.intro, 'area')}${pf('profile.stats', 'Stats (up to 4)', C.stats, 'area')}${pf('profile.creds', 'Credentials', C.creds, 'text', true)}${pf('profile.lic', 'Licenses line', C.lic, 'text', true)}${imgField('profile.photo', 'Job photo', C.photo)}${pf('profile.photoCap', 'Photo caption', C.photoCap, 'text', true)}${pf('profile.reviews', 'Reviews', C.reviews, 'area')}
+    ${pf('profile.headline', 'Headline', C.headline)}${pf('profile.place', 'Location line', C.place)}${pf('profile.intro', 'Intro paragraph', C.intro, 'area')}${pf('profile.stats', 'Stats (up to 4)', C.stats, 'area')}${pf('profile.creds', 'Credentials', C.creds, 'text', true)}${pf('profile.lic', 'Licenses line', C.lic, 'text', true)}${imgField('profile.photo', 'Job photo — roofing', C.photo)}${pf('profile.photoCap', 'Photo caption — roofing', C.photoCap, 'text', true)}${imgField('profile.photoSolar', 'Job photo — solar', C.photoSolar)}${pf('profile.photoSolarCap', 'Photo caption — solar', C.photoSolarCap, 'text', true)}${imgField('profile.photoHvac', 'Job photo — HVAC', C.photoHvac)}${pf('profile.photoHvacCap', 'Photo caption — HVAC', C.photoHvacCap, 'text', true)}${pf('profile.reviews', 'Reviews', C.reviews, 'area')}
     ${pf('profile.workRoofing', 'Workmanship warranty — roofing (years)', C.workRoofing)}${pf('profile.workSolar', 'Workmanship warranty — solar (years)', C.workSolar)}${pf('profile.workHvac', 'Workmanship warranty — HVAC (years)', C.workHvac)}</div></div></div>
   <div class="card mb"><div class="card-h"><h3>Product library</h3></div><div class="card-b"><p class="small muted" style="margin-top:0">Real product photos and brand logos for the materials you sell. A product is used when its “match” text appears in the roofing material, panel/inverter model or HVAC brand. Upload official photos from each manufacturer’s dealer marketing kit.</p>
     ${L.map((x, i) => { const base = x.custom ? `lib._custom.${i - LIB_DEF.length}` : `lib.${x.key}`; return `<details class="mt"><summary class="b">${esc([x.brand, x.name].filter(Boolean).join(' ') || x.match)} <span class="small muted">· ${esc(DIV[x.div] ? DIV[x.div].name : 'Any')} · matches “${esc(x.match)}”</span></summary><div class="qb-grid mt">

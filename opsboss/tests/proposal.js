@@ -74,7 +74,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
     const ok = await Promise.all(srcs.map(loads));
     return { heroOk: hero ? await loads(hero) : false, hero, cards: eq.map(c => c.textContent), loaded: ok.filter(Boolean).length, total: srcs.length, gafLogo: !!document.querySelector('.nxd-prod img[src*="logo-gaf"]') };
   });
-  ok(ph.heroOk && /hero-solar/.test(ph.hero), 'cover shows the solar house photo (first service)');
+  ok(ph.heroOk && /solar-cover/.test(ph.hero), 'cover shows the solar house photo (first service)');
   ok(/Your equipment/.test(v) && ph.cards.some(t => /Solar panels/.test(t) && /JA Solar/.test(t)) && ph.cards.some(t => /Inverters/.test(t)) && /GAF Timberline HDZ®/.test(v) && ph.gafLogo, 'equipment lists the panel and inverter; roof shows the real GAF product and logo');
   ok(ph.cards.some(t => /Indoor · Wall unit/.test(t) && /Mitsubishi/.test(t)) && ph.cards.some(t => /Outdoor unit/.test(t) && /Mitsubishi/.test(t)), 'equipment lists the Mitsubishi indoor and outdoor units');
   ok(ph.total >= 5 && ph.loaded === ph.total, `proposal photos load (${ph.loaded}/${ph.total})`);
