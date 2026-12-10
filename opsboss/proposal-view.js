@@ -282,7 +282,7 @@
 .nxd-rev .w b{color:var(--ink)}
 .nxd-prod{background:var(--soft);border-radius:18px;padding:20px;display:grid;grid-template-columns:96px minmax(0,1fr);gap:20px;align-items:center}
 .nxd-prod .lg{width:96px;height:96px;background:#fff;border-radius:16px;box-shadow:0 2px 8px rgba(16,24,40,.08);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:10px;text-align:center}
-.nxd-prod .lg img{max-width:60px;max-height:46px}
+.nxd-prod .lg img{max-width:80px;max-height:44px;object-fit:contain}
 .nxd-prod .lg .nxd-mono{color:var(--ac);font-size:9px}
 .nxd-prod .lg .nxd-mono+div{font-size:11.5px;font-weight:700;line-height:1.2}
 .nxd-prod h4{margin:0 0 6px;font-size:18px;font-weight:800;color:var(--dk);letter-spacing:-.01em}
@@ -304,7 +304,7 @@
 .nxd-dark ul{margin:10px 0 0;padding:0;list-style:none;font-size:14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 20px}
 .nxd-dark li{padding-left:26px;position:relative}
 .nxd-dark li:before{content:"✓";position:absolute;left:0;top:1px;width:18px;height:18px;border-radius:50%;background:rgba(255,255,255,.18);font-size:11px;display:grid;place-items:center}
-.nxd-dark img{max-width:96px;max-height:96px;background:#fff;border-radius:16px;padding:12px;position:relative;z-index:1}
+.nxd-dark img{max-width:150px;max-height:96px;background:#fff;border-radius:16px;padding:14px 16px;position:relative;z-index:1}
 .nxd-big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}
 .nxd-big>div{border:1px solid var(--line);border-radius:16px;padding:16px 18px;background:#fff}
 .nxd-big b{display:block;color:var(--ac);font-size:23px;letter-spacing:-.02em;line-height:1.15;font-weight:800}
@@ -426,7 +426,7 @@
     svcs.forEach(s => {
       const pr = s.product || {}, eq = eqAll.filter(x => x.div === s.div && x.name);
       pages.push(`<div class="nxd-pg">${H1('Your ' + (s.noun || (s.short || '').toLowerCase()), s.pageTitle || s.title, addr)}
-        ${pr.name ? `<div class="nxd-prod"><div class="lg">${safeUrl(pr.logo) ? `<img src="${safeUrl(pr.logo)}" alt="${esc(pr.brand || '')}">` : ''}<div><div class="nxd-mono">${esc(pr.kind || '')}</div><div>${esc(pr.brand || '')}</div></div></div><div><h4>${esc([pr.brand, pr.name].filter(Boolean).join(' '))}</h4>${pr.desc ? `<p>${esc(pr.desc)}</p>` : ''}</div></div>` : `<p>${esc(s.headline || '')}</p>`}
+        ${pr.name ? `<div class="nxd-prod"><div class="lg">${safeUrl(pr.logo) ? `<img src="${safeUrl(pr.logo)}" alt="${esc(pr.brand || '')}">` : ''}<div><div class="nxd-mono">${esc(pr.kind || '')}</div>${safeUrl(pr.logo) ? '' : `<div>${esc(pr.brand || '')}</div>`}</div></div><div><h4>${esc([pr.brand, pr.name].filter(Boolean).join(' '))}</h4>${pr.desc ? `<p>${esc(pr.desc)}</p>` : ''}</div></div>` : `<p>${esc(s.headline || '')}</p>`}
         ${safeUrl(pr.photo) && safeUrl(pr.photo) !== safeUrl(p.hero) ? `<div class="nxd-prodph"><img src="${safeUrl(pr.photo)}" alt="${esc(pr.name || '')}"></div>` : ''}
         ${(s.stats || []).length ? `<div class="nxd-tiles ${s.stats.length === 4 ? 'nxd-4' : 'nxd-3'}">${s.stats.slice(0, 6).map(tile).join('')}</div>` : (s.specs || []).length ? `<div class="nxd-tiles nxd-3">${s.specs.map(([l, v]) => tile([l, v])).join('')}</div>` : ''}
         ${eq.length ? `<h3>Your equipment</h3><div class="nxd-eq">${eq.map(x => `<div><div class="im" style="${bg(x.img)}"></div><div class="b"><div class="nxd-mono">${esc(x.label || '')}</div><strong>${esc(x.name)}</strong>${x.spec ? `<span style="color:var(--mut)">${esc(x.spec)}</span>` : ''}</div></div>`).join('')}</div>` : ''}
