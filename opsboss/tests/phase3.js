@@ -81,6 +81,12 @@ const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode
   await p.click('[data-act="alertScan"]'); await p.waitForTimeout(300); await p.click('[data-act="alertScan"]'); await p.waitForTimeout(300);
   d = await DB(); const escT = d.tasks.filter(t => t.dedupe === 'esc:task:old1:L3');
   assert(escT.length === 1, `escalation task created once even when the scan runs twice (${escT.length})`);
+  // Regression: an overdue escalation task must not be escalated again (it used to loop into thousands of tasks)
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('opsboss.v1')); d.tasks.forEach(t => { if (t.wf === 'Alert escalation') t.due = '2020-01-01'; }); localStorage.setItem('opsboss.v1', JSON.stringify(d)); });
+  await p.reload(); await p.waitForTimeout(1200); await go('#/alerts');
+  await p.click('[data-act="alertScan"]'); await p.waitForTimeout(300); await p.click('[data-act="alertScan"]'); await p.waitForTimeout(300);
+  d = await DB();
+  assert(!d.tasks.some(t => /^Escalated \([^)]*\): Escalated/.test(t.title)), 'escalation tasks are never escalated again (no loop)');
   // calendar conflict: double-book a tech
   await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('opsboss.v1')); const t = d.techs[0].id; const day = new Date(); day.setDate(day.getDate() + 2); day.setHours(9, 0, 0, 0); const j = (n, h) => ({ id: 'cf' + n, number: 'J-77' + n, customerId: d.customers[0].id, division: 'hvac', title: 'Conflict test ' + n, techIds: [t], start: new Date(day.getTime() + h * 36e5).toISOString(), duration: 3, status: 'scheduled', items: [], checklist: [], photos: [], createdAt: new Date().toISOString() }); d.jobs.push(j(1, 0), j(2, 1)); localStorage.setItem('opsboss.v1', JSON.stringify(d)); });
   await p.reload(); await p.waitForTimeout(1500); await go('#/schedule');
