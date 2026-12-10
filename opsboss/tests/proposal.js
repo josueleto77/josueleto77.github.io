@@ -50,7 +50,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   // Preview modal
   await p.click('[data-act=qbPreview]'); await p.waitForTimeout(300);
   let m = await p.textContent('.modal');
-  ok(/Your home energy upgrade/.test(m) && /Your investment at a glance/.test(m), 'branded customer preview');
+  ok(/HOME PROJECT PROPOSAL/i.test(m) && /Your investment/.test(m) && /Why Nexis Power/.test(m) && /What happens next/.test(m), 'branded customer preview (multi-page proposal)');
   ok(!/\bcommission\b/i.test(m) && !/margin/i.test(m) && !/COGS/.test(m), 'customer view hides commission and margin');
   await p.click('#qbPvSave'); await p.waitForTimeout(400);
   const d = await DB(), e = d.estimates.find(x => x.proposal);
@@ -62,21 +62,24 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   const url = await p.evaluate(() => location.hash);
   ok(url === '#/proposal/' + e.id, 'opens the customer proposal after saving');
   const v = await p.textContent('#view');
-  ok(/What’s included/.test(v) && /Ways to pay/.test(v) && /What happens next/.test(v) && /nexispower\.com/.test(v), 'proposal has included, payment options, next steps and website');
+  ok(/Everything in your project/.test(v) && /Ways to pay/.test(v) && /What happens next/.test(v) && /nexispower\.com/.test(v), 'proposal has included, payment options, next steps and website');
   ok(/HEAT Loan/.test(v) && /Mass Save/.test(v), 'HVAC shows HEAT Loan and Mass Save rebate');
   ok(/tree trimming/.test(v), 'advisor note on the proposal');
   // Cover photo + “Your equipment” with photos matching the brand
   const ph = await p.evaluate(async () => {
-    const cv = document.querySelector('.nxp-cover.hero'), imgs = [...document.querySelectorAll('.nxp-eqc img')];
-    await Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
-    const hero = cv && getComputedStyle(cv).getPropertyValue('--hero');
-    const heroOk = hero ? await new Promise(r => { const m = new Image(); m.onload = () => r(m.naturalWidth > 0); m.onerror = () => r(false); m.src = hero.match(/url\(['"]?(.*?)['"]?\)/)[1]; }) : false;
-    return { heroOk, hero, cards: [...document.querySelectorAll('.nxp-eqc')].map(c => c.textContent), loaded: imgs.filter(i => i.naturalWidth > 0).length, total: imgs.length };
+    const u = el => { const m = el && getComputedStyle(el).backgroundImage.match(/url\(["']?(.*?)["']?\)/); return m ? m[1] : ''; };
+    const loads = src => new Promise(r => { const m = new Image(); m.onload = () => r(m.naturalWidth > 0); m.onerror = () => r(false); m.src = src; });
+    const hero = u(document.querySelector('.nxd-cover .ph')), eq = [...document.querySelectorAll('.nxd-eq>div')];
+    const srcs = [...eq.map(c => u(c.querySelector('.im'))).filter(Boolean), ...[...document.querySelectorAll('.nxd img')].map(i => i.src)];
+    const ok = await Promise.all(srcs.map(loads));
+    return { heroOk: hero ? await loads(hero) : false, hero, cards: eq.map(c => c.textContent), loaded: ok.filter(Boolean).length, total: srcs.length, gafLogo: !!document.querySelector('.nxd-prod img[src*="logo-gaf"]') };
   });
   ok(ph.heroOk && /hero-solar/.test(ph.hero), 'cover shows the solar house photo (first service)');
-  ok(/Your equipment/.test(v) && ph.cards.some(t => /Solar panels/.test(t) && /JA Solar/.test(t)) && ph.cards.some(t => /Inverters/.test(t)) && ph.cards.some(t => /Roofing system/.test(t) && /GAF/.test(t)), 'equipment lists the panel, inverter and roof material');
+  ok(/Your equipment/.test(v) && ph.cards.some(t => /Solar panels/.test(t) && /JA Solar/.test(t)) && ph.cards.some(t => /Inverters/.test(t)) && /GAF Timberline HDZ®/.test(v) && ph.gafLogo, 'equipment lists the panel and inverter; roof shows the real GAF product and logo');
   ok(ph.cards.some(t => /Indoor · Wall unit/.test(t) && /Mitsubishi/.test(t)) && ph.cards.some(t => /Outdoor unit/.test(t) && /Mitsubishi/.test(t)), 'equipment lists the Mitsubishi indoor and outdoor units');
-  ok(ph.total >= 5 && ph.loaded === ph.total, `equipment photos load (${ph.loaded}/${ph.total})`);
+  ok(ph.total >= 5 && ph.loaded === ph.total, `proposal photos load (${ph.loaded}/${ph.total})`);
+  ok(/Why Timberline HDZ®/.test(v) && /Why Enphase/.test(v) && /Why Mitsubishi Electric/.test(v) && /Covered twice over/.test(v), 'brand pages and warranties for each product');
+  ok((await p.$$('.nxd-pg')).length >= 10 && /01 \/ \d\d/.test(v), `multi-page document with page numbers (${(await p.$$('.nxd-pg')).length} pages)`);
   ok(/^https?:\/\//.test(e.proposal.pub.hero) && e.proposal.pub.equipment.every(x => !x.img || /^https?:\/\//.test(x.img)), 'photo URLs are absolute so the portal can load them');
   // Estimate page links back
   await p.evaluate(id => location.hash = '#/estimate/' + id, e.id); await p.waitForTimeout(300);
@@ -98,6 +101,14 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   await p.click('[data-act=qbTab][data-t=pricing]'); await p.waitForTimeout(200);
   await p.fill('[data-p="solar.floor"]', '3.2'); await p.dispatchEvent('[data-p="solar.floor"]', 'change'); await p.waitForTimeout(150);
   ok((await DB()).settings.pricing.solar.floor === 3.2, 'admin changes the solar floor');
+  // Account branding: own name and colors on every proposal
+  ok(/Proposal branding/.test(await p.textContent('#view')) && /Product library/.test(await p.textContent('#view')), 'pricing has proposal branding, company profile and product library');
+  await p.fill('[data-p="theme.name"]', 'Acme Roofing'); await p.dispatchEvent('[data-p="theme.name"]', 'change');
+  await p.fill('[data-p="theme.accent"]', '#e85d04'); await p.dispatchEvent('[data-p="theme.accent"]', 'change'); await p.waitForTimeout(200);
+  await p.click('[data-act=pvPreview]'); await p.waitForTimeout(400);
+  const br = await p.evaluate(() => { const d = document.querySelector('.modal .nxd'); return { name: d.querySelector('.nxd-logo').textContent, ac: getComputedStyle(d).getPropertyValue('--ac').trim(), gaf: /Why Timberline/.test(d.textContent) }; });
+  ok(br.name.includes('Acme Roofing') && br.ac === '#e85d04' && br.gaf, 'account brand name and color show on the sample proposal');
+  await p.click('.modal [data-dismiss]'); await p.waitForTimeout(150);
   // Brand photo library: a Mitsubishi outdoor photo replaces the generic one
   ok(/Proposal photos/.test(await p.textContent('#view')) && await p.$('[data-ph-up="hvac.Midea.w"]'), 'pricing has a photo library with per-brand slots');
   await p.click('details:has([data-k="hvac.Mitsubishi.out"]) summary');

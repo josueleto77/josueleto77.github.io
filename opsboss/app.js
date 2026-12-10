@@ -6244,7 +6244,7 @@ const PR_FIELDS = [
   ['Solar', [['solar.floor', 'Floor price ($/W)'], ['solar.ppw', 'Default sell price ($/W)'], ['solar.panelW', 'Default panel watts'], ['solar.panelModel', 'Default panel model', 'text'], ['solar.inverter', 'Inverter', 'text'], ['solar.battery', 'Battery', 'text'], ['solar.batteryPrice', 'Default battery price ($)'], ['solar.deposit', 'Deposit ($)'], ['solar.prodPerKw', 'Production (kWh per kW per year)'], ['solar.rate', 'Utility rate ($/kWh)'], ['solar.escalation', 'Utility rate increase (%/yr)'], ['solar.warranty', 'Warranty text', 'text']]],
   ['Roofing', [['roofing.waste', 'Default waste (%)'], ['roofing.cost', 'Install cost ($/sq)'], ['roofing.deposit', 'Deposit ($)'], ['roofing.warranty', 'Warranty text', 'text']]],
   ['HVAC', [['hvac.marginStd', 'Target margin — standard (%)'], ['hvac.marginPrem', 'Target margin — premium (%)'], ['hvac.comm', 'Rep commission (%)'], ['hvac.premBonus', 'Premium commission bonus (%)'], ['hvac.tax', 'Sales tax on materials (%)'], ['hvac.laborBase', 'Labor — per job ($)'], ['hvac.laborHead', 'Labor — per indoor unit ($)'], ['hvac.laborCond', 'Labor — per outdoor unit ($)'], ['hvac.lineSet', 'Line set per indoor unit ($)'], ['hvac.lineHide', 'Line-hide per indoor unit ($)'], ['hvac.cable', 'Cable per indoor unit ($)'], ['hvac.drain', 'Drain per indoor unit ($)'], ['hvac.pump', 'Condensate pump ($)'], ['hvac.wholeTon', 'Mass Save whole-home ($/ton)'], ['hvac.partialTon', 'Mass Save partial-home ($/ton)'], ['hvac.rebateCap', 'Rebate cap ($)'], ['hvac.heatTerm', 'HEAT Loan term (months)'], ['hvac.deposit', 'Deposit ($)'], ['hvac.warranty', 'Warranty text', 'text']]],
-  ['Bundle & brand', [['bundle.per', 'Bundle discount per extra service ($)'], ['bundle.max', 'Bundle discount max ($)'], ['discountCapPct', 'Extra discount cap (%)'], ['brand.color', 'Brand color', 'color'], ['brand.accent', 'Accent color', 'color'], ['brand.logo', 'Logo image URL', 'text'], ['brand.web', 'Website', 'text']]],
+  ['Bundle & brand', [['bundle.per', 'Bundle discount per extra service ($)'], ['bundle.max', 'Bundle discount max ($)'], ['discountCapPct', 'Extra discount cap (%)'], ['brand.web', 'Website', 'text']]],
 ];
 function qbPricing() {
   const P = PR(), get = p => p.split('.').reduce((o, k) => o == null ? o : o[k], P);
@@ -6488,6 +6488,156 @@ document.addEventListener('change', async e => {
     if (error) throw error;
     const { data } = cloud.sb.storage.from('opsboss-brand').getPublicUrl(path);
     const s = prStore(); s.photos = s.photos || {}; s.photos[k] = data.publicUrl; runLog('settings', `Proposal photo ${k} uploaded (${me()})`); save(); toast('Photo uploaded'); render();
+  } catch (err) { toast('Upload failed: ' + (err.message || err)); if (btn) btn.firstChild.textContent = '⇧ Upload'; }
+});
+
+/* ───────────── PROPOSAL v2: marca de la cuenta, perfil de empresa y biblioteca de productos ─────────────
+   Marca (tema): por ahora OpsBoss; cada cuenta puede poner su logo y colores en ⚙ Pricing → Proposal branding.
+   Productos: fotos reales y contenido de marca (GAF, Enphase, Mitsubishi…) en ⚙ Pricing → Product library. */
+const THEME_DEF = { name: 'OpsBoss', logo: '', accent: '#4f46e5', dark: '#14151c', highlight: '#f59e0b' };
+const CO_DEF = {
+  headline: 'One licensed team, start to finish', place: 'Woburn, MA · Since 2021',
+  intro: '{company} installs solar, roofing and heat pumps across Massachusetts with one licensed team: we measure and design before we price, install with our own crews, and get every detail right. Thinking about more than one project? One accountable team handles them all.',
+  stats: 'Forbes | #1 in Boston | Best Solar Company · 2024 & 2025\nReviews | 5.0 ★ · 139+ | Verified homeowner reviews\nLicensed & insured | 5 trades | Solar · storage · HVAC · roofing · electrical\nInstalled in | 85+ towns | Across Massachusetts, plus CT, NH & RI',
+  creds: 'Fully licensed and fully insured. All electrical work is done by licensed electricians and Master Electricians.',
+  lic: 'MA HIC #209646 · CSL CS-106943 · Master Electrician 8785 A1 · Mass Save HPIN installer',
+  photo: 'img/proposal/job-roof-tearoff.jpg', photoCap: 'Roof replacement · tear-off day, landscaping tarped',
+  reviews: '“One team did our roof and solar together. One timeline, one warranty, no finger-pointing.” | James P. | South Shore, MA | Roof + solar\n“They handled the rebates and the town permit start to finish. Approved and installed in about six weeks.” | Diane M. | Hingham, MA |',
+  workRoofing: '10', workSolar: '', workHvac: '',
+};
+const LIB_DEF = [
+  { key: 'gaf-hdz', match: 'Timberline HDZ', div: 'roofing', brand: 'GAF', name: 'Timberline HDZ®', kind: 'Shingle', logo: 'img/proposal/logo-gaf.png', photo: 'img/proposal/roof-gaf-hdz.jpg',
+    desc: 'Timberline HDZ® architectural shingles from GAF, made with LayerLock™ Technology and the StrikeZone™ nailing area for a more secure installation, with a Class A fire rating and wind protection with no maximum wind speed limit.',
+    why: { title: 'Why Timberline HDZ®', sub: 'Timberline HDZ® · LayerLock™ Technology', kicker: 'LayerLock™ Technology', head: 'Every nail where it belongs, and layers that hold together',
+      body: 'LayerLock™ mechanically fuses the common bond between the overlapping layers of each shingle. That added strength makes room for the StrikeZone™ nailing area, which GAF calls the industry’s widest, so our crew can nail each shingle exactly where it should be.',
+      bullets: ['StrikeZone™ nailing area, the widest in the industry per GAF', 'Up to 99.9% nailing accuracy in GAF’s test*', 'Layers mechanically fused, not just glued', 'Unlocks GAF’s WindProven™ wind warranty'],
+      tiles: [['No max', 'WindProven™ wind warranty', '15 years with no maximum wind speed limit, when installed with at least four qualifying GAF accessories.'], ['10 years', 'Smart Choice® Protection', 'For the first 10 years GAF covers replacement shingles and accessories plus reasonable labor for manufacturing defects.'], ['Lifetime', 'Lifetime limited warranty', 'Against manufacturing defects, for the original owner of a single-family home (or an eligible second owner).'], ['25 years', 'StainGuard Plus™ algae protection', 'Against blue-green algae discoloration, on shingles in packages bearing the StainGuard Plus™ logo.'], ['Class A', 'Fire rating', 'UL 790 Class A, the highest fire rating for a roof covering.'], ['Class F · H', 'Wind rating', 'Tested to ASTM D3161 Class F and ASTM D7158 Class H wind standards.']],
+      foot: '*GAF’s test by Home Innovation Research Labs (HDZ vs. HD shingles, 16-square deck, 4-nail pattern); actual results may vary. WindProven™ applies to LayerLock™-labeled shingles installed with at least four qualifying GAF accessories. StainGuard Plus™ applies only to packages with its logo. Source: gaf.com. See GAF’s limited warranty for complete coverage and restrictions.' },
+    mfg: { brand: 'GAF', title: 'GAF Lifetime Limited Warranty with Smart Choice® Protection', body: 'Your Timberline HDZ® shingles carry GAF’s standard limited warranty against manufacturing defects. It comes with the product, so no registration or contractor certification is needed. For the first 10 years, GAF supplies replacement shingles and accessories and pays reasonable labor to install them.',
+      bullets: ['Lifetime coverage for the original owner of a single-family home (40 years otherwise)', '10-year Smart Choice® Protection: materials and labor, not prorated', 'WindProven™: 15 years, no maximum wind speed, with qualifying GAF accessories', 'StainGuard Plus™: 25 years against algae discoloration, where labeled'] },
+    warr: [['GAF shingles · manufacturing defects', 'Lifetime limited'], ['GAF Smart Choice® (materials + labor)', 'First 10 years'], ['GAF WindProven™ wind', '15 years, no max speed*'], ['GAF StainGuard Plus™ algae', '25 years*']] },
+  { key: 'enphase-iq8', match: 'Enphase IQ8', div: 'solar', brand: 'Enphase', name: 'IQ8 Microinverters', kind: 'Inverter', logo: '', photo: '',
+    desc: 'Enphase IQ8 microinverters convert power at every panel, so one shaded or dirty panel doesn’t pull down the rest of the system, and you can watch each panel’s production in the Enphase App.',
+    why: { title: 'Why Enphase', sub: 'IQ8 Microinverters', kicker: 'Microinverter technology', head: 'A small inverter under every panel, not one big box on the wall',
+      body: 'Each panel gets its own IQ8 microinverter. If one panel is shaded or has an issue, the others keep producing at full power, and there is no single central inverter that can take the whole system down.',
+      bullets: ['Panel-level power conversion and monitoring', 'No single point of failure for the whole system', 'Designed for rapid-shutdown safety requirements', 'Pairs with Enphase IQ Batteries for backup'],
+      tiles: [['25 years', 'Limited warranty', 'Enphase IQ8 microinverters carry a 25-year limited warranty from Enphase.'], ['Every panel', 'Monitoring', 'See your whole system and each panel in the Enphase App.']],
+      foot: 'Source: enphase.com. See Enphase’s limited warranty for complete coverage and restrictions.' },
+    mfg: { brand: 'Enphase', title: 'Enphase 25-year limited warranty', body: 'Your IQ8 microinverters are covered by Enphase’s 25-year limited warranty.', bullets: [] },
+    warr: [['Enphase IQ8 microinverters', '25 years']] },
+  { key: 'mitsubishi', match: 'Mitsubishi', div: 'hvac', brand: 'Mitsubishi Electric', name: 'Hyper-Heat heat pumps', kind: 'Heat pump', logo: '', photo: '',
+    desc: 'Ductless and ducted heat pumps from Mitsubishi Electric that heat and cool your home room by room, with inverter-driven compressors that adjust their speed instead of switching on and off.',
+    why: { title: 'Why Mitsubishi Electric', sub: 'Hyper-Heat (H2i®) technology', kicker: 'Hyper-Heat technology', head: 'Built for New England winters',
+      body: 'Mitsubishi Electric Hyper-Heat (H2i®) outdoor units are designed to keep heating your home on the coldest days, while the same system cools in summer.',
+      bullets: ['Hyper-Heat models are designed to heat in outdoor temperatures as low as -13°F', 'Inverter-driven compressors run quietly and efficiently', 'Each room can have its own temperature', 'One system for heating and cooling'],
+      tiles: [['-13°F', 'Cold-climate heating', 'Hyper-Heat outdoor units are designed to operate in temperatures down to -13°F.'], ['Room by room', 'Zoned comfort', 'Each indoor unit has its own controls and setpoint.']],
+      foot: 'Performance varies by model, installation and conditions. Source: mitsubishicomfort.com. See Mitsubishi Electric’s limited warranty for coverage and registration requirements.' } },
+];
+const ROOF_LAYERS = m => [['Tear-off', 'Old shingles and underlayment removed to the deck and hauled away'], ['Deck check', 'Deck inspected; any rotted wood replaced at your agreement’s unit prices'], ['Leak barrier', 'Ice & water barrier along the eaves and in the valleys'], ['Underlayment', 'Synthetic roof deck protection over the rest of the roof'], ['Starter strip', 'Starter shingles at the eaves and rakes for a sealed first course'], ['Shingles', `${m}, nailed to the manufacturer’s instructions`], ['Ridge & flashing', 'Ridge cap shingles, new drip edge, step and headwall flashing']];
+const INCL = {
+  roofing: [['Measure & plan', ['Roof measurement report for every plane, pitch and edge', 'Material ordered to your roof, with cutting waste', 'Start date scheduled around the weather']], ['Permits & protection', ['Building permit pulled and inspection scheduled', 'Tarps over landscaping, walkways and siding', 'Dumpster placed and hauled away', 'Cleanup at the end of every work day']], ['Tear-off & deck', ['Existing roofing removed down to the deck', 'Deck inspected before anything new goes on', 'Rotted decking replaced only with your OK', 'Ice & water barrier at the eaves and valleys']], ['Your new roof', ['Shingles, starter strip and ridge cap', 'New drip edge, step and headwall flashing', 'Installed to the manufacturer’s instructions']], ['Cleanup & handoff', ['Magnetic nail sweep of the yard and driveway', 'Final walkthrough with you', 'Warranty documents for your records']], ['After the job', ['{company} workmanship warranty', 'One point of contact, and a local team that answers', 'Manufacturer warranty claims coordinated by {company}', 'Ready for solar when you are']]],
+  solar: [['Design & engineering', ['Site survey of your roof, electrical panel and shading', 'Custom panel layout and production estimate', 'Structural and electrical engineering']], ['Permits & utility', ['Building and electrical permits', 'Utility interconnection application', 'Inspections scheduled and attended']], ['Installation', ['Panels, racking and roof flashing', 'Microinverters and wiring', 'Electrical connection by licensed electricians']], ['Turn-on', ['Utility approval and permission to operate', 'Monitoring app set up with you', 'Final walkthrough']], ['Incentives', ['Incentive and rebate paperwork guidance', 'Production documentation for your records']], ['After the job', ['{company} workmanship warranty', 'Manufacturer warranty claims coordinated by {company}', 'A local team that answers']]],
+  hvac: [['Design', ['Heat-loss based sizing for each room', 'Indoor unit placement planned with you', 'Outdoor unit location and electrical plan']], ['Installation', ['Indoor and outdoor units mounted', 'Line sets, line-hide covers and condensate drains', 'Electrical connection and disconnects']], ['Start-up', ['System charged, tested and commissioned', 'Controls set up and explained', 'Final walkthrough']], ['Permits & rebates', ['Permits and inspections', 'Mass Save rebate paperwork handled for you']], ['After the job', ['{company} workmanship warranty', 'Manufacturer warranty registration', 'A local team that answers']]],
+};
+const NOT_INCL = { roofing: 'Not included unless listed in your quote: replacement of rotted decking beyond any listed add-ons (billed at the unit prices in your agreement), gutters, siding, skylights, chimney rebuilding or masonry, and attic ventilation changes. If we find any of these are needed, we explain them and propose a written Change Order before work begins.', solar: 'Not included unless listed in your quote: main panel upgrades, roof repairs, tree removal and trenching. If any are needed, we explain them and propose a written Change Order before work begins.', hvac: 'Not included unless listed in your quote: electrical panel upgrades, removal of existing heating equipment, ductwork modifications and drywall or paint repairs. If any are needed, we explain them and propose a written Change Order before work begins.' };
+const STEPS2 = { solar: [['Sign & schedule', 'E-sign your agreement; your deposit holds your price.'], ['Site survey & design', 'We confirm your roof, electrical and shading and finalize the design.'], ['Permits & utility', 'We file permits and your utility interconnection.'], ['Install', 'Our crews install your system, usually in one to two days.'], ['Turn on & save', 'After inspection and utility approval, your system goes live.']], roofing: [['Sign & schedule', 'E-sign your agreement; your deposit holds the date and price.'], ['Permit & materials', 'We pull the permit and order your shingles.'], ['Install', 'Tear-off, deck check and your new roof, weather permitting.'], ['Walkthrough', 'Nail sweep, final walkthrough and your warranty documents.']], hvac: [['Sign & schedule', 'E-sign your agreement; your deposit holds the date and price.'], ['Home visit', 'We confirm the placement of every unit with you.'], ['Install', 'Indoor and outdoor units installed, usually in one to three days.'], ['Start-up & rebates', 'We commission the system and file your Mass Save rebate.']] };
+const lines2 = t => String(t || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(r => r[0]);
+const brandTheme = () => ({ ...THEME_DEF, ...((db.settings.pricing || {}).theme || {}) });
+const coProfile = () => ({ ...CO_DEF, ...((db.settings.pricing || {}).profile || {}) });
+const libAll = () => { const o = (db.settings.pricing || {}).lib || {}, custom = Array.isArray(o._custom) ? o._custom : []; return [...LIB_DEF.map(x => ({ ...x, ...(o[x.key] || {}) })), ...custom]; };
+const libFind = (div, text) => { const t = String(text || '').toLowerCase(); return libAll().find(x => x.match && (!x.div || x.div === div) && t.includes(String(x.match).toLowerCase())) || null; };
+const fillCo = (v, co) => typeof v === 'string' ? v.replace(/\{company\}/g, co) : Array.isArray(v) ? v.map(x => fillCo(x, co)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillCo(x, co)])) : v;
+function propV2(q, c, pub) {
+  const P = c.P, coName = db.settings.company || 'Our company', C = coProfile(), T = brandTheme();
+  pub.theme = { ...T, logo: phAbs(T.logo) };
+  pub.co = fillCo({ headline: C.headline, place: C.place, intro: C.intro, stats: lines2(C.stats), creds: C.creds, lic: C.lic, photo: phAbs(C.photo), photoCap: C.photoCap, reviews: lines2(C.reviews) }, coName);
+  const rn = repName(); pub.rep = { name: rn, email: cloud.on && cloud.user ? cloud.user.email : '', phone: ((db.techs.find(t => t.id === cloud.techId) || {}).phone) || '' };
+  const work = d => { const y = { roofing: C.workRoofing, solar: C.workSolar, hvac: C.workHvac }[d]; return { years: y || '', title: 'If our installation fails, we fix it', body: y ? `Every ${d === 'roofing' ? 'roof' : d === 'solar' ? 'system' : 'system'} we install is backed by a ${y}-year workmanship warranty from the date of completion. It covers defects in the installation, on top of the manufacturer’s warranty on the materials.` : 'Your installation is backed by our workmanship warranty, as set out in your agreement, on top of the manufacturer’s warranty on the materials.', bullets: [...(y ? [`${y} years from completion`] : []), 'Covers installation defects', 'One local team to call, no runaround', 'Manufacturer claims coordinated by ' + coName], fine: 'Workmanship warranty terms are set out in your agreement. It doesn’t cover damage from storms, hail, falling objects, foot traffic, alterations by others or lack of maintenance. Manufacturer warranties cover manufacturing defects and are governed by the manufacturer’s written warranty.' }; };
+  const prodOf = (L, fb) => L ? { brand: L.brand, name: L.name, kind: L.kind, logo: phAbs(L.logo), photo: phAbs(L.photo), desc: L.desc } : fb;
+  let hero = '';
+  for (const s of pub.services) {
+    const sv = c.sv.find(x => x.div === s.div) || {};
+    s.work = fillCo(work(s.div), coName); s.incl = fillCo(INCL[s.div], coName); s.notIncl = NOT_INCL[s.div];
+    if (s.div === 'roofing') {
+      const L = libFind('roofing', sv.mat[0]), pr = prodOf(L, { brand: '', name: sv.mat[0], kind: 'Shingle', desc: '' });
+      s.noun = 'roof'; s.pageTitle = 'Your new roof'; s.coverKick = 'Roof replacement'; s.product = pr;
+      s.glance = [['Your roof', pr.brand || 'New roof', pr.brand ? pr.name : pr.name], ['Roof area', `${sv.sq} sq`, 'full replacement'], ['Your price', money(s.price), 'installed']];
+      s.stats = [['Roof area', `${sv.sq} squares`, 'measured from your roof report'], ['Material ordered', `${sv.adj} squares`, 'includes cutting waste'], ['Scope', 'Full replacement', 'tear-off to the deck']];
+      s.layersTitle = 'Your roof system, layer by layer'; s.layers = ROOF_LAYERS([pr.brand, pr.name].filter(Boolean).join(' ')); s.layersNote = 'Squares come from your roof measurement report; final measurements are confirmed before work begins.';
+      s.lines = s.lines.map((l, i) => i ? l : [`Roof replacement · ${[pr.brand, pr.name].filter(Boolean).join(' ')}`, l[1], `${sv.sq} squares of roof area`]);
+      if (L) { s.why = L.why; s.mfg = L.mfg; s.warr = [...(L.warr || [])]; }
+      s.warr = [...(s.warr || []), [`${coName} workmanship`, C.workRoofing ? `${C.workRoofing} years` : 'Per agreement']];
+      hero = hero || pr.photo || phGet(P, 'hero.roofing');
+    }
+    if (s.div === 'solar') {
+      const L = libFind('solar', P.solar.inverter), panel = libFind('solar', q.solar.panelModel || P.solar.panelModel);
+      s.noun = 'solar system'; s.pageTitle = s.title.replace(/^\w/, ch => ch.toUpperCase()); s.coverKick = 'Solar energy system';
+      s.product = prodOf(panel || L, { brand: '', name: q.solar.panelModel || P.solar.panelModel, kind: 'Solar panels', desc: `${num(q.solar.panels)} high-efficiency panels with ${P.solar.inverter}.` });
+      s.glance = [['Your system', `${kw(sv.W)} kW`, `${num(q.solar.panels)} panels`], ['Est. production', `${Math.round(sv.prod).toLocaleString('en-US')} kWh`, 'per year'], ['Your price', money(s.price), 'installed']];
+      s.stats = s.specs.map(([l, v]) => [l, v]);
+      s.layersTitle = 'Your system, piece by piece'; s.layers = [['Solar panels', `${num(q.solar.panels)} × ${q.solar.panelModel || P.solar.panelModel}`], ['Racking & flashing', 'Rails and flashed roof attachments that keep your roof watertight'], ['Inverters', P.solar.inverter], ...(num(q.solar.batteries) ? [['Battery backup', `${num(q.solar.batteries)} × ${P.solar.battery}`]] : []), ['Monitoring', 'Production monitoring app on your phone'], ['Utility connection', 'Interconnection and net metering with your utility']];
+      s.lines = s.lines.map((l, i) => i ? l : [l[0], l[1], `${num(q.solar.panels)} panels · ${P.solar.inverter}`]);
+      if (L) { s.why = L.why; s.mfg = L.mfg; s.warr = [...(L.warr || [])]; }
+      s.warr = [...(s.warr || []), [`${coName} workmanship`, C.workSolar ? `${C.workSolar} years` : 'Per agreement']];
+      hero = hero || phGet(P, 'hero.solar');
+    }
+    if (s.div === 'hvac') {
+      const L = libFind('hvac', q.hvac.brand);
+      s.noun = 'heat pump system'; s.pageTitle = s.title; s.coverKick = 'Heat pump system';
+      s.product = prodOf(L, { brand: q.hvac.brand, name: 'heat pump system', kind: 'Heat pump', desc: s.headline });
+      if (L && !s.product.photo) s.product.photo = phGet(P, `hvac.${q.hvac.brand}.hero`);
+      s.glance = [['Your system', q.hvac.brand, `${sv.heads} indoor · ${sv.conds} outdoor`], ['Capacity', `${sv.tons.toFixed(1)} tons`, `${sv.heads} room${sv.heads === 1 ? '' : 's'}`], ['Your price', money(s.price), s.rebate ? `before ${money(s.rebate.amount)} rebate` : 'installed']];
+      s.stats = [['Indoor units', String(sv.heads), 'one per zone'], ['Outdoor units', String(sv.conds), q.hvac.hyper ? 'cold-climate' : ''], ['Capacity', `${sv.tons.toFixed(1)} tons`, `${(sv.btu / 1000).toFixed(0)}K BTU`]];
+      s.layersTitle = 'Your rooms'; s.layers = sv.rows.map(r => [r.room || HV_TYPE[r.type], `${(r.unit.btu / 1000).toFixed(0)}K BTU ${HV_TYPE[r.type].toLowerCase()} · ${q.hvac.brand} ${r.unit.m}`]);
+      if (L) { s.why = L.why; s.mfg = L.mfg; s.warr = [...(L.warr || [])]; }
+      s.warr = [...(s.warr || []), [`${q.hvac.brand} parts & compressor`, 'Per manufacturer'], [`${coName} workmanship`, C.workHvac ? `${C.workHvac} years` : 'Per agreement']];
+      hero = hero || phGet(P, `hvac.${q.hvac.brand}.hero`) || phGet(P, 'hero.hvac');
+    }
+  }
+  if (pub.services.length === 1 || !pub.hero) pub.hero = hero || pub.hero;
+  else if (pub.services[0].div === 'roofing') pub.hero = hero;
+  pub.equipment = (pub.equipment || []).filter(x => x.div !== 'roofing');
+  pub.steps = pub.services.length === 1 ? STEPS2[pub.services[0].div] : [['Sign & schedule', 'E-sign your agreement; your deposit holds your dates and price.'], ['Site visit', 'We confirm measurements and placement for every part of the project.'], ['Permits & materials', 'We pull permits and order your materials.'], ['Install', 'One team installs each part of your project in the right order.'], ['Walkthrough', 'Final walkthrough, warranty documents and turn-on.']];
+  pub.payNote = pub.deposit ? 'Pay the deposit by card or ACH when you sign; the balance is due when the job is complete. Financing is subject to credit approval.' : '';
+  return pub;
+}
+const _qbPubV2 = qbPub;
+qbPub = (q, c) => { const pub = _qbPubV2(q, c); try { propV2(q, c, pub); } catch (e) { console.warn('proposal v2', e); } return pub; };
+
+// ⚙ Pricing → marca, perfil de empresa y biblioteca de productos.
+const prGetPath = (o, p) => p.split('.').reduce((a, k) => a == null ? a : a[k], o);
+function prSetPath(p, v) { const s = prStore(), ks = p.split('.'); let o = s; ks.slice(0, -1).forEach(k => { o[k] = o[k] && typeof o[k] === 'object' ? o[k] : {}; o = o[k]; }); o[ks[ks.length - 1]] = v; }
+const upBtn = path => `<label class="btn sm">⇧ Upload<input type="file" accept="image/jpeg,image/png,image/webp" hidden data-up="${esc(path)}"></label>`;
+const pf = (path, label, val, type = 'text', full = false) => type === 'area' ? `<label class="f full">${label}<textarea class="inp" rows="4" data-act-input="propSet" data-p="${esc(path)}">${esc(val || '')}</textarea></label>` : `<label class="f ${full ? 'full' : ''}">${label}<input class="inp" ${type === 'color' ? 'type="color"' : ''} data-act-input="propSet" data-p="${esc(path)}" value="${esc(val || '')}"></label>`;
+const imgField = (path, label, val) => `<div class="qb-ph" style="grid-column:1/-1"><div class="th">${phAbs(val) ? `<img src="${esc(phAbs(val))}" alt="">` : '<span>None</span>'}</div><div class="bd"><b>${label}</b><input class="inp sm" data-act-input="propSet" data-p="${esc(path)}" value="${esc(val || '')}" placeholder="Image URL (https://…)"><div class="row">${upBtn(path)}</div></div></div>`;
+const _qbPricingV2 = qbPricing;
+qbPricing = () => { const T = brandTheme(), C = coProfile(), L = libAll();
+  return `<div class="card mb"><div class="card-h"><h3>Proposal branding</h3><button class="btn sm" data-act="pvPreview">👁 Preview a sample proposal</button></div><div class="card-b"><p class="small muted" style="margin-top:0">Logo and colors on every proposal. Each account can use its own brand; leave the logo empty to use the ${esc(THEME_DEF.name)} wordmark.</p><div class="qb-grid">
+    ${pf('theme.name', 'Brand name (wordmark)', T.name)}${pf('theme.accent', 'Accent color', T.accent, 'color')}${pf('theme.dark', 'Dark color', T.dark, 'color')}${pf('theme.highlight', 'Highlight color', T.highlight, 'color')}${imgField('theme.logo', 'Logo (PNG with transparent background)', T.logo)}</div></div></div>
+  <div class="card mb"><div class="card-h"><h3>Company profile (“Why us” page)</h3></div><div class="card-b"><p class="small muted" style="margin-top:0">Use {company} for your company name. Stats: one per line as <code>LABEL | value | detail</code>. Reviews: <code>quote | name | town | tag</code>.</p><div class="qb-grid">
+    ${pf('profile.headline', 'Headline', C.headline)}${pf('profile.place', 'Location line', C.place)}${pf('profile.intro', 'Intro paragraph', C.intro, 'area')}${pf('profile.stats', 'Stats (up to 4)', C.stats, 'area')}${pf('profile.creds', 'Credentials', C.creds, 'text', true)}${pf('profile.lic', 'Licenses line', C.lic, 'text', true)}${imgField('profile.photo', 'Job photo', C.photo)}${pf('profile.photoCap', 'Photo caption', C.photoCap, 'text', true)}${pf('profile.reviews', 'Reviews', C.reviews, 'area')}
+    ${pf('profile.workRoofing', 'Workmanship warranty — roofing (years)', C.workRoofing)}${pf('profile.workSolar', 'Workmanship warranty — solar (years)', C.workSolar)}${pf('profile.workHvac', 'Workmanship warranty — HVAC (years)', C.workHvac)}</div></div></div>
+  <div class="card mb"><div class="card-h"><h3>Product library</h3></div><div class="card-b"><p class="small muted" style="margin-top:0">Real product photos and brand logos for the materials you sell. A product is used when its “match” text appears in the roofing material, panel/inverter model or HVAC brand. Upload official photos from each manufacturer’s dealer marketing kit.</p>
+    ${L.map((x, i) => { const base = x.custom ? `lib._custom.${i - LIB_DEF.length}` : `lib.${x.key}`; return `<details class="mt"><summary class="b">${esc([x.brand, x.name].filter(Boolean).join(' ') || x.match)} <span class="small muted">· ${esc(DIV[x.div] ? DIV[x.div].name : 'Any')} · matches “${esc(x.match)}”</span></summary><div class="qb-grid mt">
+      ${pf(base + '.match', 'Match text', x.match)}${pf(base + '.brand', 'Brand', x.brand)}${pf(base + '.name', 'Product name', x.name)}${pf(base + '.kind', 'Type label', x.kind)}${pf(base + '.desc', 'Description', x.desc, 'area')}${imgField(base + '.logo', 'Brand logo', x.logo)}${imgField(base + '.photo', 'Product photo (shown large)', x.photo)}</div></details>`; }).join('')}
+    <div class="row mt"><button class="btn sm" data-act="libAdd" data-d="hvac">＋ HVAC brand</button><button class="btn sm" data-act="libAdd" data-d="roofing">＋ Roofing material</button><button class="btn sm" data-act="libAdd" data-d="solar">＋ Solar product</button></div></div></div>` + _qbPricingV2(); };
+Object.assign(INPUT, { propSet: el => { const p = el.dataset.p; if (/^lib\._custom\./.test(p)) { const s = prStore(); s.lib = s.lib || {}; s.lib._custom = s.lib._custom || []; const [, , i, f] = p.split('.'); s.lib._custom[+i] = { ...s.lib._custom[+i], [f]: el.value }; } else prSetPath(p, el.value); runLog('settings', `Proposal ${p} updated (${me()})`); save(); toast('Saved'); if (el.tagName !== 'TEXTAREA' && /logo|photo/.test(p)) render(); } });
+Object.assign(ACT, {
+  libAdd: el => { const s = prStore(); s.lib = s.lib || {}; s.lib._custom = s.lib._custom || []; s.lib._custom.push({ key: 'c' + uid(), custom: true, div: el.dataset.d, match: el.dataset.d === 'hvac' ? 'Midea' : '', brand: '', name: '', kind: el.dataset.d === 'hvac' ? 'Heat pump' : el.dataset.d === 'roofing' ? 'Shingle' : 'Solar panel', logo: '', photo: '', desc: '' }); save(); render(); },
+  pvPreview: () => { const qq = { ...qbNew(), svc: { solar: false, roofing: true, hvac: false }, roofing: { sq: 20, waste: 10, mat: 0, pps: '', adders: {} } }, cc = qbCalc(qq); const pub = qbPub(qq, cc); modal({ title: 'Sample proposal', wide: true, body: `<div class="qb-doc">${window.NexisProposal.html(pub, { company: { name: db.settings.company, phone: db.settings.phone, email: db.settings.email }, customer: { name: 'Sample Customer', address: '12 Main Street', city: 'Boston, MA', zip: '02124' }, number: 'E-SAMPLE', date: iso(new Date()), validUntil: ymd(addDays(new Date(), 15)) })}</div>`, foot: '<button class="btn" data-dismiss>Close</button>' }); },
+});
+document.addEventListener('change', async e => {
+  const inp = e.target.closest && e.target.closest('[data-up]'); if (!inp || !inp.files || !inp.files[0]) return;
+  const path = inp.dataset.up, f = inp.files[0]; inp.value = '';
+  if (!cloud.on) { toast('Sign in to upload images'); return; }
+  if (f.size > 15e6) { toast('Image is too large (max 15 MB)'); return; }
+  const btn = inp.closest('label'); if (btn) btn.firstChild.textContent = 'Uploading…';
+  try {
+    const png = f.type === 'image/png' && /logo/.test(path), blob = png ? f : await phResize(f), ext = png ? 'png' : 'jpg';
+    const key = `proposal/${path.replace(/[^\w.-]/g, '_')}-${Date.now()}.${ext}`;
+    const { error } = await cloud.sb.storage.from('opsboss-brand').upload(key, blob, { contentType: png ? 'image/png' : 'image/jpeg', upsert: false }); if (error) throw error;
+    const url = cloud.sb.storage.from('opsboss-brand').getPublicUrl(key).data.publicUrl;
+    const fake = { dataset: { p: path }, value: url, tagName: 'INPUT' }; INPUT.propSet(fake); toast('Image uploaded');
   } catch (err) { toast('Upload failed: ' + (err.message || err)); if (btn) btn.firstChild.textContent = '⇧ Upload'; }
 });
 
