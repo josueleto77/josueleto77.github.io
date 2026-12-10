@@ -270,7 +270,7 @@ Prueba: `node opsboss/tests/proposal.js`.
 
 ### Proposal v2 (documento por páginas) y marca por cuenta
 
-- **Estructura:** el proposal es un documento de varias páginas, con el mismo formato que el PDF de roofing de Nexis:
+- **Estructura:** el proposal es un documento de varias páginas, con la misma información que el PDF de roofing de Nexis pero con diseño propio:
   1. Portada con foto y resumen.
   2. Why {empresa}.
   3. Your roof / system.
@@ -279,6 +279,7 @@ Prueba: `node opsboss/tests/proposal.js`.
   6. Your warranties, del fabricante y de mano de obra.
   7. Everything included.
   8. What happens next.
+- **Diseño:** tipografía Manrope (títulos) y Source Sans 3 (texto), tarjetas redondeadas, encabezados numerados y tarjetas de precio con degradado en el color de la marca.
 - **Impresión:** se imprime en tamaño carta, una sección por página.
 - **Marca (⚙ Pricing → Proposal branding):**
   - Logo, nombre y colores. Por defecto sale OpsBoss.
@@ -290,7 +291,7 @@ Prueba: `node opsboss/tests/proposal.js`.
   - Cada producto tiene foto real, logo de la marca, descripción y su página "Why".
   - Un producto se usa cuando su texto de *match* aparece en el material de techo, en el modelo de panel o inversor, o en la marca de HVAC.
   - Vienen cargados GAF Timberline HDZ®, Enphase IQ8 y Mitsubishi Hyper-Heat.
-  - Las fotos de GAF son las reales del PDF.
+  - Se conservan los logos de marca (GAF). Las fotos de portada, del producto y del equipo son propias (`img/proposal/roof-cover.jpg`, `roof-shingle-detail.jpg`, `job-roof-crew.jpg`), no las del PDF. Un producto puede tener `cover` (foto de portada) además de `photo`.
   - Para otras marcas (Midea, Fujitsu, paneles…) usen "+ HVAC brand" y suban las fotos oficiales del fabricante.
 
 ### Rendimiento
