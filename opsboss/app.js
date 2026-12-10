@@ -6501,12 +6501,12 @@ const CO_DEF = {
   stats: 'Forbes | #1 in Boston | Best Solar Company · 2024 & 2025\nReviews | 5.0 ★ · 139+ | Verified homeowner reviews\nLicensed & insured | 5 trades | Solar · storage · HVAC · roofing · electrical\nInstalled in | 85+ towns | Across Massachusetts, plus CT, NH & RI',
   creds: 'Fully licensed and fully insured. All electrical work is done by licensed electricians and Master Electricians.',
   lic: 'MA HIC #209646 · CSL CS-106943 · Master Electrician 8785 A1 · Mass Save HPIN installer',
-  photo: 'img/proposal/job-roof-tearoff.jpg', photoCap: 'Roof replacement · tear-off day, landscaping tarped',
+  photo: 'img/proposal/job-roof-crew.jpg', photoCap: 'Our crew · new shingles going on',
   reviews: '“One team did our roof and solar together. One timeline, one warranty, no finger-pointing.” | James P. | South Shore, MA | Roof + solar\n“They handled the rebates and the town permit start to finish. Approved and installed in about six weeks.” | Diane M. | Hingham, MA |',
   workRoofing: '10', workSolar: '', workHvac: '',
 };
 const LIB_DEF = [
-  { key: 'gaf-hdz', match: 'Timberline HDZ', div: 'roofing', brand: 'GAF', name: 'Timberline HDZ®', kind: 'Shingle', logo: 'img/proposal/logo-gaf.png', photo: 'img/proposal/roof-gaf-hdz.jpg',
+  { key: 'gaf-hdz', match: 'Timberline HDZ', div: 'roofing', brand: 'GAF', name: 'Timberline HDZ®', kind: 'Shingle', logo: 'img/proposal/logo-gaf.png', photo: 'img/proposal/roof-shingle-detail.jpg', cover: 'img/proposal/roof-cover.jpg',
     desc: 'Timberline HDZ® architectural shingles from GAF, made with LayerLock™ Technology and the StrikeZone™ nailing area for a more secure installation, with a Class A fire rating and wind protection with no maximum wind speed limit.',
     why: { title: 'Why Timberline HDZ®', sub: 'Timberline HDZ® · LayerLock™ Technology', kicker: 'LayerLock™ Technology', head: 'Every nail where it belongs, and layers that hold together',
       body: 'LayerLock™ mechanically fuses the common bond between the overlapping layers of each shingle. That added strength makes room for the StrikeZone™ nailing area, which GAF calls the industry’s widest, so our crew can nail each shingle exactly where it should be.',
@@ -6567,7 +6567,7 @@ function propV2(q, c, pub) {
       s.lines = s.lines.map((l, i) => i ? l : [`Roof replacement · ${[pr.brand, pr.name].filter(Boolean).join(' ')}`, l[1], `${sv.sq} squares of roof area`]);
       if (L) { s.why = L.why; s.mfg = L.mfg; s.warr = [...(L.warr || [])]; }
       s.warr = [...(s.warr || []), [`${coName} workmanship`, C.workRoofing ? `${C.workRoofing} years` : 'Per agreement']];
-      hero = hero || pr.photo || phGet(P, 'hero.roofing');
+      hero = hero || (L && L.cover ? phAbs(L.cover) : '') || pr.photo || phGet(P, 'hero.roofing');
     }
     if (s.div === 'solar') {
       const L = libFind('solar', P.solar.inverter), panel = libFind('solar', q.solar.panelModel || P.solar.panelModel);
