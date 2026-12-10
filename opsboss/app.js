@@ -2462,7 +2462,7 @@ function alertsAll() {
   p3Init();
   const R = db.settings.alertRules, out = [], today = ymd(new Date());
   const add = a => out.push({ level: 1, ...a });
-  (db.tasks || []).filter(t => !t.done && t.due < today).forEach(t => { const age = Math.floor((sod(new Date()) - parseLocal(t.due)) / DAY); add({ key: 'task:' + t.id, kind: 'Overdue task', sev: age >= R.taskEscalateDays ? 'bad' : 'warn', title: t.title, text: `${age} day${age === 1 ? '' : 's'} overdue${t.assignee ? ' · ' + ((tech(t.assignee) || {}).name || t.assignee) : ' · unassigned'}`, href: '#/tasks', age, owner: (tech(t.assignee) || {}).name || t.assignee || '', level: age >= R.taskEscalateDays * 2 ? 3 : age >= R.taskEscalateDays ? 2 : 1 }); });
+  (db.tasks || []).filter(t => !t.done && t.due < today && t.wf !== 'Alert escalation').forEach(t => { const age = Math.floor((sod(new Date()) - parseLocal(t.due)) / DAY); add({ key: 'task:' + t.id, kind: 'Overdue task', sev: age >= R.taskEscalateDays ? 'bad' : 'warn', title: t.title, text: `${age} day${age === 1 ? '' : 's'} overdue${t.assignee ? ' · ' + ((tech(t.assignee) || {}).name || t.assignee) : ' · unassigned'}`, href: '#/tasks', age, owner: (tech(t.assignee) || {}).name || t.assignee || '', level: age >= R.taskEscalateDays * 2 ? 3 : age >= R.taskEscalateDays ? 2 : 1 }); });
   db.jobs.filter(j => j.status !== 'cancelled' && !(j.ops && j.ops.closed)).forEach(j => {
     projInit(j);
     j.blockers.filter(b => !b.resolvedAt).forEach(b => { const age = daysSince(b.ts || b.createdAt); if (age >= R.blockedDays || (b.followUp && b.followUp <= today)) add({ key: 'blk:' + j.id + ':' + b.id, kind: 'Blocked project', sev: age >= R.blockedDays * 2 ? 'bad' : 'warn', title: `${j.number} blocked ${age} d: ${b.reason}`, text: `${b.owner ? 'Owner ' + b.owner : 'No owner'}${b.followUp ? ' · follow up ' + fDate(parseLocal(b.followUp)) : ''}`, href: '#/job/' + j.id, age, owner: b.owner || '', level: age >= R.blockedDays * 2 ? 3 : 2 }); });
@@ -2496,8 +2496,11 @@ async function alertScan(manual) {
   if (!db) return; p3Init();
   if (cloud.on) { try { const { data: mine } = await cloud.sb.rpc('opsboss_lock', { p_key: 'alert-scan:' + ymd(new Date()) + ':' + new Date().getHours() + (manual ? ':' + uid() : '') }); if (!mine) return; } catch (e) { return; } }
   const R = db.settings.alertRules; let n = 0;
+  // Una tarea de escalación nunca se vuelve a escalar (antes se escalaban a sí mismas en bucle), y máximo 25 por pasada.
+  const escIds = new Set((db.tasks || []).filter(t => t.wf === 'Alert escalation').map(t => 'task:' + t.id));
   for (const a of alertsAll()) {
-    if (a.level < 2 || a.acked) continue;
+    if (a.level < 2 || a.acked || escIds.has(a.key) || /^Escalated \(/.test(a.title || '')) continue;
+    if (n >= 25) break;
     const dedupe = 'esc:' + a.key + ':L' + a.level;
     if ((db.tasks || []).some(t => t.dedupe === dedupe)) continue;
     const who = a.level >= 3 ? (R.directionName || R.escalateTo) : (R.escalateTo || '');
