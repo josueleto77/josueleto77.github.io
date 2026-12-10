@@ -268,6 +268,37 @@ Prueba: `node opsboss/tests/proposal.js`.
 - **Fotos de marca:** se suben en **⚙ Pricing → Proposal photos**, con un espacio por marca y por tipo de unidad. Usen las fotos oficiales del kit de mercadeo del fabricante. Se guardan en el bucket público `opsboss-brand` de Supabase; solo owner y admin pueden subir.
 - Las propuestas guardadas mantienen sus fotos. Para que una tome las fotos nuevas, ábranla y guárdenla otra vez.
 
+### Proposal v2 (documento por páginas) y marca por cuenta
+
+- **Estructura:** el proposal es un documento de varias páginas, con el mismo formato que el PDF de roofing de Nexis:
+  1. Portada con foto y resumen.
+  2. Why {empresa}.
+  3. Your roof / system.
+  4. Why {marca}.
+  5. Your investment, con desglose y calendario de pagos.
+  6. Your warranties, del fabricante y de mano de obra.
+  7. Everything included.
+  8. What happens next.
+- **Impresión:** se imprime en tamaño carta, una sección por página.
+- **Marca (⚙ Pricing → Proposal branding):**
+  - Logo, nombre y colores. Por defecto sale OpsBoss.
+  - Cada cuenta puede poner su propia marca; sin logo, se usa el nombre como wordmark.
+- **Perfil de empresa (⚙ Pricing → Company profile):**
+  - Intro, estadísticas, credenciales, foto de trabajo, reseñas y años de garantía de mano de obra por división.
+  - `{company}` se reemplaza por el nombre de la empresa.
+- **Biblioteca de productos (⚙ Pricing → Product library):**
+  - Cada producto tiene foto real, logo de la marca, descripción y su página "Why".
+  - Un producto se usa cuando su texto de *match* aparece en el material de techo, en el modelo de panel o inversor, o en la marca de HVAC.
+  - Vienen cargados GAF Timberline HDZ®, Enphase IQ8 y Mitsubishi Hyper-Heat.
+  - Las fotos de GAF son las reales del PDF.
+  - Para otras marcas (Midea, Fujitsu, paneles…) usen "+ HVAC brand" y suban las fotos oficiales del fabricante.
+
+### Rendimiento
+
+- **Causa:** el inicio de sesión descarga todos los registros. Un bug de escalamiento de alertas creó unas 56,000 tareas "Escalated (…)" en bucle (23 MB) y la app tardaba en abrir.
+- **Corrección:** las tareas de escalamiento ya no se vuelven a escalar, y se crean como máximo 25 por pasada.
+- **Limpieza:** se borraron las tareas basura. Hay copia de respaldo en `opsboss_private.tasks_escalation_backup_20261210`.
+
 ### Enviar la propuesta por email y firmar el contrato
 
 - **✉ Email to customer** aparece en la propuesta, en el estimado y en el contrato. Abre un mensaje ya escrito (para, CC, asunto y texto) que se puede editar. El cliente recibe un correo con la marca Nexis Power: resumen de precios y el botón **Review & sign your proposal**, que lleva al portal. Las respuestas le llegan al rep. Al enviarlo, el estimado queda como *sent* y el envío se registra.
