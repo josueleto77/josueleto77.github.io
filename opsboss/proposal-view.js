@@ -367,7 +367,9 @@
 .nxd-cta b{display:block;font-size:17px;font-weight:800}
 .nxd-eq{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:12px}
 .nxd-eq>div{border-radius:16px;overflow:hidden;font-size:13px;background:var(--soft)}
-.nxd-eq .im{aspect-ratio:4/3;background:#e9ecf3 center/cover no-repeat}
+.nxd-eq .im{aspect-ratio:4/3;background:#e9ecf3 center/cover no-repeat;position:relative}
+.nxd-eq .im .lg{position:absolute;left:8px;bottom:8px;background:#fff;border-radius:8px;padding:5px 8px;box-shadow:0 2px 8px rgba(16,24,40,.18);display:flex}
+.nxd-eq .im .lg img{height:18px;max-width:90px;object-fit:contain;display:block}
 .nxd-eq .b{padding:10px 12px 12px}
 .nxd-eq .nxd-mono{color:var(--ac);font-size:9.5px}
 .nxd-eq strong{display:block;font-size:13.5px;line-height:1.3;color:var(--dk)}
@@ -429,7 +431,7 @@
         ${pr.name ? `<div class="nxd-prod"><div class="lg">${safeUrl(pr.logo) ? `<img src="${safeUrl(pr.logo)}" alt="${esc(pr.brand || '')}">` : ''}<div><div class="nxd-mono">${esc(pr.kind || '')}</div>${safeUrl(pr.logo) ? '' : `<div>${esc(pr.brand || '')}</div>`}</div></div><div><h4>${esc([pr.brand, pr.name].filter(Boolean).join(' '))}</h4>${pr.desc ? `<p>${esc(pr.desc)}</p>` : ''}</div></div>` : `<p>${esc(s.headline || '')}</p>`}
         ${safeUrl(pr.photo) && safeUrl(pr.photo) !== safeUrl(p.hero) ? `<div class="nxd-prodph"><img src="${safeUrl(pr.photo)}" alt="${esc(pr.name || '')}"></div>` : ''}
         ${(s.stats || []).length ? `<div class="nxd-tiles ${s.stats.length === 4 ? 'nxd-4' : 'nxd-3'}">${s.stats.slice(0, 6).map(tile).join('')}</div>` : (s.specs || []).length ? `<div class="nxd-tiles nxd-3">${s.specs.map(([l, v]) => tile([l, v])).join('')}</div>` : ''}
-        ${eq.length ? `<h3>Your equipment</h3><div class="nxd-eq">${eq.map(x => `<div><div class="im" style="${bg(x.img)}"></div><div class="b"><div class="nxd-mono">${esc(x.label || '')}</div><strong>${esc(x.name)}</strong>${x.spec ? `<span style="color:var(--mut)">${esc(x.spec)}</span>` : ''}</div></div>`).join('')}</div>` : ''}
+        ${eq.length ? `<h3>Your equipment</h3><div class="nxd-eq">${eq.map(x => `<div><div class="im" style="${bg(x.img)}">${safeUrl(x.logo) ? `<span class="lg"><img src="${safeUrl(x.logo)}" alt=""></span>` : ''}</div><div class="b"><div class="nxd-mono">${esc(x.label || '')}</div><strong>${esc(x.name)}</strong>${x.spec ? `<span style="color:var(--mut)">${esc(x.spec)}</span>` : ''}</div></div>`).join('')}</div>` : ''}
         ${(s.layers || []).length ? `<h3>${esc(s.layersTitle || 'How it’s built')}</h3><div class="nxd-layers">${s.layers.map(([t, d], i) => `<div><span class="nxd-mono n">${String(i + 1).padStart(2, '0')}</span><b>${esc(t)}</b><span>${esc(d)}</span></div>`).join('')}</div>${s.layersNote ? `<div class="nxd-note">${esc(s.layersNote)}</div>` : ''}` : ''}
         ${s.savings ? `<div class="nxd-save">${s.savings.map(([l, v]) => `<div><div class="nxd-mono">${esc(l)}</div><b>${esc(v)}</b></div>`).join('')}</div>` : ''}</div>`);
       const w = s.why;

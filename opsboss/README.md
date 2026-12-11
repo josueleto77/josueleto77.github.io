@@ -291,7 +291,8 @@ Prueba: `node opsboss/tests/proposal.js`.
   - Cada producto tiene foto real, logo de la marca, descripción y su página "Why".
   - Un producto se usa cuando su texto de *match* aparece en el material de techo, en el modelo de panel o inversor, o en la marca de HVAC.
   - Vienen cargados GAF Timberline HDZ®, Enphase IQ8 y Mitsubishi Hyper-Heat.
-  - Logos oficiales de marca: GAF (del PDF), Enphase y Mitsubishi Electric (de Wikimedia Commons, `img/proposal/logo-*.png`). Las fotos de portada, del producto y del equipo son propias (`img/proposal/roof-cover.jpg`, `roof-shingle-detail.jpg`, `job-roof-crew.jpg`), no las del PDF. Un producto puede tener `cover` (foto de portada) además de `photo`.
+  - Logos oficiales de marca: GAF (del PDF), Enphase, Mitsubishi Electric, Midea y Fujitsu (de Wikimedia Commons, `img/proposal/logo-*.png`). Cada tarjeta de "Your equipment" muestra el logo de su marca (`BRAND_LOGOS` en app.js, o el logo del producto en la biblioteca).
+  - Midea y Fujitsu General tienen su página "Why" en la biblioteca (sin cifras de temperatura; ajústenlas en Product library con los datos del modelo). Las fotos de portada, del producto y del equipo son propias (`img/proposal/roof-cover.jpg`, `roof-shingle-detail.jpg`, `job-roof-crew.jpg`), no las del PDF. Un producto puede tener `cover` (foto de portada) además de `photo`.
   - Solar y HVAC tienen lo mismo: portada (`solar-cover.jpg`, `hvac-cover.jpg`), foto de producto (`solar-microinverter.jpg` para Enphase, `hvac-outdoor-winter.jpg` para Mitsubishi) y foto del equipo de trabajo por servicio (`job-solar-crew.jpg`, `job-hvac-tech.jpg`). En Company profile hay una foto y caption por división (roofing, solar, HVAC); el proposal usa la del primer servicio.
   - Para otras marcas (Midea, Fujitsu, paneles…) usen "+ HVAC brand" y suban las fotos oficiales del fabricante.
 
