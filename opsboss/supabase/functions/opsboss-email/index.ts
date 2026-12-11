@@ -41,7 +41,11 @@ const fromAddr = (s: Record<string, unknown>) => FROM_ENV || String(s?.emailFrom
 
 function emailHtml(o: { s: any; e: any; c: any; link: string; message: string; rep: string }) {
   const { s, e, c, link, message, rep } = o;
-  const pub = e.proposal?.pub || null, b = pub?.brand || {}, nx = b.color || '#0b2545', ac = b.accent || '#f5a524';
+  const pub = e.proposal?.pub || null, b = pub?.brand || {}, th = pub?.theme || null;
+  const hex = (v: unknown, d: string) => /^#[0-9a-f]{3,8}$/i.test(String(v || '')) ? String(v) : d;
+  const nx = hex(th ? th.accent : b.color, '#4f46e5'), dk = hex(th ? th.dark : b.color, '#14151c');
+  const https = (u: unknown) => /^https:\/\/[^\s"'<>]+$/.test(String(u || '')) ? String(u) : '';
+  const logo = https(th ? th.logo : b.logo), brandName = (th && th.name) || s.company || 'Nexis Power', hero = https(pub?.hero);
   const rows = pub ? (pub.services || []).map((x: any) => [x.short || x.title, x.price]) : (e.options || []).map((x: any) => [x.name, (x.items || []).reduce((a: number, i: any) => a + num(i.qty) * num(i.price), 0)]);
   const total = pub ? pub.total : Math.max(0, ...rows.map((r: any) => num(r[1])));
   const line = (l: string, v: string, st = '') => `<tr><td style="padding:7px 0;border-bottom:1px solid #e6e9f0;font-size:14px;color:#334155;${st}">${l}</td><td style="padding:7px 0;border-bottom:1px solid #e6e9f0;font-size:14px;text-align:right;white-space:nowrap;${st}">${v}</td></tr>`;
@@ -55,13 +59,15 @@ function emailHtml(o: { s: any; e: any; c: any; link: string; message: string; r
   return `<!doctype html><html><body style="margin:0;background:#eef1f6;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f6;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:14px;overflow:hidden">
-<tr><td style="background:${esc(nx)};padding:26px 30px;border-bottom:5px solid ${esc(ac)}">
-${b.logo ? `<img src="${esc(b.logo)}" alt="${esc(s.company)}" style="max-height:44px;max-width:200px">` : `<div style="color:#fff;font-weight:bold;letter-spacing:3px;font-size:18px">${esc(String(s.company || 'Nexis Power').toUpperCase())}</div>`}
-<div style="color:#fff;font-size:24px;font-weight:bold;margin-top:18px">${esc(pub?.headline || 'Your proposal is ready')}</div>
-<div style="color:#cbd5e1;font-size:13px;margin-top:4px">Proposal ${esc(e.number)}${e.validUntil ? ` · valid until ${esc(new Date(e.validUntil + 'T12:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))}` : ''}</div></td></tr>
+${hero ? `<tr><td style="padding:0;line-height:0"><img src="${esc(hero)}" alt="" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr>` : ''}
+<tr><td style="padding:24px 30px 0;border-top:5px solid ${esc(nx)}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td>${logo ? `<img src="${esc(logo)}" alt="${esc(brandName)}" style="max-height:40px;max-width:200px;display:block">` : `<span style="display:inline-block;background:${esc(nx)};color:#fff;font-weight:bold;font-size:15px;padding:7px 12px;border-radius:9px">${esc(brandName)}</span>`}</td>
+<td align="right" style="font-size:11px;letter-spacing:1.5px;color:${esc(nx)};font-weight:bold;text-transform:uppercase">Proposal ${esc(e.number)}</td></tr></table>
+<div style="color:${esc(dk)};font-size:26px;font-weight:bold;margin-top:20px;line-height:1.25">${esc(c?.name ? `${String(c.name).split(' ')[0]}, your proposal is ready` : 'Your proposal is ready')}</div>
+<div style="color:#64748b;font-size:13px;margin-top:6px">${esc(pub?.headline || '')}${e.validUntil ? `${pub?.headline ? ' · ' : ''}Price held until ${esc(new Date(e.validUntil + 'T12:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))}` : ''}</div></td></tr>
 <tr><td style="padding:26px 30px 6px;font-size:15px;line-height:1.6">${msg}</td></tr>
 <tr><td style="padding:10px 30px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f8fb;border-radius:12px;padding:14px 18px"><tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${summary}</table></td></tr></table></td></tr>
-<tr><td align="center" style="padding:20px 30px 8px"><a href="${esc(link)}" style="display:inline-block;background:${esc(nx)};color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 30px;border-radius:10px">Review &amp; sign your proposal</a></td></tr>
+<tr><td align="center" style="padding:20px 30px 8px"><a href="${esc(link)}" style="display:inline-block;background:${esc(nx)};color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:15px 34px;border-radius:12px">Review &amp; sign your proposal</a></td></tr>
 <tr><td align="center" style="padding:4px 30px 22px;font-size:12px;color:#64748b">Review every detail, then sign the agreement online in about a minute.<br>Or paste this link in your browser: <a href="${esc(link)}" style="color:#475569;word-break:break-all">${esc(link)}</a></td></tr>
 <tr><td style="padding:16px 30px;border-top:1px solid #e6e9f0;font-size:14px">${rep ? `${esc(rep)}<br>` : ''}<span style="color:#64748b">${esc(s.company || '')}${s.phone ? ' · ' + esc(s.phone) : ''}</span></td></tr>
 <tr><td style="background:#f6f8fb;padding:14px 30px;font-size:11.5px;color:#8a93a5">${esc(s.company || '')}${s.address ? ' · ' + esc(s.address) : ''}${s.license ? ' · ' + esc(s.license) : ''}<br>${esc(b.web || 'nexispower.com')} · Prepared for ${esc(c?.name || '')}</td></tr>
