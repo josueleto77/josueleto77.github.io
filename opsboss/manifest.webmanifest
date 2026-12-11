@@ -2,9 +2,9 @@
   "name": "OpsBoss — Nexis Power",
   "short_name": "OpsBoss",
   "description": "CRM and field operations for Solar, Roofing and HVAC.",
-  "id": "/opsboss/",
-  "start_url": "/opsboss/",
-  "scope": "/opsboss/",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0b1220",
@@ -15,7 +15,7 @@
     { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Field Photos", "url": "/opsboss/#/field", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Tasks", "url": "/opsboss/#/tasks", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Field Photos", "url": "./#/field", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Tasks", "url": "./#/tasks", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }
