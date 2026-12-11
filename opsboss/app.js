@@ -2339,7 +2339,7 @@ function authScreen(mode = 'login', msg = '', kind = 'bad') {
   }
   const titles = { login: ['Sign in', 'Sign in with your OpsBoss account.', 'Sign in'], signup: ['Create account', 'Use the email you were invited with.', 'Create account'], magic: ['Magic link', 'We’ll email you a link to sign in without a password.', 'Send link'], reset: ['Reset password', 'We’ll email you a link to set a new one.', 'Send link'], newpass: ['New password', 'Enter your new password.', 'Save'] }[mode];
   const needEmail = mode !== 'newpass', needPass = ['login', 'signup', 'newpass'].includes(mode);
-  el.innerHTML = `<div class="auth-card">${logo}<h1>${titles[0]}</h1><p>${titles[1]}</p>${note}<form id="aForm">
+  el.innerHTML = `<div class="auth-card">${logo}<h1>${titles[0]}</h1><p>${titles[1]}</p>${note}${mode === 'login' ? '<div id="aSso"></div>' : ''}<form id="aForm">
     ${mode === 'signup' ? '<label class="f">Name<input name="name" autocomplete="name" required></label>' : ''}
     ${needEmail ? '<label class="f">Email<input name="email" type="email" autocomplete="email" required></label>' : ''}
     ${needPass ? `<label class="f">Password<input name="password" type="password" minlength="8" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required></label>` : ''}
@@ -2347,6 +2347,15 @@ function authScreen(mode = 'login', msg = '', kind = 'bad') {
     <div class="links">${mode !== 'login' ? '<button data-m="login">← Sign in</button>' : ''}${mode === 'login' ? '<button data-m="magic">Magic link</button><button data-m="reset">Forgot your password?</button>' : ''}</div>
     <div class="links" style="border-top:1px solid var(--border);padding-top:12px"><button id="aDemo">Try it with demo data →</button>${isStandalone() ? '' : '<button id="aInstall">📲 Install app</button>'}</div></div>`;
   $$('[data-m]', el).forEach(b => b.onclick = () => authScreen(b.dataset.m));
+  if (mode === 'login') googleEnabled().then(on => {
+    const box = $('#aSso'); if (!on || !box) return;
+    box.innerHTML = `<button type="button" class="btn full sso-g" id="aGoogle"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continue with Google</button><div class="sso-or"><span>or use email</span></div>`;
+    $('#aGoogle').onclick = async () => {
+      const b = $('#aGoogle'); b.disabled = true;
+      const { error } = await cloud.sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
+      if (error) authScreen('login', esc(error.message));
+    };
+  });
   $('#aDemo').onclick = enterDemo;
   if ($('#aInstall')) $('#aInstall').onclick = doInstall;
   $('#aForm').onsubmit = async ev => {
@@ -2366,6 +2375,13 @@ function authScreen(mode = 'login', msg = '', kind = 'bad') {
     if (mode === 'newpass') toast('Password updated');
     const { data } = await cloud.sb.auth.getUser(); if (data.user) enter(data.user);
   };
+}
+// ¿Está activado "Sign in with Google" en Supabase (Authentication → Providers)? Si no, el botón no se muestra.
+let googleOn = null;
+async function googleEnabled() {
+  if (googleOn !== null) return googleOn;
+  try { const r = await fetch(`${CFG.url}/auth/v1/settings`, { headers: { apikey: CFG.key } }); const d = await r.json(); googleOn = !!(d.external && d.external.google); } catch (e) { googleOn = false; }
+  return googleOn;
 }
 function enterDemo() {
   try { localStorage.setItem('opsboss.mode', 'demo'); } catch (e) { /* ignore */ }
@@ -2409,12 +2425,14 @@ async function boot() {
   if (demo) { enterDemo(); return; }
   const inviteToken = new URLSearchParams(location.search).get('invite');
   if (inviteToken && /^[a-f0-9]{64}$/.test(inviteToken)) { await cloud.sb.auth.signOut().catch(() => {}); joinScreen(inviteToken); return; }
+  // Regreso de Google con error (p. ej. el usuario canceló): Supabase lo deja en el hash.
+  let ssoErr = ''; { const h = new URLSearchParams(location.hash.replace(/^#/, '')); if (!location.hash.startsWith('#/') && (h.get('error_description') || h.get('error'))) { ssoErr = h.get('error_description') || h.get('error'); history.replaceState(null, '', location.pathname + location.search); } }
   cloud.sb.auth.onAuthStateChange((ev, session) => {
     if (ev === 'PASSWORD_RECOVERY') { setTimeout(() => authScreen('newpass'), 0); return; }
     if (ev === 'SIGNED_IN' && session && !cloud.on) setTimeout(() => enter(session.user), 0);
   });
   const { data: { session } } = await cloud.sb.auth.getSession();
-  if (session) enter(session.user); else if (!cloud.entering) authScreen('login');
+  if (session) enter(session.user); else if (!cloud.entering) authScreen('login', ssoErr ? esc('Google sign-in did not finish: ' + ssoErr) : '');
   window.addEventListener('beforeunload', e => { if (cloud.on && (cloud.busy || $('#syncStatus').classList.contains('saving'))) { e.preventDefault(); e.returnValue = ''; } });
   window.addEventListener('online', () => cloud.on && sync());
 }

@@ -1,7 +1,7 @@
 # OpsBoss
 
 CRM de operaciones para **Nexis Power** (Solar · Roofing · HVAC).
-App estática (sin build) publicada en GitHub Pages: `https://josueleto77.github.io/opsboss/`.
+App estática (sin build) publicada en **https://ops.lumiobuilders.com** (repo `josueleto77/opsboss`, GitHub Pages con `CNAME`). Esta carpeta es la fuente: después de cada cambio se copia al repo `opsboss` (todo menos `tests/`). La copia vieja `https://josueleto77.github.io/opsboss/` sigue funcionando.
 
 | Archivo | Qué es |
 |---|---|
@@ -121,6 +121,15 @@ Prueba: `node opsboss/tests/pipeline-phases.js`.
 - **Documentos**: en el panel de cada deal y en la pestaña Documents de cada proyecto (hasta 25 MB por archivo).
 
 Las reglas viven en el servidor (`supabase/access.sql`). Prueba: `node opsboss/tests/roles.js`.
+
+## Entrar con Google
+
+En la pantalla de login aparece **Continue with Google** cuando el proveedor Google está activado en Supabase (si no, el botón no se muestra). Solo entra quien ya es miembro del equipo o tiene una invitación pendiente con ese mismo correo; cualquier otra cuenta de Google ve “No access yet”. Si la persona ya tenía cuenta con contraseña y el mismo correo, Supabase une las dos y sigue siendo la misma cuenta.
+
+Configuración (una vez, admin):
+1. Google Cloud → el mismo proyecto de Google Calendar → Clients → el cliente web → agregar en *Authorized redirect URIs*: `https://nkmgpsbqmqwlsaxtbgaq.supabase.co/auth/v1/callback`. En *Authorized JavaScript origins*: `https://ops.lumiobuilders.com`.
+2. Supabase → Authentication → Sign In / Providers → **Google** → Enable, pegar Client ID y Client secret → Save.
+3. Supabase → Authentication → URL Configuration: *Site URL* `https://ops.lumiobuilders.com` y en *Redirect URLs* `https://ops.lumiobuilders.com/**` (y `https://josueleto77.github.io/opsboss/**` mientras se use la dirección vieja).
 
 ## Google Calendar
 
