@@ -2,12 +2,12 @@
 // La autenticación es el token del portal (no hay sesión de usuario), por eso verify_jwt = false.
 // El monto SIEMPRE se calcula aquí, en el servidor, a partir de la factura guardada.
 // Secretos requeridos (Supabase → Edge Functions → Secrets): STRIPE_SECRET_KEY
-// Opcional: OPSBOSS_PORTAL_URL (por defecto la página publicada en GitHub Pages).
+// Opcional: OPSBOSS_PORTAL_URL (por defecto https://ops.lumiobuilders.com/portal.html).
 
 const STRIPE_KEY = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
-const PORTAL = Deno.env.get('OPSBOSS_PORTAL_URL') ?? 'https://josueleto77.github.io/opsboss/portal.html';
+const PORTAL = Deno.env.get('OPSBOSS_PORTAL_URL') ?? 'https://ops.lumiobuilders.com/portal.html';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',

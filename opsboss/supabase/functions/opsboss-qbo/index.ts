@@ -9,7 +9,7 @@
 //   { action: 'disconnect' }  → revoca y borra los tokens
 // GET ?code=…&state=…&realmId=…  → retorno de Intuit; guarda los tokens y vuelve a OpsBoss.
 // Secretos (Supabase → Edge Functions → Secrets): QBO_CLIENT_ID, QBO_CLIENT_SECRET, QBO_ENV (sandbox|production),
-// APP_URL (opcional, por defecto https://josueleto77.github.io/opsboss/). Los tokens viven en opsboss_integrations
+// APP_URL (opcional, por defecto https://ops.lumiobuilders.com/). Los tokens viven en opsboss_integrations
 // (solo el service role los lee). No escribe nada en QuickBooks: la escritura queda para una fase posterior.
 
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -18,7 +18,7 @@ const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const CID = Deno.env.get('QBO_CLIENT_ID') ?? '';
 const CSECRET = Deno.env.get('QBO_CLIENT_SECRET') ?? '';
 const ENV = (Deno.env.get('QBO_ENV') ?? 'production').toLowerCase() === 'sandbox' ? 'sandbox' : 'production';
-const APP_URL = Deno.env.get('APP_URL') ?? 'https://josueleto77.github.io/opsboss/';
+const APP_URL = Deno.env.get('APP_URL') ?? 'https://ops.lumiobuilders.com/';
 const API = ENV === 'sandbox' ? 'https://sandbox-quickbooks.api.intuit.com' : 'https://quickbooks.api.intuit.com';
 const REDIRECT = `${SB_URL}/functions/v1/opsboss-qbo`;
 const H = { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json' };
