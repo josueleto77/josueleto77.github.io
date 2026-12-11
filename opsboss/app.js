@@ -1545,7 +1545,7 @@ ROUTES.invoices = () => {
   const all = db.invoices.filter(divOK);
   const list = all.filter(i => f === 'all' || invStatus(i) === f).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   const open = all.filter(i => ['sent', 'partial', 'overdue'].includes(invStatus(i)));
-  const aging = [0, 0, 0, 0]; open.forEach(i => { const d = (Date.now() - parseLocal(i.due)) / DAY; aging[d <= 30 ? 0 : d <= 60 ? 1 : d <= 90 ? 2 : 3] += invBal(i); });
+  const aging = [0, 0, 0, 0]; open.forEach(i => { const d = (Date.now() - parseLocal(i.due, '00:00')) / DAY; aging[d <= 30 ? 0 : d <= 60 ? 1 : d <= 90 ? 2 : 3] += invBal(i); });
   const m30 = allPayments().filter(divOK).filter(p => (Date.now() - new Date(p.date)) / DAY <= 30).reduce((s, p) => s + num(p.amount), 0);
   return head('Invoices & Payments', 'Invoice, collect and track your receivables', `<button class="btn" data-act="exportCsv" data-what="invoices">⇩ CSV</button><button class="btn primary" data-act="newInvoice">＋ Invoice</button>`) + `
   <div class="grid g4 mb">${kpi('Receivable', money(open.reduce((s, i) => s + invBal(i), 0)), open.length + ' open invoices')}${kpi('Overdue', money(all.filter(i => invStatus(i) === 'overdue').reduce((s, i) => s + invBal(i), 0)), all.filter(i => invStatus(i) === 'overdue').length + ' invoices')}${kpi('Collected (30 days)', money(m30))}${kpi('Aging', `<span style="font-size:13px;font-weight:600">0-30: ${kmoney(aging[0])} · 31-60: ${kmoney(aging[1])}<br>61-90: ${kmoney(aging[2])} · 90+: ${kmoney(aging[3])}</span>`)}</div>
@@ -1594,7 +1594,7 @@ ROUTES.permits = () => {
   return head('Permits & Inspections', 'Building, electrical, roofing, utility interconnection and PTO', `<button class="btn primary" data-act="newPermit">＋ Permit</button>`) + `
   <div class="grid g4 mb">${Object.entries(PERMIT_ST).slice(0, 4).map(([k, v]) => kpi(v[0], list.filter(p => p.status === k).length)).join('')}</div>
   <div class="card"><div class="table-wrap"><table><thead><tr><th>Type</th><th>Job</th><th>Jurisdiction</th><th>Permit #</th><th>Submitted</th><th>Days</th><th>Status</th><th></th></tr></thead><tbody>
-  ${list.map(p => { const j = db.jobs.find(x => x.id === p.jobId); const days = p.submitted ? Math.floor((Date.now() - parseLocal(p.submitted)) / DAY) : '—'; return `<tr><td class="b">${esc(p.type)}</td><td>${j ? `<a href="#/job/${j.id}">${j.number}</a> · ${esc(cust(j.customerId).name)}` : '—'}</td><td>${esc(p.jurisdiction)}</td><td>${esc(p.number || '—')}</td><td>${p.submitted ? fDate(parseLocal(p.submitted)) : '—'}</td><td>${days}</td><td><select class="inp" style="padding:5px 8px;width:auto" data-act-input="permitSt" data-id="${p.id}">${Object.entries(PERMIT_ST).map(([k, v]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></td><td class="right"><button class="btn sm" data-act="editPermit" data-id="${p.id}">Edit</button></td></tr>${p.notes ? `<tr><td></td><td colspan="7" class="small muted" style="padding-top:0">↳ ${esc(p.notes)}</td></tr>` : ''}`; }).join('') || '<tr><td colspan="8" class="empty">No permits</td></tr>'}
+  ${list.map(p => { const j = db.jobs.find(x => x.id === p.jobId); const days = p.submitted ? Math.floor((Date.now() - parseLocal(p.submitted, '00:00')) / DAY) : '—'; return `<tr><td class="b">${esc(p.type)}</td><td>${j ? `<a href="#/job/${j.id}">${j.number}</a> · ${esc(cust(j.customerId).name)}` : '—'}</td><td>${esc(p.jurisdiction)}</td><td>${esc(p.number || '—')}</td><td>${p.submitted ? fDate(parseLocal(p.submitted)) : '—'}</td><td>${days}</td><td><select class="inp" style="padding:5px 8px;width:auto" data-act-input="permitSt" data-id="${p.id}">${Object.entries(PERMIT_ST).map(([k, v]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></td><td class="right"><button class="btn sm" data-act="editPermit" data-id="${p.id}">Edit</button></td></tr>${p.notes ? `<tr><td></td><td colspan="7" class="small muted" style="padding-top:0">↳ ${esc(p.notes)}</td></tr>` : ''}`; }).join('') || '<tr><td colspan="8" class="empty">No permits</td></tr>'}
   </tbody></table></div></div>`;
 };
 function permitModal(p, jobId) {
@@ -2462,17 +2462,17 @@ function alertsAll() {
   p3Init();
   const R = db.settings.alertRules, out = [], today = ymd(new Date());
   const add = a => out.push({ level: 1, ...a });
-  (db.tasks || []).filter(t => !t.done && t.due < today && t.wf !== 'Alert escalation').forEach(t => { const age = Math.floor((sod(new Date()) - parseLocal(t.due)) / DAY); add({ key: 'task:' + t.id, kind: 'Overdue task', sev: age >= R.taskEscalateDays ? 'bad' : 'warn', title: t.title, text: `${age} day${age === 1 ? '' : 's'} overdue${t.assignee ? ' · ' + ((tech(t.assignee) || {}).name || t.assignee) : ' · unassigned'}`, href: '#/tasks', age, owner: (tech(t.assignee) || {}).name || t.assignee || '', level: age >= R.taskEscalateDays * 2 ? 3 : age >= R.taskEscalateDays ? 2 : 1 }); });
+  (db.tasks || []).filter(t => !t.done && t.due < today && t.wf !== 'Alert escalation').forEach(t => { const age = Math.floor((sod(new Date()) - parseLocal(t.due, '00:00')) / DAY); add({ key: 'task:' + t.id, kind: 'Overdue task', sev: age >= R.taskEscalateDays ? 'bad' : 'warn', title: t.title, text: `${age} day${age === 1 ? '' : 's'} overdue${t.assignee ? ' · ' + ((tech(t.assignee) || {}).name || t.assignee) : ' · unassigned'}`, href: '#/tasks', age, owner: (tech(t.assignee) || {}).name || t.assignee || '', level: age >= R.taskEscalateDays * 2 ? 3 : age >= R.taskEscalateDays ? 2 : 1 }); });
   db.jobs.filter(j => j.status !== 'cancelled' && !(j.ops && j.ops.closed)).forEach(j => {
     projInit(j);
     j.blockers.filter(b => !b.resolvedAt).forEach(b => { const age = daysSince(b.ts || b.createdAt); if (age >= R.blockedDays || (b.followUp && b.followUp <= today)) add({ key: 'blk:' + j.id + ':' + b.id, kind: 'Blocked project', sev: age >= R.blockedDays * 2 ? 'bad' : 'warn', title: `${j.number} blocked ${age} d: ${b.reason}`, text: `${b.owner ? 'Owner ' + b.owner : 'No owner'}${b.followUp ? ' · follow up ' + fDate(parseLocal(b.followUp)) : ''}`, href: '#/job/' + j.id, age, owner: b.owner || '', level: age >= R.blockedDays * 2 ? 3 : 2 }); });
     if (canMoney() && (j.status === 'completed' || j.ops.closed)) { const F = finOf(j), age = daysSince(j.completedAt || j.start); if (F.unbilled > 0.009 && age >= R.doneNotInvoicedDays) add({ key: 'unbilled:' + j.id, kind: 'Done, not invoiced', sev: 'bad', title: `${j.number} completed ${age} d ago — ${money(F.unbilled)} not invoiced`, text: cust(j.customerId).name, href: '#/job/' + j.id, age, level: 2 }); }
   });
-  db.permits.filter(p => p.status === 'submitted' && p.submitted).forEach(p => { const lim = permitSla(p), age = Math.floor((Date.now() - parseLocal(p.submitted)) / DAY); const j = db.jobs.find(x => x.id === p.jobId); if (age > lim) add({ key: 'permit:' + p.id, kind: 'Permit delayed', sev: 'bad', title: `${p.type} permit pending ${age} days (limit ${lim})`, text: `${p.jurisdiction || ''}${j ? ' · ' + j.number + ' · ' + cust(j.customerId).name : ''}`, href: j ? '#/job/' + j.id : '#/permits', age, level: age > lim * 1.5 ? 3 : 2 }); });
+  db.permits.filter(p => p.status === 'submitted' && p.submitted).forEach(p => { const lim = permitSla(p), age = Math.floor((Date.now() - parseLocal(p.submitted, '00:00')) / DAY); const j = db.jobs.find(x => x.id === p.jobId); if (age > lim) add({ key: 'permit:' + p.id, kind: 'Permit delayed', sev: 'bad', title: `${p.type} permit pending ${age} days (limit ${lim})`, text: `${p.jurisdiction || ''}${j ? ' · ' + j.number + ' · ' + cust(j.customerId).name : ''}`, href: j ? '#/job/' + j.id : '#/permits', age, level: age > lim * 1.5 ? 3 : 2 }); });
   db.permits.filter(p => p.status === 'rejected').forEach(p => { const j = db.jobs.find(x => x.id === p.jobId); add({ key: 'permitrej:' + p.id, kind: 'Permit corrections', sev: 'warn', title: `${p.type} permit needs corrections`, text: j ? j.number + ' · ' + cust(j.customerId).name : '', href: '#/permits', age: 0 }); });
   db.leads.filter(l => ['new', 'warm'].includes(l.stage)).forEach(l => { const h = (Date.now() - new Date(l.createdAt)) / 36e5; if (h >= R.leadHours) add({ key: 'lead:' + l.id, kind: 'Lead not contacted', sev: h >= 24 ? 'bad' : 'warn', title: `${cust(l.customerId).name} waiting ${h >= 48 ? Math.floor(h / 24) + ' days' : Math.floor(h) + ' h'}`, text: `${l.title} · ${l.source || ''}${l.owner ? ' · ' + ((tech(l.owner) || {}).name || l.owner) : ' · no owner'}`, href: '#/pipeline', age: Math.floor(h / 24), owner: (tech(l.owner) || {}).name || l.owner || '', level: h >= 48 ? 3 : h >= 24 ? 2 : 1 }); });
   if (canMoney()) {
-    db.invoices.filter(i => invStatus(i) === 'overdue').forEach(i => { const age = Math.floor((Date.now() - parseLocal(i.due)) / DAY); add(i.disputed ? { key: 'disp:' + i.id, kind: 'Disputed invoice', sev: 'info', title: `${i.number} disputed — reminders paused`, text: `${cust(i.customerId).name} · ${money(invBal(i))}`, href: '#/invoice/' + i.id, age } : { key: 'inv:' + i.id, kind: 'Overdue invoice', sev: 'bad', title: `${i.number} overdue ${age} d · ${money(invBal(i))}`, text: `${cust(i.customerId).name}${i.payer ? ' · payer ' + i.payer : ''}`, href: '#/invoice/' + i.id, age, level: age > 30 ? 3 : age > 14 ? 2 : 1 }); });
+    db.invoices.filter(i => invStatus(i) === 'overdue').forEach(i => { const age = Math.floor((Date.now() - parseLocal(i.due, '00:00')) / DAY); add(i.disputed ? { key: 'disp:' + i.id, kind: 'Disputed invoice', sev: 'info', title: `${i.number} disputed — reminders paused`, text: `${cust(i.customerId).name} · ${money(invBal(i))}`, href: '#/invoice/' + i.id, age } : { key: 'inv:' + i.id, kind: 'Overdue invoice', sev: 'bad', title: `${i.number} overdue ${age} d · ${money(invBal(i))}`, text: `${cust(i.customerId).name}${i.payer ? ' · payer ' + i.payer : ''}`, href: '#/invoice/' + i.id, age, level: age > 30 ? 3 : age > 14 ? 2 : 1 }); });
     (db.pos || []).filter(p => p.status === 'pending' && daysSince(p.createdAt) >= R.poPendingDays).forEach(p => add({ key: 'po:' + p.id, kind: 'Approval needed', sev: 'warn', title: `PO ${p.number} · ${p.vendor} · ${money(p.amount)} waiting for approval`, text: (db.jobs.find(j => j.id === p.projectId) || {}).number || '', href: '#/purchasing', age: daysSince(p.createdAt), level: 2 }));
   }
   const tmr = ymd(addDays(new Date(), 1));
@@ -2732,7 +2732,7 @@ ROUTES.exceptions = () => {
 
 // ── Accounting (QuickBooks) ──
 const AGE_B = [['current', 'Current'], ['1-30', '1–30'], ['31-60', '31–60'], ['61-90', '61–90'], ['90+', '90+']];
-const ageBucket = due => { const d = Math.floor((sod(new Date()) - parseLocal(due)) / DAY); return d <= 0 ? 'current' : d <= 30 ? '1-30' : d <= 60 ? '31-60' : d <= 90 ? '61-90' : '90+'; };
+const ageBucket = due => { const d = Math.floor((sod(new Date()) - parseLocal(due, '00:00')) / DAY); return d <= 0 ? 'current' : d <= 30 ? '1-30' : d <= 60 ? '31-60' : d <= 90 ? '61-90' : '90+'; };
 function arRows() {
   return db.invoices.filter(i => !['void', 'draft'].includes(i.status) && invBal(i) > 0.009).map(i => { const j = db.jobs.find(x => x.id === i.jobId) || (i.estimateId && db.jobs.find(x => x.estimateId === i.estimateId)); return { i, j, bal: invBal(i), b: ageBucket(i.due), payer: i.payer || (j && j.financing && j.financing.payer) || cust(i.customerId).name, missing: i.disputed ? 'Disputed — reminders paused' : (j && j.financing && j.financing.release ? 'Release docs: ' + j.financing.release : '') }; });
 }
@@ -3838,7 +3838,7 @@ function wfFieldValue(kind, r, key) {
     case 'daysInStage': return d(r.stageAt || r.createdAt);
     case 'daysOld': return d(r.createdAt);
     case 'daysSinceSent': return r.sentAt ? d(r.sentAt) : -1;
-    case 'daysOverdue': return invStatus(r) === 'overdue' ? Math.floor((Date.now() - parseLocal(r.due)) / DAY) : 0;
+    case 'daysOverdue': return invStatus(r) === 'overdue' ? Math.floor((Date.now() - parseLocal(r.due, '00:00')) / DAY) : 0;
     case 'status': return kind === 'invoice' ? invStatus(r) : r.status;
     case 'opsStage': return r.ops ? stageLabel(r) : '';
     case 'blocked': return kind === 'job' ? blockersOf(r).length > 0 : false;
@@ -4930,7 +4930,7 @@ function permitTurnaround() {
 }
 // Días límite del permiso: lo que suele tardar ese municipio / utility (3+ casos) o el límite por tipo.
 function permitSla(p) { const t = permitTurnaround().find(x => x.type === p.type && String(x.jurisdiction || '').trim().toLowerCase() === String(p.jurisdiction || '').trim().toLowerCase() && x.n >= 3); return t ? Math.max(t.avg, 1) : permitSlaDefault(p.type); }
-const permitDays = p => p.submitted ? Math.max(0, Math.floor((Date.now() - parseLocal(p.submitted)) / DAY)) : 0;
+const permitDays = p => p.submitted ? Math.max(0, Math.floor((Date.now() - parseLocal(p.submitted, '00:00')) / DAY)) : 0;
 const permitWaiting = p => p.status === 'submitted';
 const permitLate = p => permitWaiting(p) && permitDays(p) > permitSla(p);
 // Permisos estándar del proyecto según el servicio (no duplica los que ya existen).
@@ -5067,7 +5067,7 @@ function briefSignals() {
   if (canMoney() && ['owner', 'admin', 'finance', 'office'].includes(r)) {
     db.invoices.filter(i => invStatus(i) === 'overdue' && !i.disputed).forEach(i => { const c = cust(i.customerId); push({ type: 'overdue_invoice', ref: { kind: 'invoice', id: i.id }, customerId: c.id, title: `${i.number || ''} ${first(c)} — overdue`, firstName: first(c), lang: c.lang, stage: 'Invoice overdue', days: Math.floor((Date.now() - parseLocal(String(i.due).slice(0, 10))) / DAY), value: Math.round(invBal(i)), detail: `Balance ${money(invBal(i))}`, canMessage: true, score: 60 + invBal(i) / 1e4 }); });
   }
-  (db.tasks || []).filter(t => !t.done && t.due && t.due < today && (!cloud.on || !tid || !['sales', 'tech', 'sub'].includes(r) || t.assignee === tid)).slice(0, 10).forEach(t => push({ type: 'overdue_task', ref: { kind: 'task', id: t.id }, title: t.title.replace(/\S+@\S+/g, ''), days: Math.floor((sod(new Date()) - parseLocal(t.due)) / DAY), detail: '', canMessage: false, score: 40 }));
+  (db.tasks || []).filter(t => !t.done && t.due && t.due < today && (!cloud.on || !tid || !['sales', 'tech', 'sub'].includes(r) || t.assignee === tid)).slice(0, 10).forEach(t => push({ type: 'overdue_task', ref: { kind: 'task', id: t.id }, title: t.title.replace(/\S+@\S+/g, ''), days: Math.floor((sod(new Date()) - parseLocal(t.due, '00:00')) / DAY), detail: '', canMessage: false, score: 40 }));
   // Un solo punto por registro: el más urgente.
   const best = new Map(); out.forEach(x => { const k = x.ref.kind + ':' + x.ref.id, b = best.get(k); if (!b || x.score > b.score) best.set(k, x); });
   return [...best.values()].sort((a, b) => b.score - a.score).slice(0, 25).map((s, i) => ({ ...s, id: 's' + i, key: s.type + ':' + s.ref.id }));
@@ -5150,7 +5150,7 @@ const rebatePrograms = () => (db.settings.rebatePrograms && db.settings.rebatePr
 const rebateProgram = r => rebatePrograms().find(p => p.key === r.program) || { name: r.programName || r.program || 'Rebate', days: 60, payee: r.payee || 'customer' };
 const allRebates = () => db.jobs.flatMap(j => (j.rebates || []).map(r => ({ j, r })));
 const rebateSince = r => r.status === 'approved' ? (r.approvedAt || r.appliedAt) : r.appliedAt;
-const rebateDays = r => { const s = rebateSince(r); return s ? Math.max(0, Math.floor((Date.now() - parseLocal(String(s).slice(0, 10))) / DAY)) : 0; };
+const rebateDays = r => { const s = rebateSince(r); return s ? Math.max(0, Math.floor((Date.now() - parseLocal(String(s).slice(0, 10), '00:00')) / DAY)) : 0; };
 // Lo que suele tardar cada programa (3+ casos pagados) o el límite del programa.
 function rebateTurnaround() {
   const m = {};
@@ -5490,7 +5490,7 @@ function todayItems() {
     const acts = tdLink('Permits', '#/permits', true) + (j ? tdLink('Open', '#/job/' + j.id) : '');
     if (p.status === 'rejected') return add({ ...base, key: 'prej:' + p.id, kind: 'Permit', grp: 'urgent', what: `${esc(p.type)} permit needs corrections · ${esc(p.jurisdiction || '')}`, due: '', acts });
     if (p.status === 'todo') return add({ ...base, key: 'ptodo:' + p.id, kind: 'Permit', grp: 'today', what: `Submit ${esc(p.type)} permit · ${esc(p.jurisdiction || 'town not set')}`, due: '', acts });
-    if (p.submitted) { const lim = permitSla(p), age = Math.floor((Date.now() - parseLocal(p.submitted)) / DAY); if (age > lim) add({ ...base, key: 'plate:' + p.id, kind: 'Permit', grp: 'urgent', what: `${esc(p.type)} permit waiting ${age} days (usual ${lim}) · call ${esc(p.jurisdiction || 'the town')}`, due: '', acts }); }
+    if (p.submitted) { const lim = permitSla(p), age = Math.floor((Date.now() - parseLocal(p.submitted, '00:00')) / DAY); if (age > lim) add({ ...base, key: 'plate:' + p.id, kind: 'Permit', grp: 'urgent', what: `${esc(p.type)} permit waiting ${age} days (usual ${lim}) · call ${esc(p.jurisdiction || 'the town')}`, due: '', acts }); }
   });
   // ── Finance ──
   if (canMoney()) {
@@ -6534,7 +6534,23 @@ const LIB_DEF = [
       bullets: ['Hyper-Heat models are designed to heat in outdoor temperatures as low as -13°F', 'Inverter-driven compressors run quietly and efficiently', 'Each room can have its own temperature', 'One system for heating and cooling'],
       tiles: [['-13°F', 'Cold-climate heating', 'Hyper-Heat outdoor units are designed to operate in temperatures down to -13°F.'], ['Room by room', 'Zoned comfort', 'Each indoor unit has its own controls and setpoint.']],
       foot: 'Performance varies by model, installation and conditions. Source: mitsubishicomfort.com. See Mitsubishi Electric’s limited warranty for coverage and registration requirements.' } },
+  { key: 'midea', match: 'Midea', div: 'hvac', brand: 'Midea', name: 'ductless heat pumps', kind: 'Heat pump', logo: 'img/proposal/logo-midea.png', photo: 'img/proposal/hvac-outdoor-winter.jpg',
+    desc: 'Ductless heat pumps from Midea that heat and cool your home room by room, with inverter compressors that adjust their speed to hold a steady temperature.',
+    why: { title: 'Why Midea', sub: 'Inverter heat pumps', kicker: 'Inverter heat pump technology', head: 'Efficient comfort in every season',
+      body: 'Midea heat pumps use variable-speed inverter compressors, so they heat in winter and cool in summer with one quiet, efficient system.',
+      bullets: ['Inverter compressors adjust speed instead of switching on and off', 'Cold-climate models available for New England winters', 'Each room can have its own temperature', 'One system for heating and cooling'],
+      tiles: [['Inverter', 'Variable speed', 'The compressor ramps up and down to match what each room needs.'], ['Room by room', 'Zoned comfort', 'Each indoor unit has its own controls and setpoint.']],
+      foot: 'Performance varies by model, installation and conditions. Source: midea.com. See Midea’s limited warranty for coverage and registration requirements.' } },
+  { key: 'fujitsu', match: 'Fujitsu', div: 'hvac', brand: 'Fujitsu General', name: 'AIRSTAGE heat pumps', kind: 'Heat pump', logo: 'img/proposal/logo-fujitsu.png', photo: 'img/proposal/hvac-outdoor-winter.jpg',
+    desc: 'Ductless and ducted heat pumps from Fujitsu General that heat and cool your home room by room, with inverter compressors and cold-climate models built for New England.',
+    why: { title: 'Why Fujitsu General', sub: 'Inverter heat pumps', kicker: 'Inverter heat pump technology', head: 'Quiet, efficient heating and cooling',
+      body: 'Fujitsu General heat pumps use inverter-driven compressors, and their cold-climate models are designed to keep heating through New England winters while the same system cools in summer.',
+      bullets: ['Cold-climate models designed for low outdoor temperatures', 'Inverter-driven compressors run quietly and efficiently', 'Each room can have its own temperature', 'One system for heating and cooling'],
+      tiles: [['Cold climate', 'Winter heating', 'Cold-climate outdoor units are designed for New England winters.'], ['Room by room', 'Zoned comfort', 'Each indoor unit has its own controls and setpoint.']],
+      foot: 'Performance varies by model, installation and conditions. Source: fujitsugeneral.com. See Fujitsu General’s limited warranty for coverage and registration requirements.' } },
 ];
+const BRAND_LOGOS = [[/Enphase/i, 'img/proposal/logo-enphase.png'], [/Mitsubishi/i, 'img/proposal/logo-mitsubishi.png'], [/Midea/i, 'img/proposal/logo-midea.png'], [/Fujitsu/i, 'img/proposal/logo-fujitsu.png'], [/GAF|Timberline/i, 'img/proposal/logo-gaf.png']];
+const brandLogo = name => { const t = String(name || ''); const L = libAll().find(x => x.logo && x.match && t.toLowerCase().includes(String(x.match).toLowerCase())); if (L) return phAbs(L.logo); const m = BRAND_LOGOS.find(([re]) => re.test(t)); return m ? phAbs(m[1]) : ''; };
 const ROOF_LAYERS = m => [['Tear-off', 'Old shingles and underlayment removed to the deck and hauled away'], ['Deck check', 'Deck inspected; any rotted wood replaced at your agreement’s unit prices'], ['Leak barrier', 'Ice & water barrier along the eaves and in the valleys'], ['Underlayment', 'Synthetic roof deck protection over the rest of the roof'], ['Starter strip', 'Starter shingles at the eaves and rakes for a sealed first course'], ['Shingles', `${m}, nailed to the manufacturer’s instructions`], ['Ridge & flashing', 'Ridge cap shingles, new drip edge, step and headwall flashing']];
 const INCL = {
   roofing: [['Measure & plan', ['Roof measurement report for every plane, pitch and edge', 'Material ordered to your roof, with cutting waste', 'Start date scheduled around the weather']], ['Permits & protection', ['Building permit pulled and inspection scheduled', 'Tarps over landscaping, walkways and siding', 'Dumpster placed and hauled away', 'Cleanup at the end of every work day']], ['Tear-off & deck', ['Existing roofing removed down to the deck', 'Deck inspected before anything new goes on', 'Rotted decking replaced only with your OK', 'Ice & water barrier at the eaves and valleys']], ['Your new roof', ['Shingles, starter strip and ridge cap', 'New drip edge, step and headwall flashing', 'Installed to the manufacturer’s instructions']], ['Cleanup & handoff', ['Magnetic nail sweep of the yard and driveway', 'Final walkthrough with you', 'Warranty documents for your records']], ['After the job', ['{company} workmanship warranty', 'One point of contact, and a local team that answers', 'Manufacturer warranty claims coordinated by {company}', 'Ready for solar when you are']]],
@@ -6600,7 +6616,7 @@ function propV2(q, c, pub) {
   else if (pub.services[0].div === 'roofing') pub.hero = hero;
   { const d0 = pub.services[0] && pub.services[0].div, k = d0 === 'solar' ? 'photoSolar' : d0 === 'hvac' ? 'photoHvac' : '';
     if (k && phAbs(C[k])) { pub.co.photo = phAbs(C[k]); pub.co.photoCap = fillCo(C[k + 'Cap'] || '', coName); } }
-  pub.equipment = (pub.equipment || []).filter(x => x.div !== 'roofing');
+  pub.equipment = (pub.equipment || []).filter(x => x.div !== 'roofing').map(x => ({ ...x, logo: x.logo || brandLogo(x.name) }));
   pub.steps = pub.services.length === 1 ? STEPS2[pub.services[0].div] : [['Sign & schedule', 'E-sign your agreement; your deposit holds your dates and price.'], ['Site visit', 'We confirm measurements and placement for every part of the project.'], ['Permits & materials', 'We pull permits and order your materials.'], ['Install', 'One team installs each part of your project in the right order.'], ['Walkthrough', 'Final walkthrough, warranty documents and turn-on.']];
   pub.payNote = pub.deposit ? 'Pay the deposit by card or ACH when you sign; the balance is due when the job is complete. Financing is subject to credit approval.' : '';
   return pub;
