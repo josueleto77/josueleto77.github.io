@@ -306,8 +306,8 @@ Prueba: `node opsboss/tests/proposal.js`.
 
 - **✉ Email to customer** aparece en la propuesta, en el estimado y en el contrato. Abre un mensaje ya escrito (para, CC, asunto y texto) que se puede editar. El cliente recibe un correo con la marca Nexis Power: resumen de precios y el botón **Review & sign your proposal**, que lleva al portal. Las respuestas le llegan al rep. Al enviarlo, el estimado queda como *sent* y el envío se registra.
 - **Envío directo:** lo hace la Edge Function `opsboss-email` con [Resend](https://resend.com). Para activarlo, un admin:
-  1. crea la cuenta en Resend y verifica el dominio `nexispower.com` (agrega los registros DNS que pide Resend);
-  2. en Supabase, *Edge Functions → Secrets*, agrega `RESEND_API_KEY` y, si quiere, `EMAIL_FROM` (por ejemplo `Nexis Power <proposals@nexispower.com>`). La llave nunca va en el código ni en el chat.
+  1. crea la cuenta en Resend y verifica el dominio `lumiobuilders.com` (agrega los registros DNS que pide Resend);
+  2. en Supabase, *Edge Functions → Secrets*, agrega `RESEND_API_KEY` y, si quiere, `EMAIL_FROM` (por ejemplo `Nexis Power <proposals@lumiobuilders.com>`). La llave nunca va en el código ni en el chat.
 - **Si Resend no está configurado:** se envía por HighLevel si está conectado. Si no, se abre la app de correo del rep con el mensaje y el link ya puestos.
 - **Contrato:** cada propuesta lleva su *Home Improvement Agreement*. Incluye partes, dirección, precio, depósito y saldo, y estas cláusulas: alcance, pagos (con el tope de 1/3 de depósito de MA), calendario, permisos, cambios, rebates, garantías, seguro y registro HIC con el aviso de c.142A, **derecho a cancelar en 3 días hábiles** y firma electrónica. El número HIC, el título y los términos se editan en **⚙ Pricing → Customer agreement**. Que los revise su abogado.
 - **En el portal:** la propuesta termina con **✍ Sign Agreement**. El cliente abre el contrato, escribe su nombre, firma con el dedo o el mouse y acepta los términos. Al firmar, el servidor:

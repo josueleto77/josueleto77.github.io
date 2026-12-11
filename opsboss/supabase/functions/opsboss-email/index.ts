@@ -1,6 +1,6 @@
 // OpsBoss — envía la propuesta (estimado) al cliente por email, con la marca de la empresa y el link para firmar.
 // Proveedor: Resend (https://resend.com). Secretos en Supabase → Edge Functions → Secrets:
-//   RESEND_API_KEY (obligatorio) · EMAIL_FROM (opcional, p. ej. "Nexis Power <proposals@nexispower.com>").
+//   RESEND_API_KEY (obligatorio) · EMAIL_FROM (opcional, p. ej. "Nexis Power <proposals@lumiobuilders.com>").
 // El dominio del remitente debe estar verificado en Resend.
 // Acciones: status (¿está configurado?) · send (envía y devuelve el link del portal).
 // Autenticación: la sesión del usuario de OpsBoss; técnicos y subcontratistas no envían propuestas.
@@ -37,7 +37,7 @@ async function caller(auth: string) {
   const r = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: SB_ANON, Authorization: auth } });
   return r.ok ? await r.json() : null;
 }
-const fromAddr = (s: Record<string, unknown>) => FROM_ENV || String(s?.emailFrom || '') || `${s?.company || 'Nexis Power'} <proposals@nexispower.com>`;
+const fromAddr = (s: Record<string, unknown>) => FROM_ENV || String(s?.emailFrom || '') || `${s?.company || 'Nexis Power'} <proposals@lumiobuilders.com>`;
 
 function emailHtml(o: { s: any; e: any; c: any; link: string; message: string; rep: string }) {
   const { s, e, c, link, message, rep } = o;
