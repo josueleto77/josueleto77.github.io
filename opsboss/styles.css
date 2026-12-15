@@ -689,3 +689,20 @@ tr.prow-late td{background:var(--bad-soft)}
 .qb-ph .bd{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;font-size:13px}
 .qb-ph .bd .inp{width:100%;font-size:12px}
 .qb-ph .row{display:flex;gap:6px;flex-wrap:wrap}
+
+/* Documentos del deal por tipo */
+.doc-slot{border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+.doc-slot.ok{border-color:var(--ok-soft);background:color-mix(in srgb,var(--ok-soft) 35%,transparent)}
+.doc-slot-h{display:flex;align-items:center;gap:8px}
+.doc-slot-h .doc-up{margin-left:auto}
+.doc-chk{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--border);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:none}
+.doc-slot.ok .doc-chk{background:var(--ok);border-color:var(--ok);color:#fff}
+.doc-slot .doc-row{margin-top:6px}
+.doc-slot-h b{flex:1;min-width:0;line-height:1.25}
+.doc-slot-h .doc-up{flex:none}
+.ld-docs{grid-column:1/-1;display:grid;gap:6px;border-top:1px solid var(--border);padding-top:12px}
+.ld-docs-h{font-weight:600;font-size:13px;margin-bottom:2px}
+.ld-doc{display:grid;grid-template-columns:180px auto 1fr;align-items:center;gap:10px;font-size:13px;padding:4px 0}
+.ld-doc-f{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ld-doc.ok .ld-doc-f{color:var(--ok);font-weight:600}
+@media (max-width:560px){.ld-doc{grid-template-columns:1fr auto}.ld-doc-f{grid-column:1/-1}}

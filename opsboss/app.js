@@ -687,20 +687,33 @@ function leadModal(l, pipe) {
       { k: 'notes', label: 'Notes', type: 'textarea', full: true, value: l.notes },
     ],
     extraFoot: isNew ? '' : `<button class="btn danger" id="ldDel" style="margin-right:auto">Delete</button>${leadPipe(l) === 'marketing' ? `<button class="btn" id="ldToSales">→ Move to ${DIV[l.division] ? DIV[l.division].name : 'Sales'} Pipeline</button>` : ''}<button class="btn" id="ldEst">→ Create estimate</button>`,
-    onSave(v) {
+    onSave(v, bg) {
       if (v.customerId === '__new') { if (!v.newName) { toast('Enter the new customer\'s name'); return false; } const c = newCustomer({ name: v.newName, phone: v.newPhone, source: v.source }); v.customerId = c.id; }
       delete v.newName; delete v.newPhone;
       const pk2 = v.pipeKey; delete v.pipeKey; v.pipeline = PIPELINES[pk2] && !PIPELINES[pk2].marketing ? pk2 : (l.pipeline || '');
       const prevStage = l.stage; const needNow = v.stage !== prevStage ? stageNeeds({ ...l, ...v }, v.stage) : []; if (needNow.length) { toast(`“${esc(stageOptionsForPipe(pk2).find(x => x[0] === v.stage)?.[1] || v.stage)}” needs: ${needNow.map(k => STAGE_FIELDS[k][0]).join(', ')}. Move it from the board or the deal panel to fill them in.`); return false; } if (v.stage === 'lost' && prevStage !== 'lost') { const r = prompt('Why was this lead lost? (required)'); if (!r || !r.trim()) { toast('A lost reason is required'); return false; } l.lostReason = r.trim(); } Object.assign(l, v);
-      if (isNew) { l.stageAt = l.createdAt; db.leads.unshift(l); log(`New lead: ${cust(l.customerId).name} (${DIV[l.division].name})`); toast('Lead created'); emit('lead.created', 'lead', l); }
+      if (isNew) { l.stageAt = l.createdAt; db.leads.unshift(l); log(`New lead: ${cust(l.customerId).name} (${DIV[l.division].name})`); toast('Lead created'); emit('lead.created', 'lead', l);
+        const pend = bg && $$('[data-ld-cat]', bg).flatMap(i => [...i.files].map(f => [i.dataset.ldCat, f]));
+        if (pend && pend.length) setTimeout(async () => { for (const cat of [...new Set(pend.map(x => x[0]))]) await docUploadFiles('lead', l, pend.filter(x => x[0] === cat).map(x => x[1]), cat); }, 0); }
       else if (prevStage !== l.stage) { l.stageAt = iso(new Date()); emit('lead.stage', 'lead', l, { to: l.stage }); }
     },
   });
   const dSel = $('[name=division]', m.el), sSel = $('[name=stage]', m.el);
   const pSel = $('[name=pipeKey]', m.el);
+  // Nuevo deal: se pueden adjuntar los documentos de su pipeline desde aquí; se suben al guardar.
+  const docBox = isNew ? document.createElement('div') : null;
+  const drawDocBox = () => {
+    if (!docBox) return;
+    const P = PIPELINES[pSel && pSel.value], div = (P && P.division) || (dSel && dSel.value) || 'solar';
+    docBox.innerHTML = `<div class="ld-docs-h">Documents <span class="muted small">optional — you can also add them later from the deal</span></div>${cloud.on ? dealDocTypes(div).map(t => `<div class="ld-doc"><span class="ld-doc-l">${DEAL_DOC_LABEL[t]}</span><label class="btn sm ghost doc-up">⬆ Choose<input type="file" multiple hidden data-ld-cat="${t}" accept="${DOC_ACCEPT}"></label><span class="ld-doc-f small muted">No file</span></div>`).join('') : '<div class="small muted">Sign in to upload documents (demo mode keeps no files).</div>'}`;
+  };
+  if (docBox) {
+    docBox.className = 'f full ld-docs'; $('#mform', m.el).insertBefore(docBox, $('#mform button[type=submit]', m.el)); drawDocBox();
+    docBox.addEventListener('change', e => { const i = e.target.closest('[data-ld-cat]'); if (!i) return; const f = i.closest('.ld-doc').querySelector('.ld-doc-f'); f.textContent = [...i.files].map(x => x.name).join(', ') || 'No file'; f.classList.toggle('muted', !i.files.length); i.closest('.ld-doc').classList.toggle('ok', !!i.files.length); });
+  }
   const fillStages = () => { const cur = sSel.value, opts = stageOptionsForPipe(pSel.value); sSel.innerHTML = opts.map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(v)}</option>`).join(''); if (!opts.some(o => o[0] === cur)) sSel.value = opts[0][0]; };
-  if (pSel && sSel) pSel.onchange = () => { const P = PIPELINES[pSel.value]; if (P && P.division && dSel) dSel.value = P.division; fillStages(); };
-  if (dSel && pSel) dSel.onchange = () => { const cur = PIPELINES[pSel.value]; if (cur && cur.division && cur.division !== dSel.value && PIPELINES[dSel.value]) { pSel.value = dSel.value; fillStages(); } };
+  if (pSel && sSel) pSel.onchange = () => { const P = PIPELINES[pSel.value]; if (P && P.division && dSel) dSel.value = P.division; fillStages(); drawDocBox(); };
+  if (dSel && pSel) dSel.onchange = () => { const cur = PIPELINES[pSel.value]; if (cur && cur.division && cur.division !== dSel.value && PIPELINES[dSel.value]) { pSel.value = dSel.value; fillStages(); } drawDocBox(); };
   if (!isNew) {
     $('#ldDel', m.el).onclick = () => { m.close(); confirmDlg('Delete this lead?', () => { db.leads = db.leads.filter(x => x.id !== l.id); }); };
     const toSales = $('#ldToSales', m.el);
@@ -4476,10 +4489,26 @@ const isSales = () => cloud.on && cloud.role === 'sales';
 const DOC_MAX = 25 * 1024 * 1024;
 const docFolder = (kind, rec) => kind === 'lead' ? `leads/${rec.id}` : `jobs/${rec.id}/docs`;
 const canDelDoc = () => !cloud.on || ['owner', 'admin', 'ops', 'office', 'sales'].includes(cloud.role);
+// Documentos que se piden en cada deal según su pipeline (división).
+const DEAL_DOC_LABEL = { utility: 'Utility bill', solar_design: 'Solar design', engineering: 'Engineering documents', manualj: 'Manual J', proposal: 'Proposal', roof_report: 'Roof report', permit: 'Permit documentation', contract: 'Contract' };
+const DEAL_DOCS = { solar: ['utility', 'solar_design', 'engineering', 'permit', 'contract'], hvac: ['utility', 'manualj', 'proposal', 'permit', 'contract'], roofing: ['utility', 'roof_report', 'permit', 'contract'] };
+const dealDocDiv = l => { const P = PIPELINES[leadPipe(l)]; return (P && P.division) || l.division || 'solar'; };
+const dealDocTypes = div => DEAL_DOCS[div] || DEAL_DOCS.solar;
+const DOC_ACCEPT = '.pdf,.jpg,.jpeg,.png,.heic,.doc,.docx,.xls,.xlsx,.csv,.txt';
+const fileRow = (kind, rec, d) => `<div class="doc-row"><span class="doc-ic">${/pdf/i.test(d.type || d.name) ? '📄' : /image/i.test(d.type || '') ? '🖼' : '📎'}</span><button class="linkbtn doc-name" data-act="docOpen" data-kind="${kind}" data-id="${rec.id}" data-doc="${d.id}" title="Open">${esc(d.name)}</button><span class="small muted">${(num(d.size) / 1024 / 1024).toFixed(1)} MB · ${esc(d.byName || d.by || '')} · ${d.ts ? shortDay(ymd(new Date(d.ts))) : ''}</span>${canDelDoc() ? `<button class="btn sm ghost danger" data-act="docDel" data-kind="${kind}" data-id="${rec.id}" data-doc="${d.id}" title="Delete">✕</button>` : ''}</div>`;
+function dealDocsCard(l, compact) {
+  const docs = l.docs || [], types = dealDocTypes(dealDocDiv(l)), done = types.filter(t => docs.some(d => d.cat === t)).length;
+  const slot = t => { const ds = docs.filter(d => d.cat === t); return `<div class="doc-slot ${ds.length ? 'ok' : ''}"><div class="doc-slot-h"><span class="doc-chk">${ds.length ? '✓' : ''}</span><b>${DEAL_DOC_LABEL[t]}</b>${ds.length > 1 ? ` <span class="small muted">${ds.length}</span>` : ''}<label class="btn sm ghost doc-up" title="Upload ${DEAL_DOC_LABEL[t]}">⬆ ${ds.length ? 'Add' : 'Upload'}<input type="file" multiple hidden data-doc-upload="lead" data-id="${l.id}" data-doc-cat="${t}" accept="${DOC_ACCEPT}"></label></div>${ds.map(d => fileRow('lead', l, d)).join('')}</div>`; };
+  const other = docs.filter(d => !types.includes(d.cat));
+  const body = `${types.map(slot).join('')}<div class="doc-slot"><div class="doc-slot-h"><span class="doc-chk muted">＋</span><b>Other documents</b>${other.length ? ` <span class="small muted">${other.length}</span>` : ''}<label class="btn sm ghost doc-up">⬆ Upload<input type="file" multiple hidden data-doc-upload="lead" data-id="${l.id}" accept="${DOC_ACCEPT}"></label></div>${other.map(d => fileRow('lead', l, d)).join('')}</div>${cloud.on ? '' : '<div class="small muted mt">Sign in to upload (demo mode keeps no files).</div>'}`;
+  return compact ? `<h4>Documents <span class="muted">${done}/${types.length}</span></h4>${body}`
+    : `<div class="card"><div class="card-h"><h3>Documents <span class="muted">${done}/${types.length}</span></h3></div><div class="card-b">${body}<p class="small muted mt">Up to 25 MB each.</p></div></div>`;
+}
 function docsCard(kind, rec, compact) {
+  if (kind === 'lead') return dealDocsCard(rec, compact);
   const docs = rec.docs || [];
-  const list = docs.map(d => `<div class="doc-row"><span class="doc-ic">${/pdf/i.test(d.type || d.name) ? '📄' : /image/i.test(d.type || '') ? '🖼' : '📎'}</span><button class="linkbtn doc-name" data-act="docOpen" data-kind="${kind}" data-id="${rec.id}" data-doc="${d.id}" title="Open">${esc(d.name)}</button><span class="small muted">${(num(d.size) / 1024 / 1024).toFixed(1)} MB · ${esc(d.byName || d.by || '')} · ${d.ts ? shortDay(ymd(new Date(d.ts))) : ''}</span>${canDelDoc() ? `<button class="btn sm ghost danger" data-act="docDel" data-kind="${kind}" data-id="${rec.id}" data-doc="${d.id}" title="Delete">✕</button>` : ''}</div>`).join('') || '<div class="small muted">No documents yet.</div>';
-  const up = `<label class="btn sm doc-up">⬆ Upload documents<input type="file" multiple hidden data-doc-upload="${kind}" data-id="${rec.id}" accept=".pdf,.jpg,.jpeg,.png,.heic,.doc,.docx,.xls,.xlsx,.csv,.txt"></label>${cloud.on ? '' : ' <span class="small muted">Sign in to upload (demo mode keeps no files).</span>'}`;
+  const list = docs.map(d => fileRow(kind, rec, d)).join('') || '<div class="small muted">No documents yet.</div>';
+  const up = `<label class="btn sm doc-up">⬆ Upload documents<input type="file" multiple hidden data-doc-upload="${kind}" data-id="${rec.id}" accept="${DOC_ACCEPT}"></label>${cloud.on ? '' : ' <span class="small muted">Sign in to upload (demo mode keeps no files).</span>'}`;
   return compact ? `<h4>Documents <span class="muted">${docs.length}</span></h4>${list}<div>${up}</div>`
     : `<div class="card"><div class="card-h"><h3>Documents <span class="muted">${docs.length}</span></h3>${up}</div><div class="card-b">${list}<p class="small muted mt">Contracts, utility bills, permits, plans, photos of the site — up to 25 MB each.</p></div></div>`;
 }
@@ -4487,15 +4516,19 @@ const docRec = (kind, id) => kind === 'lead' ? db.leads.find(x => x.id === id) :
 async function docUpload(input) {
   const kind = input.dataset.docUpload, rec = docRec(kind, input.dataset.id); if (!rec) return;
   if (!cloud.on) { toast('Sign in to upload documents'); input.value = ''; return; }
-  const files = [...input.files]; input.value = ''; let ok = 0;
+  const files = [...input.files]; input.value = '';
+  await docUploadFiles(kind, rec, files, input.dataset.docCat || '');
+}
+async function docUploadFiles(kind, rec, files, cat) {
+  let ok = 0;
   for (const f of files) {
     if (f.size > DOC_MAX) { toast(`${f.name}: larger than 25 MB`); continue; }
     const id = uid(), safe = f.name.replace(/[^\w.\-]+/g, '_').slice(-80), path = `${docFolder(kind, rec)}/${id}-${safe}`;
     toast(`Uploading ${f.name}…`);
     const { error } = await cloud.sb.storage.from('opsboss-photos').upload(path, f, { contentType: f.type || 'application/octet-stream', upsert: false });
     if (error) { toast(`${f.name}: ${error.message}`); continue; }
-    rec.docs = [...(rec.docs || []), { id, name: f.name, path, size: f.size, type: f.type || '', by: me(), byName: (tech(cloud.techId) || {}).name || '', ts: iso(new Date()) }];
-    if (kind === 'lead') rec.history = [{ ts: iso(new Date()), by: me(), text: `Document uploaded: ${f.name}` }, ...(rec.history || [])].slice(0, 120);
+    rec.docs = [...(rec.docs || []), { id, name: f.name, path, size: f.size, type: f.type || '', by: me(), byName: (tech(cloud.techId) || {}).name || '', ts: iso(new Date()), ...(cat ? { cat } : {}) }];
+    if (kind === 'lead') rec.history = [{ ts: iso(new Date()), by: me(), text: `Document uploaded${cat && DEAL_DOC_LABEL[cat] ? ' (' + DEAL_DOC_LABEL[cat] + ')' : ''}: ${f.name}` }, ...(rec.history || [])].slice(0, 120);
     ok++;
   }
   if (ok) { save(); render(); toast(`${ok} document${ok > 1 ? 's' : ''} uploaded`); }
@@ -5446,7 +5479,7 @@ ROUTES.deal = id => {
     ${box('Open tasks', tasks.length, tasks.map(t => `<label class="check pv-task ${t.due && t.due < ymd(new Date()) ? 'late' : ''}"><input type="checkbox" data-act="dealTaskDone" data-id="${t.id}"><span>${esc(t.title)}${t.due ? ` <span class="small muted">· ${shortDay(t.due)}</span>` : ''}</span></label>`).join('') || '<div class="small muted">No open tasks.</div>')}
     ${box('Estimates', ests.length, ests.map(e => `<a class="home-row" href="#/estimate/${e.id}"><div style="flex:1;min-width:0"><div class="b home-main">${esc(e.number || '')} · ${esc(e.title || '')}</div></div>${pill(EST_ST, e.status)}</a>`).join('') || '<div class="small muted">None yet.</div>', leadPipe(l) !== 'marketing' ? `<button class="btn sm ghost" data-act="pvEst" data-id="${l.id}" title="Create estimate">＋</button>` : '')}
     ${box('Projects', jobs.length, jobs.map(j => { projInit(j); const f = flowOf(j), i = j.ops.closed ? f.length : Math.max(0, stageIdx(j)), pc = f.length ? Math.round(i / f.length * 100) : 0; return `<a class="home-row" href="#/job/${j.id}" style="display:block"><div class="b small">${esc(j.number || '')} · ${esc(j.title || '')}</div><div class="small muted">${j.ops.closed ? '✓ Complete' : f[i] ? `Step ${i + 1} of ${f.length}: ${esc(f[i][1])}` : ''}</div><div class="progress mt"><div style="width:${pc}%;background:var(--ok)"></div></div></a>`; }).join('') || '<div class="small muted">No project yet.</div>')}
-    ${box('Documents', (l.docs || []).length, docsCard('lead', l, true).replace(/<h4>Documents[^<]*<span class="muted">\d+<\/span><\/h4>/, ''))}
+    ${box('Documents', `${dealDocTypes(dealDocDiv(l)).filter(t => (l.docs || []).some(d => d.cat === t)).length}/${dealDocTypes(dealDocDiv(l)).length}`, docsCard('lead', l, true).replace(/<h4>Documents[^<]*<span class="muted">[^<]*<\/span><\/h4>/, ''))}
     ${others.length ? box('Other deals', others.length, others.map(o => `<a class="home-row" href="#/deal/${o.id}"><div style="flex:1;min-width:0"><div class="b home-main">${esc(o.title || '')}</div><div class="small muted">${esc(leadStageName(o))}</div></div><b class="small">${money(o.value)}</b></a>`).join('')) : ''}
   </div>`;
   return `<div class="small muted mb"><a href="#/pipeline" data-act="dealBack" data-pipe="${leadPipe(l)}">← ${esc(P.name)}</a></div><div class="deal-grid">${left}${center}${right}</div>`;

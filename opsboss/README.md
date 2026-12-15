@@ -236,6 +236,18 @@ Prueba: `node opsboss/tests/deal.js`.
 - Ficha de proyecto: botón principal según la etapa (resolver bloqueo, solicitar permiso, programar, asignar cuadrilla, preparar factura o avanzar) y la línea **Missing**.
 - Prueba: `tests/today.js`.
 
+## Documentos del deal por pipeline
+
+Cada deal tiene una lista de documentos según su pipeline. Cada tipo tiene su botón de subir y se marca ✓ cuando ya tiene archivo; el encabezado cuenta cuántos tipos están completos (p. ej. *Documents 2/5*):
+
+| Pipeline | Documentos |
+|---|---|
+| Solar | Utility bill · Solar design · Engineering documents · Permit documentation · Contract |
+| HVAC | Utility bill · Manual J · Proposal · Permit documentation · Contract |
+| Roofing | Utility bill · Roof report · Permit documentation · Contract |
+
+Al crear un deal (New Lead) se pueden adjuntar desde el mismo formulario; se suben al guardar. Lo que no encaja en un tipo va a **Other documents**. Los archivos van al bucket privado `opsboss-photos` (`leads/<id>/…`), hasta 25 MB cada uno. La lista está en `DEAL_DOCS` (app.js).
+
 ## Documentos de la compañía
 
 - **Company documents** (menú): carpetas Licenses, Insurance, Vehicles, Contractor licenses y Contractor insurance. Solo owner, admin, operaciones, oficina y finanzas las ven.
