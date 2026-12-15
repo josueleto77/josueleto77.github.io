@@ -1777,7 +1777,7 @@ ROUTES['settings:after'] = async () => {
   if (e1) { cloud.aclAt = 0; box.innerHTML = `<div class="auth-msg bad">${esc(e1.message)}</div>`; return; }
   const roles = Object.entries(ROLE_LABEL).filter(([k]) => k !== 'owner' || cloud.role === 'owner');
   box.innerHTML = `${mem.map(m => `<div class="list-item"><span class="avatar" style="background:#6366f1">${initials(m.name || m.email)}</span><div style="flex:1;min-width:0"><div class="b">${esc(m.name || '')}</div><div class="small muted">${esc(m.email)}</div></div>${canAdmin() && m.user_id !== cloud.user.id && (m.role !== 'owner' || cloud.role === 'owner') ? `<select class="inp" style="width:auto;padding:5px 8px" data-act-input="memberRole" data-id="${m.user_id}">${roles.map(([k, v]) => `<option value="${k}" ${m.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn ghost sm danger" data-act="removeMember" data-id="${m.user_id}" title="Remove access">✕</button>` : `<span class="pill">${ROLE_LABEL[m.role]}</span>`}</div>`).join('')}
-  ${canAdmin() ? `${(inv.data || []).map(i => `<div class="list-item"><span class="pill warn">Invited</span><div style="flex:1;min-width:0" class="small">${esc(i.name ? i.name + ' · ' : '')}${esc(i.email)} · ${ROLE_LABEL[i.role]}${i.expires_at && new Date(i.expires_at) < new Date() ? ' · <span class="down">link expired</span>' : ''}</div><button class="btn sm" data-act="inviteLink" data-email="${esc(i.email)}" data-role="${esc(i.role)}" data-name="${esc(i.name || '')}">🔗 Invite link</button><button class="btn ghost sm danger" data-act="removeInvite" data-email="${esc(i.email)}">✕</button></div>`).join('')}
+  ${canAdmin() ? `${(inv.data || []).map(i => `<div class="list-item"><span class="pill warn">Invited</span><div style="flex:1;min-width:0" class="small">${esc(i.name ? i.name + ' · ' : '')}${esc(i.email)} · ${ROLE_LABEL[i.role]}${i.expires_at && new Date(i.expires_at) < new Date() ? ' · <span class="down">link expired</span>' : ''}</div><button class="btn sm" data-act="inviteLink" data-email="${esc(i.email)}" data-role="${esc(i.role)}" data-name="${esc(i.name || '')}">✉ Resend invite</button><button class="btn ghost sm danger" data-act="removeInvite" data-email="${esc(i.email)}">✕</button></div>`).join('')}
   <form class="row mt" id="inviteForm"><input class="inp" name="name" placeholder="Name" style="flex:1;min-width:140px"><input class="inp" type="email" name="email" required placeholder="email@nexispower.com" style="flex:1;min-width:180px"><select class="inp" name="role" style="width:auto">${roles.map(([k, v]) => `<option value="${k}" ${k === 'office' ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn primary">Invite</button></form>
   <p class="small muted">You’ll get a personal invite link to send by text or email. They open it, choose a password and they’re in — no email verification. Links expire in 14 days.</p>` : ''}`;
   cloud.aclHtml = box.innerHTML;
@@ -2323,13 +2323,28 @@ async function doInstall() {
 if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 
 /* ───────────── Invitaciones con link ───────────── */
+// Invitación: se crea en el servidor y se le manda al usuario un email con su link para crear la contraseña.
+// Si el email no se pudo mandar (correo sin configurar o error del proveedor), queda el link para copiarlo.
 async function inviteLinkModal(email, role, name) {
-  const { data: token, error } = await cloud.sb.rpc('opsboss_invite_create', { p_email: email, p_role: role, p_name: name || null });
-  if (error) { toast(error.message); return; }
-  const url = location.origin + location.pathname + '?invite=' + token, co = db.settings.company || 'OpsBoss', first = (name || '').split(' ')[0] || 'there';
+  const base = location.origin + location.pathname.replace(/[^/]*$/, '');
+  let out = null, err = '';
+  try { out = await emailCall('invite', { email, role, name: name || '', base }); }
+  catch (e) { err = e.message; out = e.out || null; if (e.code === 'unauthorized') { toast('Only an owner or admin can invite users'); return; } }
+  let url = out && out.link;
+  if (!url) {
+    const { data: token, error } = await cloud.sb.rpc('opsboss_invite_create', { p_email: email, p_role: role, p_name: name || null });
+    if (error) { toast(error.message); return; }
+    url = base + '?invite=' + token;
+  }
+  const sent = !!(out && out.ok), co = db.settings.company || 'OpsBoss', first = (name || '').split(' ')[0] || 'there';
   const msg = `Hi ${first}, you're invited to ${co}'s OpsBoss. Open this link, choose a password and you're in: ${url}`;
   cloud.aclForce = true; ROUTES['settings:after'] && $('#acl') && ROUTES['settings:after']();
-  modal({ title: `Invite link for ${esc(name || email)}`, body: `<p class="muted">Send this personal link to <b>${esc(email)}</b> (${ROLE_LABEL[role]}). They open it, choose a password and they’re in. It works once and expires in 14 days.</p><input class="inp" readonly value="${esc(url)}" onclick="this.select()"><div class="row mt"><button class="btn primary" data-act="portalCopy" data-url="${esc(url)}">Copy link</button><a class="btn" href="sms:?body=${encodeURIComponent(msg)}">✉ Text</a><a class="btn" href="mailto:${esc(email)}?subject=${encodeURIComponent(`Your invite to ${co} OpsBoss`)}&body=${encodeURIComponent(msg)}">@ Email</a></div>`, foot: '<button class="btn" data-dismiss>Done</button>' });
+  if (sent) toast(`Invitation emailed to ${email}`);
+  const why = !sent ? (out && out.error === 'not_configured' || /set up/.test(err) ? 'Email sending isn’t set up yet (Resend), so the invitation wasn’t emailed.' : `The email couldn’t be sent${(out && out.message) || err ? ': ' + esc((out && out.message) || err) : ''}.`) : '';
+  modal({ title: sent ? `Invitation sent to ${esc(name || email)}` : `Invite link for ${esc(name || email)}`, body: sent
+    ? `<div class="auth-msg ok mb" id="ivSent">✓ We emailed <b>${esc(email)}</b> (${ROLE_LABEL[role]}). They click <b>Create my password</b>, choose it and their account opens automatically. The link works once and expires in 14 days.</div><details><summary class="small muted">Backup: copy the link</summary><input class="inp mt" readonly value="${esc(url)}" onclick="this.select()"><div class="row mt"><button class="btn" data-act="portalCopy" data-url="${esc(url)}">Copy link</button><a class="btn" href="sms:?body=${encodeURIComponent(msg)}">✉ Text</a></div></details>`
+    : `<div class="auth-msg bad mb" id="ivNotSent">${why} Send them this personal link instead — they open it, choose a password and they’re in.</div><input class="inp" readonly value="${esc(url)}" onclick="this.select()"><div class="row mt"><button class="btn primary" data-act="portalCopy" data-url="${esc(url)}">Copy link</button><a class="btn" href="sms:?body=${encodeURIComponent(msg)}">✉ Text</a><a class="btn" href="mailto:${esc(email)}?subject=${encodeURIComponent(`Your invite to ${co} OpsBoss`)}&body=${encodeURIComponent(msg)}">@ Email</a></div>`,
+    foot: '<button class="btn" data-dismiss>Done</button>' });
 }
 async function joinScreen(token) {
   const el = $('#auth'); el.hidden = false;
@@ -2351,7 +2366,7 @@ async function joinScreen(token) {
     try { const r = await fetch(`${CFG.url}/functions/v1/opsboss-accept-invite`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.key }, body: JSON.stringify({ token, name: f.name.value.trim(), password }) }); out = await r.json(); } catch (e) { out = { error: 'network' }; }
     if (!out.ok) { btn.disabled = false; btn.textContent = 'Join and sign in'; $('#jErr').innerHTML = `<div class="auth-msg bad" style="margin-top:10px">${{ invalid: 'This invite link is invalid or expired.', password: 'Use a password with at least 8 characters.', network: 'Could not reach the server. Check your connection.' }[out.error] || esc(out.message || 'Something went wrong. Please try again.')}</div>`; return; }
     clearUrl();
-    if (out.existing) { authScreen('login', `You’re on the team! You already had an account for ${esc(out.email)} — sign in with your existing password (or use “Forgot your password?”).`, 'ok'); const e = $('#aForm [name=email]'); if (e) e.value = out.email; return; }
+    if (out.existing) { authScreen('login', `You’re on the team! You already had an account for ${esc(out.email)} — sign in with Google or your existing password (or use “Forgot your password?”).`, 'ok'); const e = $('#aForm [name=email]'); if (e) e.value = out.email; return; }
     const { error: se } = await cloud.sb.auth.signInWithPassword({ email: out.email, password });
     if (se) { authScreen('login', 'Account created — please sign in.', 'ok'); return; }
     const { data } = await cloud.sb.auth.getUser(); if (data.user) enter(data.user);
@@ -4566,7 +4581,7 @@ function accessHtml(t, acc) {
     const perms = m.perms || ['photos', 'calendar', 'projects'];
     return `<div class="small"><span class="pill ok">App access</span> ${esc(ROLE_LABEL[m.role] || m.role)}</div>${['tech', 'sub'].includes(m.role) ? `<div class="perm-box">${FIELD_PERMS.map(([k, l]) => `<label class="check small"><input type="checkbox" data-act-input="memberPerm" data-id="${m.user_id}" data-k="${k}" ${perms.includes(k) ? 'checked' : ''} ${canAdmin() ? '' : 'disabled'}><span>${l}</span></label>`).join('')}</div>` : m.role === 'sales' ? '<div class="small muted">Sees only their own deals, customers and projects.</div>' : ''}`;
   }
-  if (inv) return `<div class="small"><span class="pill warn">Invited</span> ${esc(ROLE_LABEL[inv.role] || inv.role)}${inv.expires_at && new Date(inv.expires_at) < new Date() ? ' · <span class="down">link expired</span>' : ''}</div>${canAdmin() ? `<button class="btn sm mt" data-act="inviteLink" data-email="${esc(inv.email)}" data-role="${esc(inv.role)}" data-name="${esc(inv.name || '')}">🔗 Invite link</button>` : ''}`;
+  if (inv) return `<div class="small"><span class="pill warn">Invited</span> ${esc(ROLE_LABEL[inv.role] || inv.role)}${inv.expires_at && new Date(inv.expires_at) < new Date() ? ' · <span class="down">link expired</span>' : ''}</div>${canAdmin() ? `<button class="btn sm mt" data-act="inviteLink" data-email="${esc(inv.email)}" data-role="${esc(inv.role)}" data-name="${esc(inv.name || '')}">✉ Resend invite</button>` : ''}`;
   return canAdmin() ? `<button class="btn sm" data-act="inviteMember" data-id="${t.id}">✉ Give app access</button>` : '<span class="small muted">No app access</span>';
 }
 // Invitar: crea (o usa) la ficha de equipo y genera el link personal con el rol y permisos elegidos.
@@ -4579,7 +4594,7 @@ function inviteModal(t) {
     <label class="f" id="ivTradeBox">Trade<select class="inp" id="ivTrade">${TRADES.map(([k, l]) => `<option value="${k}" ${(t.trade || (t.division === 'hvac' ? 'hvac_elec' : t.division === 'roofing' ? 'roofer' : 'solar_elec')) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <div id="ivPerms" class="f"><span>What they can use</span>${FIELD_PERMS.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" checked><span>${l}</span></label>`).join('')}</div>
     <p class="small muted" id="ivHelp"></p></div>`,
-    foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="ivGo">Create invite link</button>`,
+    foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="ivGo">✉ Send invitation</button>`,
     onMount(bg, close) {
       const help = { tech: 'Only their assigned projects — no prices, costs or other customers.', sub: 'Only their assigned projects — no prices, costs or other customers.', sales: 'Only their own deals, customers and projects. They can create and edit deals and upload documents.', ops: 'Operations: projects, schedule, permits and purchasing.', admin: 'Full access except ownership.', office: 'Office: customers, scheduling, invoices.', finance: 'Finance, accounting and approvals.', purchasing: 'Material organizer: purchase orders, materials, vendor bills and the price book.', owner: 'Full access (CEO).', ops_manager: 'Operations manager: everything in operations plus purchasing, crew documents and approvals of exceptions. No accounting or commissions.', sales_manager: 'Sales manager: the whole pipeline, every rep’s deals, customers, estimates and sales reports. No invoices, costs or accounting.', marketing: 'Marketing: leads, customers, campaigns/workflows and reports. No prices, invoices or project operations.', scheduler: 'Scheduler: calendar, projects, crews, permits and customers. No prices, estimates or invoices.' };
       const upd = () => { const r = $('#ivRole', bg).value; $('#ivPerms', bg).style.display = $('#ivTradeBox', bg).style.display = ['tech', 'sub'].includes(r) ? '' : 'none'; $('#ivHelp', bg).textContent = help[r] || ''; };
@@ -6450,7 +6465,7 @@ async function emailCall(action, payload = {}) {
   const { data: { session } } = await cloud.sb.auth.getSession();
   const r = await fetch(`${CFG.url}/functions/v1/opsboss-email`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.key, Authorization: `Bearer ${session ? session.access_token : ''}` }, body: JSON.stringify({ action, ...payload }) });
   const out = await r.json().catch(() => ({}));
-  if (!r.ok || out.error) throw Object.assign(new Error(out.message || { not_configured: 'Email sending isn’t set up yet', bad_email: 'Check the email address', bad_base: 'This page must be served over https to email links', closed: 'This proposal was declined' }[out.error] || out.error || 'Email failed'), { code: out.error });
+  if (!r.ok || out.error) throw Object.assign(new Error(out.message || { not_configured: 'Email sending isn’t set up yet', bad_email: 'Check the email address', bad_base: 'This page must be served over https to email links', closed: 'This proposal was declined' }[out.error] || out.error || 'Email failed'), { code: out.error, out });
   return out;
 }
 const portalBase = () => location.origin + location.pathname.replace(/[^/]*$/, '') + 'portal.html';

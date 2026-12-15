@@ -94,6 +94,16 @@ Cada persona entra con un rol; el menú y la base de datos aplican el mismo lím
 - Los roles actuales de cada persona no cambiaron; para pasar a alguien a un rol nuevo: **Settings → Team & access** y elegir el rol.
 - Prueba: `node opsboss/tests/roles.js`.
 
+## Invitar usuarios por email
+
+- **Team → ✉ Invite user** (o **Settings → Team & access**): nombre, email y rol → **✉ Send invitation**.
+- El usuario recibe un email directo (“Create my password”) con su link personal (vale una vez, 14 días).
+- Abre el link, elige su contraseña y **su cuenta se abre sola**, sin volver a iniciar sesión.
+- **✉ Resend invite** manda el email otra vez con un link nuevo (el anterior deja de funcionar).
+- Si el correo (Resend) no está configurado o falla, la app lo dice y muestra el link para copiarlo o mandarlo por texto.
+- Solo owner/admin pueden invitar; el servidor valida el rol y que el link apunte a la app (ops.lumiobuilders.com).
+- Prueba: `node opsboss/tests/invite-join.js` y `node opsboss/tests/roles.js`.
+
 ## Permisos por rol (servidor)
 
 Las reglas viven en la base de datos (`supabase/roles.sql`), no solo en la pantalla:
