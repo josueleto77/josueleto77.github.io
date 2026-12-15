@@ -280,7 +280,12 @@ function migrateEn(d) {
 const CFG = window.OPSBOSS_CONFIG || {};
 const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'portals', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'enrollments', 'compdocs'];
 const TABLE = 'opsboss_records';
-const ROLE_LABEL = { owner: 'Owner', admin: 'Admin (direction)', sales: 'Sales', ops: 'Operations', purchasing: 'Purchasing', finance: 'Finance', office: 'Office', tech: 'Field technician', sub: 'Subcontractor' };
+const ROLE_LABEL = { owner: 'CEO / Owner', admin: 'Admin (direction)', ops_manager: 'Operations manager', sales_manager: 'Sales manager', sales: 'Sales rep', ops: 'Operations', scheduler: 'Scheduler', purchasing: 'Material organizer', finance: 'Accounting', marketing: 'Marketing', office: 'Office', tech: 'Field technician', sub: 'Contractor' };
+// Oficio de técnicos y contratistas (electricista solar, de HVAC o roofer).
+const TRADES = [['solar_elec', 'Solar electrician', 'solar'], ['hvac_elec', 'HVAC electrician', 'hvac'], ['roofer', 'Roofer', 'roofing'], ['laborer', 'Laborer / helper', '']];
+const tradeName = k => (TRADES.find(t => t[0] === k) || [])[1] || '';
+// Rol "base" para tableros y listas: los roles nuevos se comportan como uno existente.
+const ROLE_PERSONA = { ops_manager: 'ops', scheduler: 'ops', sales_manager: 'sales', marketing: 'sales' };
 const cloud = { on: false, sb: null, user: null, role: null, shadow: new Map(), timer: null, busy: false, again: false, pendingRender: false };
 const canon = v => JSON.stringify(v, (k, val) => val && typeof val === 'object' && !Array.isArray(val) ? Object.keys(val).sort().reduce((o, key) => (o[key] = val[key], o), {}) : val);
 const SEP = '\u0001';
@@ -498,14 +503,19 @@ const NAV = [
 ];
 const ROUTES = {};
 // Páginas por rol (el servidor aplica los mismos límites a los datos).
-const ROLE_ALLOW = { sub: ['mywork', 'alerts', 'tasks', 'field', 'wo', 'photos', 'schedule'] };
+const ROLE_ALLOW = { sub: ['mywork', 'alerts', 'tasks', 'field', 'wo', 'photos', 'schedule'],
+  // Roles de oficina con menú corto: solo lo que usan en su trabajo.
+  sales_manager: ['home', 'mywork', 'alerts', 'tasks', 'pipeline', 'deal', 'customers', 'customer', 'quote', 'proposal', 'estimates', 'estimate', 'schedule', 'jobs', 'job', 'photos', 'team', 'workflows', 'workflow', 'runs', 'duplicates', 'settings'],
+  marketing: ['home', 'alerts', 'tasks', 'pipeline', 'deal', 'customers', 'customer', 'workflows', 'workflow', 'runs', 'settings'],
+  scheduler: ['home', 'mywork', 'alerts', 'tasks', 'schedule', 'jobs', 'job', 'wo', 'photos', 'field', 'permits', 'customers', 'customer', 'service', 'ticket', 'team', 'runs', 'settings'] };
 const ROLE_DENY = {
   tech: ['finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'reports', 'audit', 'money', 'rebates', 'quote', 'proposal'],
   sales: ['accounting', 'exceptions', 'purchasing', 'commissions', 'runs', 'finance', 'audit', 'workflows', 'boards', 'duplicates', 'field', 'wo', 'photos', 'money'],
   office: ['accounting', 'exceptions', 'commissions', 'runs', 'audit'],
   ops: ['accounting', 'commissions', 'audit'], purchasing: ['accounting', 'commissions', 'audit'],
+  ops_manager: ['accounting', 'commissions', 'audit'],
 };
-const routeAllowed = r => { if (r === 'mydocs') return !cloud.on || ['tech', 'sub'].includes(cloud.role); if (r === 'compdocs') return !cloud.on || ['owner', 'admin', 'ops', 'office', 'finance'].includes(cloud.role); if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
+const routeAllowed = r => { if (r === 'mydocs') return !cloud.on || ['tech', 'sub'].includes(cloud.role); if (r === 'compdocs') return !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'finance'].includes(cloud.role); if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
 function render() {
   leadTaskIdx = null;
   const [route, id] = (location.hash.slice(2).split('?')[0] || 'home').split('/');
@@ -1194,7 +1204,7 @@ const SPEC_FIELDS = {
   hvac: [['existingHeat', 'Existing heating system'], ['zones', 'Zones', 'number'], ['manualJ', 'Manual J/S'], ['indoorModel', 'Indoor model'], ['outdoorModel', 'Outdoor model'], ['ahri', 'AHRI #'], ['capacity', 'Capacity (BTU / tons)'], ['electricalScope', 'Electrical scope'], ['commissioning', 'Commissioning tests'], ['heatLoan', 'HEAT Loan #'], ['rebate', 'Rebate program / amount'], ['rebatePayee', 'Rebate beneficiary']],
   roofing: [['measureReport', 'Measurement report'], ['squares', 'Squares', 'number'], ['waste', 'Waste (%)', 'number'], ['manufacturer', 'Manufacturer'], ['roofSystem', 'Roof system'], ['ventilation', 'Ventilation'], ['flashing', 'Flashing'], ['disposal', 'Disposal'], ['decking', 'Decking (sheets replaced)'], ['extrasPrice', 'Extras unit price ($)', 'number']],
 };
-const MONEY_ROLES = ['owner', 'admin', 'finance', 'ops', 'purchasing'];
+const MONEY_ROLES = ['owner', 'admin', 'finance', 'ops', 'ops_manager', 'purchasing'];
 const canMoney = () => !cloud.on || MONEY_ROLES.includes(cloud.role);
 const canRates = () => !cloud.on || ['owner', 'admin', 'finance'].includes(cloud.role);
 const canApprove = () => !cloud.on || ['owner', 'admin', 'finance'].includes(cloud.role);
@@ -1721,7 +1731,7 @@ ROUTES.team = () => {
     const wk = db.jobs.filter(j => j.techIds.includes(t.id) && j.start && new Date(j.start) >= ws && new Date(j.start) < addDays(ws, 7)), hrs = wk.reduce((s, j) => s + num(j.duration), 0);
     const today = db.jobs.filter(j => j.techIds.includes(t.id) && j.start && sameDay(j.start, new Date()));
     const cur = today.find(j => ['enroute', 'inprogress'].includes(j.status));
-    return `<div class="card"><div class="card-b"><div class="row">${avatar(t).replace('width:28px', '')}<div style="flex:1"><div class="b">${esc(t.name)}</div><div class="small muted">${esc(t.role)}</div></div>${divPill(t.division)}</div>
+    return `<div class="card"><div class="card-b"><div class="row">${avatar(t).replace('width:28px', '')}<div style="flex:1"><div class="b">${esc(t.name)}</div><div class="small muted">${esc(t.role)}${t.trade ? ' · ' + esc(tradeName(t.trade)) : ''}</div></div>${divPill(t.division)}</div>
     <div class="mt small">${cur ? `<span class="pill brand">${JOB_ST[cur.status][0]}</span> ${esc(cur.title)}` : today.length ? `<span class="pill info">${today.length} jobs today</span>` : '<span class="pill">Available</span>'}</div>
     <div class="mt"><div class="row small" style="justify-content:space-between"><span>Weekly utilization</span><b>${hrs}h / 40h</b></div><div class="progress"><div style="width:${Math.min(100, hrs / 40 * 100)}%;background:${hrs > 40 ? 'var(--bad)' : t.color}"></div></div></div>
     <div class="mt team-acc" data-access-for="${t.id}"><span class="small muted">${cloud.on ? 'Checking app access…' : ''}</span></div>
@@ -1730,7 +1740,7 @@ ROUTES.team = () => {
 };
 function techModal(t) {
   const isNew = !t; t = t || { color: '#6366f1', division: 'hvac' };
-  form({ title: isNew ? 'New team member' : 'Edit team member', fields: [{ k: 'name', label: 'Name', value: t.name, required: true }, { k: 'role', label: 'Role', value: t.role }, { k: 'division', label: 'Division', type: 'select', options: divOptions(), value: t.division }, { k: 'phone', label: 'Phone', value: t.phone }, { k: 'email', label: 'Login email (links them to their work orders)', type: 'email', value: t.email }, { k: 'color', label: 'Schedule color', type: 'color', value: t.color }, ...(canRates() ? [{ k: 'rate', label: 'Loaded hourly cost ($/h · private)', type: 'number', step: '0.01', value: (db.settings.techRates || {})[t.id] ?? '' }] : [])],
+  form({ title: isNew ? 'New team member' : 'Edit team member', fields: [{ k: 'name', label: 'Name', value: t.name, required: true }, { k: 'role', label: 'Role', value: t.role }, { k: 'trade', label: 'Trade (field crew)', type: 'select', options: [['', '—'], ...TRADES.map(x => [x[0], x[1]])], value: t.trade || '' }, { k: 'division', label: 'Division', type: 'select', options: divOptions(), value: t.division }, { k: 'phone', label: 'Phone', value: t.phone }, { k: 'email', label: 'Login email (links them to their work orders)', type: 'email', value: t.email }, { k: 'color', label: 'Schedule color', type: 'color', value: t.color }, ...(canRates() ? [{ k: 'rate', label: 'Loaded hourly cost ($/h · private)', type: 'number', step: '0.01', value: (db.settings.techRates || {})[t.id] ?? '' }] : [])],
     extraFoot: isNew ? '' : '<button class="btn danger" id="tDel" style="margin-right:auto">Delete</button>',
     onSave(v) { const rate = v.rate; delete v.rate; v.email = String(v.email || '').trim().toLowerCase(); let id = t.id; if (isNew) { id = uid(); db.techs.push({ id, ...v }); } else Object.assign(t, v); if (canRates() && rate !== undefined && rate !== '' && num(rate) > 0) { db.settings.techRates = { ...(db.settings.techRates || {}), [id]: num(rate) }; } } });
   if (!isNew) $('#tDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this technician? Their jobs will become unassigned.', () => { db.techs = db.techs.filter(x => x.id !== t.id); db.jobs.forEach(j => j.techIds = j.techIds.filter(x => x !== t.id)); }); };
@@ -2185,7 +2195,7 @@ const ACT = {
     const j = projInit(byId('jobs', el.dataset.id)), f = flowOf(j), i = stageIdx(j), [k, l] = f[i], open = (j.ops.tasks[k] || []).filter(t => !t.done), bl = blockersOf(j);
     const go = reason => { if (reason) j.ops.exceptions.push({ stage: l, reason, by: me(), ts: iso(new Date()) }); if (i === f.length - 1) { j.ops.closed = true; hist(j, `Project closed${reason ? ' (exception: ' + reason + ')' : ''}`); } else { j.ops.stage = f[i + 1][0]; j.ops.stageAt = iso(new Date()); if (/permit/i.test(f[i + 1][0])) ensureStdPermits(j); hist(j, `Stage: ${l} → ${f[i + 1][1]}${reason ? ' (exception: ' + reason + ')' : ''}`); emit('job.status', 'job', j, { to: 'stage:' + f[i + 1][0] }); } save(); render(); };
     if (!open.length && !bl.length) return go('');
-    modal({ title: 'Advance with exception?', body: `<p>${open.length ? `${open.length} task(s) in <b>${esc(l)}</b> are not done: ${open.map(t => esc(t.t)).join(', ')}.` : ''} ${bl.length ? `The project has ${bl.length} open blocker(s).` : ''}</p>${canApprove() || cloud.role === 'ops' ? '<label class="f">Reason (recorded in history)<textarea class="inp" id="excReason"></textarea></label>' : '<p class="small muted">Only Operations, Finance or Admin can authorize exceptions.</p>'}`, foot: `<button class="btn" data-dismiss>Cancel</button>${canApprove() || cloud.role === 'ops' ? '<button class="btn primary" id="excGo">Advance with exception</button>' : ''}`, onMount(bg, close) { const b = $('#excGo', bg); if (b) b.onclick = () => { const r = $('#excReason', bg).value.trim(); if (!r) { toast('A reason is required'); return; } close(); go(r); }; } });
+    modal({ title: 'Advance with exception?', body: `<p>${open.length ? `${open.length} task(s) in <b>${esc(l)}</b> are not done: ${open.map(t => esc(t.t)).join(', ')}.` : ''} ${bl.length ? `The project has ${bl.length} open blocker(s).` : ''}</p>${canApprove() || ['ops', 'ops_manager'].includes(cloud.role) ? '<label class="f">Reason (recorded in history)<textarea class="inp" id="excReason"></textarea></label>' : '<p class="small muted">Only Operations, Finance or Admin can authorize exceptions.</p>'}`, foot: `<button class="btn" data-dismiss>Cancel</button>${canApprove() || ['ops', 'ops_manager'].includes(cloud.role) ? '<button class="btn primary" id="excGo">Advance with exception</button>' : ''}`, onMount(bg, close) { const b = $('#excGo', bg); if (b) b.onclick = () => { const r = $('#excReason', bg).value.trim(); if (!r) { toast('A reason is required'); return; } close(); go(r); }; } });
   },
   opsAddTask: el => { const j = byId('jobs', el.dataset.id); form({ title: 'Add workflow task', fields: [{ k: 't', label: 'Task', full: true, required: true }, { k: 'owner', label: 'Owner' }], onSave(v) { j.ops.tasks[el.dataset.s].push({ id: uid(), t: v.t, owner: v.owner, done: false }); } }); },
   lockBudget: el => { const j = projInit(byId('jobs', el.dataset.id)); j.fin.budget = { price: subtotal(j.items), cost: costOf(j.items), byCat: { Materials: costOf(j.items) }, lockedAt: iso(new Date()), by: me() }; hist(j, `Original budget locked: ${money2(j.fin.budget.price)} price / ${money2(j.fin.budget.cost)} cost`); save(); render(); },
@@ -2773,7 +2783,7 @@ function exceptionsAll() {
 const exceptionsOpen = () => exceptionsAll().filter(e => e.status === 'open');
 function excState(id) { let s = db.exceptions.find(x => x.id === id); if (!s) { s = { id, status: 'open', assignee: '', note: '', history: [] }; db.exceptions.push(s); } return s; }
 ROUTES.exceptions = () => {
-  if (!isFin() && cloud.on && !['purchasing', 'ops'].includes(cloud.role)) return head('Exceptions', '') + '<div class="card"><div class="empty">Restricted to finance, purchasing and operations.</div></div>';
+  if (!isFin() && cloud.on && !['purchasing', 'ops', 'ops_manager'].includes(cloud.role)) return head('Exceptions', '') + '<div class="card"><div class="empty">Restricted to finance, purchasing and operations.</div></div>';
   const all = exceptionsAll(), f = state.filters.exk || 'all', showDone = state.filters.exDone;
   const list = all.filter(e => (f === 'all' || e.kind === f) && (showDone ? e.status !== 'open' : e.status === 'open'));
   const pOpts = projOptions(), names = memberNames();
@@ -3516,7 +3526,7 @@ function boardService(D) {
 ROUTES.boards = () => {
   DR = {};
   const role = cloud.on ? cloud.role : 'owner';
-  const def = { sales: 'sales', ops: 'ops', tech: 'ops', sub: 'ops', purchasing: 'ops', finance: 'finance' }[role] || 'direction';
+  const def = { sales: 'sales', sales_manager: 'sales', marketing: 'sales', ops: 'ops', ops_manager: 'ops', scheduler: 'ops', tech: 'ops', sub: 'ops', purchasing: 'ops', finance: 'finance' }[role] || 'direction';
   const tab = state.tabs.board || def, f = state.filters, D = boardData();
   const owners = [...new Set([...db.techs.map(t => t.name), ...db.leads.map(leadOwner), ...db.jobs.map(ownerName)].filter(Boolean))].sort();
   const sources = [...new Set([...db.leads.map(l => srcEN(l.source)), ...db.customers.map(c => srcEN(c.source))].filter(Boolean))].sort();
@@ -4488,7 +4498,7 @@ const isSales = () => cloud.on && cloud.role === 'sales';
 // ── Documentos (deals y proyectos) ──
 const DOC_MAX = 25 * 1024 * 1024;
 const docFolder = (kind, rec) => kind === 'lead' ? `leads/${rec.id}` : `jobs/${rec.id}/docs`;
-const canDelDoc = () => !cloud.on || ['owner', 'admin', 'ops', 'office', 'sales'].includes(cloud.role);
+const canDelDoc = () => !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'sales', 'sales_manager'].includes(cloud.role);
 // Documentos que se piden en cada deal según su pipeline (división).
 const DEAL_DOC_LABEL = { utility: 'Utility bill', solar_design: 'Solar design', engineering: 'Engineering documents', manualj: 'Manual J', proposal: 'Proposal', roof_report: 'Roof report', permit: 'Permit documentation', contract: 'Contract' };
 const DEAL_DOCS = { solar: ['utility', 'solar_design', 'engineering', 'permit', 'contract'], hvac: ['utility', 'manualj', 'proposal', 'permit', 'contract'], roofing: ['utility', 'roof_report', 'permit', 'contract'] };
@@ -4566,19 +4576,22 @@ function inviteModal(t) {
     <label class="f">Name<input class="inp" id="ivName" value="${esc(t.name || '')}" required></label>
     <label class="f">Email (their login)<input class="inp" id="ivEmail" type="email" value="${esc(t.email || '')}" placeholder="name@nexispower.com" required></label>
     <label class="f">Role<select class="inp" id="ivRole">${roles.map(([k, v]) => `<option value="${k}" ${k === (t.role && ROLE_LABEL[t.role] ? t.role : /sales|rep/i.test(t.role || '') ? 'sales' : 'tech') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label class="f" id="ivTradeBox">Trade<select class="inp" id="ivTrade">${TRADES.map(([k, l]) => `<option value="${k}" ${(t.trade || (t.division === 'hvac' ? 'hvac_elec' : t.division === 'roofing' ? 'roofer' : 'solar_elec')) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <div id="ivPerms" class="f"><span>What they can use</span>${FIELD_PERMS.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" checked><span>${l}</span></label>`).join('')}</div>
     <p class="small muted" id="ivHelp"></p></div>`,
     foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="ivGo">Create invite link</button>`,
     onMount(bg, close) {
-      const help = { tech: 'Only their assigned projects — no prices, costs or other customers.', sub: 'Only their assigned projects — no prices, costs or other customers.', sales: 'Only their own deals, customers and projects. They can create and edit deals and upload documents.', ops: 'Operations: projects, schedule, permits and purchasing.', admin: 'Full access except ownership.', office: 'Office: customers, scheduling, invoices.', finance: 'Finance, accounting and approvals.', purchasing: 'Purchasing and vendor bills.', owner: 'Full access.' };
-      const upd = () => { const r = $('#ivRole', bg).value; $('#ivPerms', bg).style.display = ['tech', 'sub'].includes(r) ? '' : 'none'; $('#ivHelp', bg).textContent = help[r] || ''; };
+      const help = { tech: 'Only their assigned projects — no prices, costs or other customers.', sub: 'Only their assigned projects — no prices, costs or other customers.', sales: 'Only their own deals, customers and projects. They can create and edit deals and upload documents.', ops: 'Operations: projects, schedule, permits and purchasing.', admin: 'Full access except ownership.', office: 'Office: customers, scheduling, invoices.', finance: 'Finance, accounting and approvals.', purchasing: 'Material organizer: purchase orders, materials, vendor bills and the price book.', owner: 'Full access (CEO).', ops_manager: 'Operations manager: everything in operations plus purchasing, crew documents and approvals of exceptions. No accounting or commissions.', sales_manager: 'Sales manager: the whole pipeline, every rep’s deals, customers, estimates and sales reports. No invoices, costs or accounting.', marketing: 'Marketing: leads, customers, campaigns/workflows and reports. No prices, invoices or project operations.', scheduler: 'Scheduler: calendar, projects, crews, permits and customers. No prices, estimates or invoices.' };
+      const upd = () => { const r = $('#ivRole', bg).value; $('#ivPerms', bg).style.display = $('#ivTradeBox', bg).style.display = ['tech', 'sub'].includes(r) ? '' : 'none'; $('#ivHelp', bg).textContent = help[r] || ''; };
       $('#ivRole', bg).onchange = upd; upd();
       $('#ivGo', bg).onclick = async () => {
         const name = $('#ivName', bg).value.trim(), email = $('#ivEmail', bg).value.trim().toLowerCase(), role = $('#ivRole', bg).value, perms = $$('#ivPerms input:checked', bg).map(i => i.value);
         if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Enter a name and a valid email'); return; }
         let tr = t.id ? db.techs.find(x => x.id === t.id) : db.techs.find(x => String(x.email || '').toLowerCase() === email);
-        if (!tr) { tr = { id: uid(), name, role: ROLE_LABEL[role], division: state.div !== 'all' ? state.div : 'solar', color: '#6366f1', email, phone: '' }; db.techs.push(tr); }
+        const trade = ['tech', 'sub'].includes(role) ? $('#ivTrade', bg).value : '', tdiv = (TRADES.find(x => x[0] === trade) || [])[2];
+        if (!tr) { tr = { id: uid(), name, role: ROLE_LABEL[role], division: tdiv || (state.div !== 'all' ? state.div : 'solar'), color: '#6366f1', email, phone: '' }; db.techs.push(tr); }
         else { tr.email = email; if (!tr.name) tr.name = name; }
+        if (trade) tr.trade = trade;
         save(); close();
         await inviteLinkModal(email, role, name);
         if (['tech', 'sub'].includes(role)) await cloud.sb.rpc('opsboss_invite_set_perms', { p_email: email, p_perms: perms });
@@ -4798,8 +4811,13 @@ const NAV_PRIMARY = {
   office: ['home', 'mywork', 'schedule', 'jobs', 'customers', 'invoices', 'permits'],
   finance: ['home', 'money', 'invoices', 'commissions', 'accounting', 'purchasing'],
   purchasing: ['home', 'purchasing', 'jobs', 'schedule', 'pricebook'],
+  ops_manager: ['home', 'schedule', 'jobs', 'permits', 'purchasing', 'team', 'money'],
+  sales_manager: ['home', 'pipeline', 'customers', 'estimates', 'tasks', 'team'],
+  marketing: ['home', 'pipeline', 'customers', 'workflows', 'tasks'],
+  scheduler: ['home', 'schedule', 'jobs', 'permits', 'customers'],
 };
-const myRole = () => cloud.on ? cloud.role : 'owner';
+// Rol para tableros: los roles nuevos usan el tablero de su rol base (ops o sales).
+const myRole = () => cloud.on ? (ROLE_PERSONA[cloud.role] || cloud.role) : 'owner';
 function renderNav() {
   const route = (location.hash.slice(2).split('?')[0] || 'home').split('/')[0];
   const parentOf = { deal: 'pipeline', workflow: 'workflows', pipelinesEdit: 'pipeline', sheet: 'jobs', customer: 'customers', estimate: 'estimates', job: 'jobs', invoice: 'invoices', photos: 'field', wo: 'field', ticket: 'service', duplicates: 'customers', finance: 'money', accounting: 'money', exceptions: 'money' };
@@ -4807,7 +4825,7 @@ function renderNav() {
   const active = parentOf[route] || route;
   const badges = { service: (db.tickets || []).filter(t => t.status === 'new').length, tasks: (db.tasks || []).filter(t => !t.done && t.due <= ymd(new Date())).length, schedule: db.jobs.filter(j => j.status === 'unscheduled').length, invoices: db.invoices.filter(i => invStatus(i) === 'overdue').length, pipeline: db.leads.filter(l => l.stage === 'new' || l.stage === 'warm').length, permits: db.permits.filter(p => ['todo', 'rejected'].includes(p.status)).length, exceptions: exN, money: exN, runs: (db.runs || []).filter(r => r.status === 'error').length };
   const link = n => `<a href="#/${n[0]}" class="${active === n[0] || (route === n[0]) ? 'active' : ''}"><span class="ic">${n[1]}</span>${n[2]}${badges[n[0]] ? `<span class="badge">${badges[n[0]]}</span>` : ''}</a>`;
-  const prim = (NAV_PRIMARY[myRole()] || NAV_PRIMARY.office).filter(k => NAV_ITEMS[k] && routeAllowed(k));
+  const prim = (NAV_PRIMARY[cloud.on ? cloud.role : 'owner'] || NAV_PRIMARY[myRole()] || NAV_PRIMARY.office).filter(k => NAV_ITEMS[k] && routeAllowed(k));
   const rest = NAV.filter(n => n[0] === 'sec' || (!prim.includes(n[0]) && routeAllowed(n[0]))).filter((n, i, a) => n[0] !== 'sec' || (a[i + 1] && a[i + 1][0] !== 'sec'));
   let open = false; try { open = localStorage.getItem('opsboss.navMore') === '1'; } catch (e) { /* ignore */ }
   if (rest.some(n => n[0] === active)) open = true;
@@ -4841,7 +4859,7 @@ function homeTech() {
 
 // ── Vendedor: qué hacer hoy, deals atorados y comisiones ──
 function homeSales() {
-  const tid = cloud.techId, mine = l => !cloud.on || !tid || l.owner === tid || String(l.createdBy || '').toLowerCase() === me();
+  const tid = cloud.techId, mine = l => !cloud.on || cloud.role !== 'sales' || !tid || l.owner === tid || String(l.createdBy || '').toLowerCase() === me();
   const leads = db.leads.filter(mine), open = leads.filter(l => !CLOSED.includes(l.stage)), month = ymd(new Date()).slice(0, 7);
   const won = leads.filter(l => l.stage === 'won' && String(l.stageAt || '').slice(0, 7) === month);
   const todo = open.filter(l => { const n = leadNext(l); return n && (n.late || n.due === ymd(new Date())); }).sort((a, b) => String((leadNext(a) || {}).due).localeCompare(String((leadNext(b) || {}).due)));
@@ -5128,7 +5146,7 @@ homeOwner = () => { const html = _homeOwnerV1(); if (!canAdmin()) return html; c
 /* ═════════════ Asistente diario: prioridades del día y mensajes de seguimiento listos para aprobar ═════════════ */
 // Señales del día según el rol, con lo que la persona ya puede ver. Sin teléfonos, correos ni direcciones.
 function briefSignals() {
-  const r = myRole(), sales = r === 'sales', tid = cloud.techId, out = [], today = ymd(new Date());
+  const r = myRole(), sales = r === 'sales' && (!cloud.on || cloud.role === 'sales'), tid = cloud.techId, out = [], today = ymd(new Date());
   const mineLead = l => !sales || !cloud.on || !tid || l.owner === tid || String(l.createdBy || '').toLowerCase() === me();
   const first = c => String(c.name || '').split(/\s+/)[0];
   const push = s => out.push({ id: 's' + out.length, ...s });
@@ -5146,7 +5164,7 @@ function briefSignals() {
   if (canMoney() && ['owner', 'admin', 'finance', 'office'].includes(r)) {
     db.invoices.filter(i => invStatus(i) === 'overdue' && !i.disputed).forEach(i => { const c = cust(i.customerId); push({ type: 'overdue_invoice', ref: { kind: 'invoice', id: i.id }, customerId: c.id, title: `${i.number || ''} ${first(c)} — overdue`, firstName: first(c), lang: c.lang, stage: 'Invoice overdue', days: Math.floor((Date.now() - parseLocal(String(i.due).slice(0, 10))) / DAY), value: Math.round(invBal(i)), detail: `Balance ${money(invBal(i))}`, canMessage: true, score: 60 + invBal(i) / 1e4 }); });
   }
-  (db.tasks || []).filter(t => !t.done && t.due && t.due < today && (!cloud.on || !tid || !['sales', 'tech', 'sub'].includes(r) || t.assignee === tid)).slice(0, 10).forEach(t => push({ type: 'overdue_task', ref: { kind: 'task', id: t.id }, title: t.title.replace(/\S+@\S+/g, ''), days: Math.floor((sod(new Date()) - parseLocal(t.due, '00:00')) / DAY), detail: '', canMessage: false, score: 40 }));
+  (db.tasks || []).filter(t => !t.done && t.due && t.due < today && (!cloud.on || !tid || !['sales', 'tech', 'sub'].includes(cloud.role) || t.assignee === tid)).slice(0, 10).forEach(t => push({ type: 'overdue_task', ref: { kind: 'task', id: t.id }, title: t.title.replace(/\S+@\S+/g, ''), days: Math.floor((sod(new Date()) - parseLocal(t.due, '00:00')) / DAY), detail: '', canMessage: false, score: 40 }));
   // Un solo punto por registro: el más urgente.
   const best = new Map(); out.forEach(x => { const k = x.ref.kind + ':' + x.ref.id, b = best.get(k); if (!b || x.score > b.score) best.set(k, x); });
   return [...best.values()].sort((a, b) => b.score - a.score).slice(0, 25).map((s, i) => ({ ...s, id: 's' + i, key: s.type + ':' + s.ref.id }));
@@ -5360,7 +5378,7 @@ function portalFor(jurisdiction) {
     || PORTALS_BUILTIN.find(b => normJ(b.name) === j || b.match.some(m => j === normJ(m) || j.includes(normJ(m)) || normJ(m).includes(j)));
 }
 const portalSearchUrl = (jur, utility) => 'https://www.google.com/search?q=' + encodeURIComponent(utility ? `${jur} Massachusetts solar interconnection application portal` : `${jur} MA building permit online portal`);
-const canEditPortals = () => !cloud.on || ['owner', 'admin', 'ops', 'office'].includes(cloud.role);
+const canEditPortals = () => !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'scheduler'].includes(cloud.role);
 // Botones del portal para un permiso (o una utility).
 function portalButtons(jur, utility) {
   const p = portalFor(jur);
@@ -5732,7 +5750,7 @@ const DOC_REQ_DEFAULT = { tech: ['licenses', 'insurance', 'vehicles'], sub: ['co
 const CD_HINT = { licenses: 'Driver’s license, trade license (electrician, HVAC, sheet metal, CSL/HIC)', insurance: 'Health / auto / personal liability policy', vehicles: 'Registration and auto insurance card of the vehicle you drive for work', contractor_licenses: 'Company HIC / CSL / electrical license', contractor_insurance: 'Certificate of insurance (general liability + workers’ comp), Nexis Power as certificate holder' };
 const compDocs = () => (db.compdocs = db.compdocs || []);
 const docReqs = () => ({ ...DOC_REQ_DEFAULT, ...(db.settings.docReqs || {}) });
-const canCompDocs = () => !cloud.on || ['owner', 'admin', 'ops', 'office', 'finance'].includes(cloud.role);
+const canCompDocs = () => !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'finance'].includes(cloud.role);
 const personKind = t => (t && t.contractor) || (cloud.on && cloud.techId === (t || {}).id && cloud.role === 'sub') ? 'sub' : 'tech';
 const docExpState = d => { if (!d.expires) return ['', '']; const n = tdDays(d.expires); return n < 0 ? ['Expired ' + shortDay(d.expires), 'bad'] : n <= 30 ? [`Expires in ${n} day${n === 1 ? '' : 's'}`, 'warn'] : ['Valid to ' + shortDay(d.expires), 'ok']; };
 const docValid = d => d.status !== 'rejected' && !(d.expires && tdDays(d.expires) < 0);

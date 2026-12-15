@@ -22,7 +22,7 @@ const H = { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 type Rec = Record<string, any>;
-const MONEY_ROLES = ['owner', 'admin', 'finance', 'ops', 'purchasing'];
+const MONEY_ROLES = ['owner', 'admin', 'finance', 'ops', 'ops_manager', 'purchasing'];
 const n = (v: unknown) => { const x = parseFloat(String(v ?? '')); return isFinite(x) ? x : 0; };
 const sum = (a: Rec[] | undefined, f: (x: Rec) => number) => (a || []).reduce((s, x) => s + f(x), 0);
 const round = (x: number) => Math.round(x * 100) / 100;
