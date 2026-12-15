@@ -230,6 +230,7 @@ function load() {
   return seed();
 }
 function save() {
+  leadTaskIdx = null;
   if (cloud.on) { setSync('saving'); clearTimeout(cloud.timer); cloud.timer = setTimeout(sync, 450); return; }
   try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) { toast('Could not save locally (storage full or blocked).'); }
 }
@@ -350,12 +351,19 @@ async function rejectedRows(list) {
   remoteRender();
 }
 async function cloudLoad() {
-  const rows = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await cloud.sb.from(TABLE).select('coll,id,data').order('coll').order('id').range(from, from + 999);
-    if (error) throw error;
-    rows.push(...data); if (data.length < 1000) break;
+  const page = from => cloud.sb.from(TABLE).select('coll,id,data', from ? undefined : { count: 'exact' }).order('coll').order('id').range(from, from + 999);
+  const first = await page(0); if (first.error) throw first.error;
+  const rows = [...first.data];
+  if (first.data.length === 1000) {
+    if (first.count > 1000) {
+      // Se conoce el total: el resto de las páginas se piden a la vez (de 6 en 6).
+      const froms = []; for (let f = 1000; f < first.count; f += 1000) froms.push(f);
+      for (let i = 0; i < froms.length; i += 6) { const res = await Promise.all(froms.slice(i, i + 6).map(page)); for (const r of res) { if (r.error) throw r.error; rows.push(...r.data); } }
+    }
+    // Por si entraron registros mientras se cargaba (o no vino el total): se sigue hasta una página incompleta.
+    for (let from = Math.max(1000, Math.ceil((first.count || 0) / 1000) * 1000); ; from += 1000) { const r = await page(from); if (r.error) throw r.error; rows.push(...r.data); if (r.data.length < 1000) break; }
   }
+  { const seen = new Set(); for (let i = rows.length - 1; i >= 0; i--) { const k = rows[i].coll + SEP + rows[i].id; if (seen.has(k)) rows.splice(i, 1); else seen.add(k); } }
   const d = { settings: null }; COLLS.forEach(c => d[c] = []);
   let priv = null;
   rows.forEach(r => { if (r.coll === 'settings') { if (r.id === 'private') priv = r.data; else d.settings = r.data; } else if (d[r.coll]) d[r.coll].push(r.data); });
@@ -400,8 +408,12 @@ function subscribe() {
 
 
 /* ───────────── Cálculos ───────────── */
-const cust = id => db.customers.find(c => c.id === id) || { name: '(deleted customer)', id: '' };
-const tech = id => db.techs.find(t => t.id === id);
+// Índice id → posición, verificado en cada lectura: si la lista cambió (alta, baja o reemplazo) se reconstruye.
+const byIdIndex = coll => { let arr = null, map = null; const build = a => { arr = a; map = new Map(); a.forEach((x, i) => x && map.set(x.id, i)); };
+  return id => { const a = db[coll] || []; if (a !== arr) build(a); let i = map.get(id); if (i === undefined || !a[i] || a[i].id !== id) { build(a); i = map.get(id); } return i === undefined ? undefined : a[i]; }; };
+const custById = byIdIndex('customers'), techById = byIdIndex('techs');
+const cust = id => (id && custById(id)) || { name: '(deleted customer)', id: '' };
+const tech = id => (id ? techById(id) : undefined);
 const subtotal = items => (items || []).reduce((s, i) => s + num(i.qty) * num(i.price), 0);
 const costOf = items => (items || []).reduce((s, i) => s + num(i.qty) * num(i.cost), 0);
 const taxOf = items => subtotal(items) * num(db.settings.taxRate) / 100;
@@ -495,6 +507,7 @@ const ROLE_DENY = {
 };
 const routeAllowed = r => { if (r === 'mydocs') return !cloud.on || ['tech', 'sub'].includes(cloud.role); if (r === 'compdocs') return !cloud.on || ['owner', 'admin', 'ops', 'office', 'finance'].includes(cloud.role); if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
 function render() {
+  leadTaskIdx = null;
   const [route, id] = (location.hash.slice(2).split('?')[0] || 'home').split('/');
   applyPipelines(); renderNav(); renderBell();
   const fn = !routeAllowed(route || 'home') ? () => head('Not available', '') + `<div class="card"><div class="empty">This page isn’t available for your role (${esc(ROLE_LABEL[cloud.role] || cloud.role)}). Ask an admin if you need access.</div></div>` : (ROUTES[route] || ROUTES.dashboard);
@@ -716,14 +729,19 @@ function customerModal(c) {
 }
 ROUTES.customers = () => {
   const q = (state.filters.cq || '').toLowerCase();
-  const rows = db.customers.filter(c => !q || [c.name, c.phone, c.email, c.address, c.city].join(' ').toLowerCase().includes(q)).filter(c => state.div === 'all' || [...db.jobs, ...db.leads, ...db.estimates, ...db.invoices].some(x => x.customerId === c.id && x.division === state.div));
-  const divsOf = id => [...new Set([...db.jobs, ...db.leads, ...db.estimates, ...db.invoices].filter(x => x.customerId === id).map(x => x.division))];
+  // Una sola pasada por proyectos, leads, estimados y facturas (antes: una por cliente).
+  const divs = new Map(), ltv = new Map(), bal = new Map();
+  for (const x of [...db.jobs, ...db.leads, ...db.estimates, ...db.invoices]) { if (!x.customerId || !x.division) continue; (divs.get(x.customerId) || divs.set(x.customerId, new Set()).get(x.customerId)).add(x.division); }
+  db.invoices.forEach(i => { if (!i.customerId || i.status === 'void') return; ltv.set(i.customerId, (ltv.get(i.customerId) || 0) + invPaid(i)); if (i.status !== 'draft') bal.set(i.customerId, (bal.get(i.customerId) || 0) + invBal(i)); });
+  const divsOf = id => [...(divs.get(id) || [])];
+  const all = db.customers.filter(c => !q || [c.name, c.phone, c.email, c.address, c.city].join(' ').toLowerCase().includes(q)).filter(c => state.div === 'all' || (divs.get(c.id) || new Set()).has(state.div));
+  const rows = state.filters.custAll ? all : all.slice(0, 200);
   const dupN = duplicateGroups().length;
   return head('Customers', `${db.customers.length} customers total`, `${dupN ? `<a class="btn" href="#/duplicates">⚠ ${dupN} possible duplicate${dupN > 1 ? 's' : ''}</a>` : ''}<button class="btn" data-act="exportCsv" data-what="customers">⇩ CSV</button><button class="btn primary" data-act="newCustomer">＋ Customer</button>`) + `
   <div class="card"><div class="toolbar"><input id="cq" placeholder="Search by name, phone, address…" value="${esc(state.filters.cq || '')}" style="flex:1;min-width:200px"></div>
   <div class="table-wrap"><table><thead><tr><th>Customer</th><th>Contact</th><th>Address</th><th>Divisions</th><th class="right">Lifetime value</th><th class="right">Balance</th></tr></thead><tbody>
-  ${rows.map(c => { const bal = custBal(c.id); return `<tr class="click" data-go="#/customer/${c.id}"><td><div class="row"><span class="avatar" style="background:#6366f1">${initials(c.name)}</span><div><div class="b">${esc(c.name)}</div><div class="small muted">${esc(srcEN(c.source))}</div></div></div></td><td><div>${esc(c.phone)}</div><div class="small muted">${esc(c.email)}</div></td><td>${esc(c.address)}<div class="small muted">${esc(c.city)} ${esc(c.zip)}</div></td><td><div class="row">${divsOf(c.id).map(divPill).join('')}</div></td><td class="right">${money(custLTV(c.id))}</td><td class="right ${bal ? 'b down' : 'muted'}">${bal ? money(bal) : '—'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">No results</td></tr>'}
-  </tbody></table></div></div>`;
+  ${rows.map(c => { const b = bal.get(c.id) || 0; return `<tr class="click" data-go="#/customer/${c.id}"><td><div class="row"><span class="avatar" style="background:#6366f1">${initials(c.name)}</span><div><div class="b">${esc(c.name)}</div><div class="small muted">${esc(srcEN(c.source))}</div></div></div></td><td><div>${esc(c.phone)}</div><div class="small muted">${esc(c.email)}</div></td><td>${esc(c.address)}<div class="small muted">${esc(c.city)} ${esc(c.zip)}</div></td><td><div class="row">${divsOf(c.id).map(divPill).join('')}</div></td><td class="right">${money(ltv.get(c.id) || 0)}</td><td class="right ${b ? 'b down' : 'muted'}">${b ? money(b) : '—'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">No results</td></tr>'}
+  </tbody></table></div>${rows.length < all.length ? `<div style="padding:12px"><span class="small muted">Showing ${rows.length} of ${all.length} — search to narrow it down.</span> <button class="btn sm" data-act="filt" data-f="custAll" data-v="1">Show all</button></div>` : ''}</div>`;
 };
 ROUTES['customers:after'] = () => { const i = $('#cq'); if (!i) return; i.oninput = () => { state.filters.cq = i.value; const pos = i.selectionStart; render(); const n = $('#cq'); n.focus(); n.setSelectionRange(pos, pos); }; };
 
@@ -1993,7 +2011,7 @@ ROUTES.tasks = () => {
   const groups = [['Overdue', open.filter(t => t.due < today), 'bad'], ['Today', open.filter(t => t.due === today), 'warn'], ['Upcoming', open.filter(t => t.due > today), 'info'], ['Completed', all.filter(t => t.done).sort((a, b) => String(b.doneAt).localeCompare(String(a.doneAt))).slice(0, 25), 'ok']];
   const row = t => { const c = cust(t.customerId); const tk = tech(t.assignee); return `<div class="list-item" style="align-items:flex-start"><input type="checkbox" style="width:18px;height:18px;margin-top:2px;accent-color:var(--brand)" data-act-input="taskDone" data-id="${t.id}" ${t.done ? 'checked' : ''}><div style="flex:1;min-width:0"><div class="b" style="${t.done ? 'text-decoration:line-through;color:var(--muted)' : ''}">${t.type === 'message' ? (t.channel === 'email' ? '@ ' : '✉ ') : ''}${esc(t.title)}</div>${t.type === 'message' ? `<div class="small" style="white-space:pre-wrap;background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin:6px 0">${esc(t.body)}</div>` : ''}${t.notes ? `<div class="small muted">${esc(t.notes)}</div>` : ''}<div class="small muted">${taskLink(t)} · ${t.due === today ? 'Today' : fDate(parseLocal(t.due))}${t.wf ? ` · <span class="pill brand" style="font-size:11px">⚡ ${esc(t.wf)}</span>` : ''}</div></div>${tk ? avatar(tk) : ''}${t.type === 'message' && !t.done && ghlOn() && c.id ? `<button class="btn sm primary" data-act="taskGhl" data-id="${t.id}">⚡ Send via HighLevel</button>` : ''}${t.type === 'message' && !t.done && !ghlOn() ? (t.channel === 'email' ? `<a class="btn sm primary" data-act="taskSend" data-id="${t.id}" href="mailto:${esc(c.email)}?subject=${encodeURIComponent(db.settings.company)}&body=${encodeURIComponent(t.body)}">@ Send</a>` : `<a class="btn sm primary" data-act="taskSend" data-id="${t.id}" href="sms:${esc(c.phone)}?body=${encodeURIComponent(t.body)}">✉ Send</a>`) : ''}<button class="btn ghost sm danger" data-act="taskDel" data-id="${t.id}" title="Delete">✕</button></div>`; };
   return head('Tasks', `${open.length} open · ${open.filter(t => t.due < today).length} overdue`, `<select class="inp" style="width:auto" data-act-input="taskWho"><option value="all">Whole team</option><option value="none" ${who === 'none' ? 'selected' : ''}>Unassigned</option>${db.techs.map(t => `<option value="${t.id}" ${who === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select><a class="btn" href="#/workflows">⚡ Workflows</a><button class="btn primary" data-act="taskNew">＋ Task</button>`) +
-    groups.map(([label, list, cls]) => list.length || label !== 'Completed' ? `<div class="card mb"><div class="card-h"><h3><span class="pill ${cls}">${label}</span> <span class="muted small">${list.length}</span></h3></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">${list.map(row).join('') || '<div class="muted small" style="padding:10px 0">Nothing here.</div>'}</div></div>` : '').join('');
+    groups.map(([label, list, cls]) => { const all = state.filters['taskAll' + label], shown = all ? list : list.slice(0, 100); return list.length || label !== 'Completed' ? `<div class="card mb"><div class="card-h"><h3><span class="pill ${cls}">${label}</span> <span class="muted small">${list.length}</span></h3></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">${shown.map(row).join('') || '<div class="muted small" style="padding:10px 0">Nothing here.</div>'}${shown.length < list.length ? `<div style="padding:10px 0"><button class="btn sm" data-act="filt" data-f="taskAll${label}" data-v="1">Show all ${list.length}</button></div>` : ''}</div></div>` : ''; }).join('');
 };
 
 /* ───────────── Búsqueda / paleta de comandos ───────────── */
@@ -2515,12 +2533,17 @@ async function alertScan(manual) {
   if (cloud.on) { try { const { data: mine } = await cloud.sb.rpc('opsboss_lock', { p_key: 'alert-scan:' + ymd(new Date()) + ':' + new Date().getHours() + (manual ? ':' + uid() : '') }); if (!mine) return; } catch (e) { return; } }
   const R = db.settings.alertRules; let n = 0;
   // Una tarea de escalación nunca se vuelve a escalar (antes se escalaban a sí mismas en bucle), y máximo 25 por pasada.
-  const escIds = new Set((db.tasks || []).filter(t => t.wf === 'Alert escalation').map(t => 'task:' + t.id));
+  // Tampoco se escalan tareas con más de 30 días de atraso (pendientes viejos importados): se ven en Alerts, sin crear tareas.
+  const escTasks = (db.tasks || []).filter(t => t.wf === 'Alert escalation'), escIds = new Set(escTasks.map(t => 'task:' + t.id));
+  const dedupes = new Set((db.tasks || []).map(t => t.dedupe).filter(Boolean));
+  const openEsc = escTasks.filter(t => !t.done).length, ESC_MAX = 150;
+  if (openEsc >= ESC_MAX) { runLog('alerts.scan', `Alert scan paused: ${openEsc} escalation tasks are still open (limit ${ESC_MAX}). Close some to resume.`, { key: 'alerts.scan', status: 'warning' }); save(); if (manual) toast(`Escalation paused — ${openEsc} escalation tasks are still open`); return; }
   for (const a of alertsAll()) {
-    if (a.level < 2 || a.acked || escIds.has(a.key) || /^Escalated \(/.test(a.title || '')) continue;
-    if (n >= 25) break;
+    if (a.level < 2 || a.acked || escIds.has(a.key) || /^Escalated \(/.test(a.title || '') || (a.kind === 'Overdue task' && (a.age || 0) > 30)) continue;
+    if (n >= 25 || openEsc + n >= ESC_MAX) break;
     const dedupe = 'esc:' + a.key + ':L' + a.level;
-    if ((db.tasks || []).some(t => t.dedupe === dedupe)) continue;
+    if (dedupes.has(dedupe)) continue;
+    dedupes.add(dedupe);
     const who = a.level >= 3 ? (R.directionName || R.escalateTo) : (R.escalateTo || '');
     const t = db.techs.find(x => x.name === who);
     db.tasks.unshift({ id: uid(), title: `Escalated (${LVL[a.level]}): ${a.title}`, notes: a.text, due: ymd(new Date()), assignee: t ? t.id : '', done: false, wf: 'Alert escalation', createdAt: iso(new Date()), dedupe, link: null });
@@ -4176,7 +4199,12 @@ const daysIn = l => Math.max(0, Math.floor((Date.now() - new Date(l.stageAt || l
 const stageLimit = l => num(((PIPELINES[leadPipe(l)] || {}).sla || {})[l.stage]) || 7;
 const ageCls = l => { if (CLOSED.includes(l.stage)) return ''; const d = daysIn(l), lim = stageLimit(l); return d >= lim * 2 ? 'bad' : d >= lim ? 'warn' : ''; };
 const leadOwnerName = l => (l.owner && tech(l.owner) ? tech(l.owner).name : '') || l.ownerName || '';
-const leadTasks = l => db.tasks.filter(t => !t.done && t.link && t.link.kind === 'lead' && t.link.id === l.id).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')));
+// Tareas abiertas agrupadas por lead: se arma una vez por pasada de dibujo y se descarta al terminar (antes se recorrían todas las tareas por cada lead).
+var leadTaskIdx = null;
+const leadTasks = l => {
+  if (!leadTaskIdx) { leadTaskIdx = new Map(); (db.tasks || []).forEach(t => { if (!t.done && t.link && t.link.kind === 'lead') { const a = leadTaskIdx.get(t.link.id); if (a) a.push(t); else leadTaskIdx.set(t.link.id, [t]); } }); setTimeout(() => { leadTaskIdx = null; }, 0); }
+  return (leadTaskIdx.get(l.id) || []).slice().sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')));
+};
 // Próximo paso: la tarea abierta más próxima o, si no hay, la fecha de seguimiento del lead.
 function nextStep(l) {
   const t = leadTasks(l)[0], today = ymd(new Date());

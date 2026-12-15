@@ -73,7 +73,7 @@ const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode
   assert(r0.to === '2026-11-30' && r1 && r1.from === '2026-12-01' && r1.rate === 12, 'new rule version closes the previous one the day before');
   assert(rules.some(r => r.division === 'solar' && r.basis === 'epc') && rules.some(r => r.division === 'hvac' && r.rate === 8), 'default solar EPC and HVAC 8% rules are added');
   // alerts + escalation
-  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('opsboss.v1')); d.tasks.unshift({ id: 'old1', title: 'Send permit package', due: '2026-11-01', done: false, assignee: '', createdAt: '2026-10-30T10:00:00Z' }); d.settings.alertRules = { ...(d.settings.alertRules || {}), escalateTo: d.techs[0].name }; localStorage.setItem('opsboss.v1', JSON.stringify(d)); });
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('opsboss.v1')); d.tasks.unshift({ id: 'old1', title: 'Send permit package', due: new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10), done: false, assignee: '', createdAt: '2026-10-30T10:00:00Z' }); d.settings.alertRules = { ...(d.settings.alertRules || {}), escalateTo: d.techs[0].name }; localStorage.setItem('opsboss.v1', JSON.stringify(d)); });
   await p.reload(); await p.waitForTimeout(1500);
   await go('#/alerts'); const al = await p.textContent('#view');
   assert(/Send permit package/.test(al) && /escalated to Direction/.test(al), 'overdue task alert escalates by age');
@@ -87,6 +87,13 @@ const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode
   await p.click('[data-act="alertScan"]'); await p.waitForTimeout(300); await p.click('[data-act="alertScan"]'); await p.waitForTimeout(300);
   d = await DB();
   assert(!d.tasks.some(t => /^Escalated \([^)]*\): Escalated/.test(t.title)), 'escalation tasks are never escalated again (no loop)');
+  // Stale backlog (e.g. old imported HubSpot tasks): more than 30 days late → shown in Alerts but no escalation task
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('opsboss.v1')); d.tasks.unshift({ id: 'stale1', title: 'Old imported task', due: new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10), done: false, assignee: '', createdAt: '2025-01-01T00:00:00Z', wf: 'HubSpot' }); localStorage.setItem('opsboss.v1', JSON.stringify(d)); });
+  await p.reload(); await p.waitForTimeout(1200); await go('#/alerts');
+  assert(/Old imported task/.test(await p.textContent('#view')), 'a task 90 days late still shows in Alerts');
+  await p.click('[data-act="alertScan"]'); await p.waitForTimeout(300);
+  d = await DB();
+  assert(!d.tasks.some(t => /^esc:task:stale1:/.test(t.dedupe || '')), 'a task more than 30 days late is not escalated');
   // calendar conflict: double-book a tech
   await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('opsboss.v1')); const t = d.techs[0].id; const day = new Date(); day.setDate(day.getDate() + 2); day.setHours(9, 0, 0, 0); const j = (n, h) => ({ id: 'cf' + n, number: 'J-77' + n, customerId: d.customers[0].id, division: 'hvac', title: 'Conflict test ' + n, techIds: [t], start: new Date(day.getTime() + h * 36e5).toISOString(), duration: 3, status: 'scheduled', items: [], checklist: [], photos: [], createdAt: new Date().toISOString() }); d.jobs.push(j(1, 0), j(2, 1)); localStorage.setItem('opsboss.v1', JSON.stringify(d)); });
   await p.reload(); await p.waitForTimeout(1500); await go('#/schedule');
