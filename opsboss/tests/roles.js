@@ -190,6 +190,23 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   assert(['Solar electrician', 'HVAC electrician', 'Roofer'].every(t => tr.includes(t)), 'trades: ' + tr.join(', '));
   await p.selectOption('#ivRole', 'marketing'); assert(!(await p.isVisible('#ivTrade')), 'trade hidden for office roles');
   await p.close();
+  // Invitation is emailed directly (opsboss-email "invite"); fallback shows the link when email isn't set up
+  ({ p, errs } = await session(b, 'owner'));
+  let ivBody = null, ivMode = 'ok';
+  await p.route('**/functions/v1/opsboss-email', r => { ivBody = JSON.parse(r.request().postData() || '{}'); r.fulfill({ contentType: 'application/json', body: JSON.stringify(ivMode === 'ok' ? { ok: true, id: 'e1', link: 'https://ops.lumiobuilders.com/?invite=' + 'a'.repeat(64), to: ivBody.email } : { ok: false, error: 'not_configured', link: 'https://ops.lumiobuilders.com/?invite=' + 'b'.repeat(64) }) }); });
+  await p.evaluate(() => location.hash = '#/team'); await p.waitForTimeout(500);
+  await p.click('[data-act=inviteUser]'); await p.waitForTimeout(200);
+  await p.fill('#ivName', 'Rita Roofer'); await p.fill('#ivEmail', 'Rita@Example.com'); await p.selectOption('#ivRole', 'sub'); await p.selectOption('#ivTrade', 'roofer');
+  await p.click('#ivGo'); await p.waitForTimeout(700);
+  assert(ivBody && ivBody.action === 'invite' && ivBody.email === 'rita@example.com' && ivBody.role === 'sub' && /^http:\/\/localhost:8765\/opsboss\/$/.test(ivBody.base), 'invite calls the email function with email, role and app address');
+  assert(await p.$('#ivSent') && /emailed/.test(await p.textContent('#ivSent')), 'owner sees "invitation emailed" confirmation');
+  await p.click('[data-dismiss]').catch(() => {}); await p.waitForTimeout(200);
+  ivMode = 'off';
+  await p.click('[data-act=inviteUser]'); await p.waitForTimeout(200);
+  await p.fill('#ivName', 'Sam Sched'); await p.fill('#ivEmail', 'sam@example.com'); await p.selectOption('#ivRole', 'scheduler');
+  await p.click('#ivGo'); await p.waitForTimeout(700);
+  assert(await p.$('#ivNotSent') && /bbbb/.test(await p.inputValue('.modal input.inp[readonly]')), 'without email set up, the link is shown to copy');
+  assert(!errs.length, 'invite: no page errors ' + errs.join(' | ')); await p.close();
   console.log(process.exitCode ? 'ROLE CHECKS FAILED' : 'ROLE CHECKS PASSED');
   await b.close();
 })();

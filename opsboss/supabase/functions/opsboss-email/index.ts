@@ -2,7 +2,8 @@
 // Proveedor: Resend (https://resend.com). Secretos en Supabase → Edge Functions → Secrets:
 //   RESEND_API_KEY (obligatorio) · EMAIL_FROM (opcional, p. ej. "Nexis Power <proposals@lumiobuilders.com>").
 // El dominio del remitente debe estar verificado en Resend.
-// Acciones: status (¿está configurado?) · send (envía y devuelve el link del portal).
+// Acciones: status (¿está configurado?) · send (envía y devuelve el link del portal) ·
+//   invite (owner/admin: crea la invitación y le manda al usuario el email con su link para crear la contraseña).
 // Autenticación: la sesión del usuario de OpsBoss; técnicos y subcontratistas no envían propuestas.
 
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -20,6 +21,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const num = (v: unknown) => { const n = parseFloat(String(v)); return isFinite(n) ? n : 0; };
 const money = (v: unknown) => (num(v) < 0 ? '-$' : '$') + Math.abs(Math.round(num(v))).toLocaleString('en-US');
+// Direcciones de la app permitidas en los links de invitación (evita links hacia otro sitio).
+const APP_BASES = ['https://ops.lumiobuilders.com/', 'https://josueleto77.github.io/opsboss/'];
+const ROLE_NAMES: Record<string, string> = { owner: 'CEO / Owner', admin: 'Admin', ops_manager: 'Operations manager', sales_manager: 'Sales manager', sales: 'Sales rep', ops: 'Operations', scheduler: 'Scheduler', purchasing: 'Material organizer', finance: 'Accounting', marketing: 'Marketing', office: 'Office', tech: 'Field technician', sub: 'Contractor' };
 const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]{2,}$/;
 
 async function rpc(name: string, auth: string, body: unknown = {}) {
@@ -38,6 +42,22 @@ async function caller(auth: string) {
   return r.ok ? await r.json() : null;
 }
 const fromAddr = (s: Record<string, unknown>) => FROM_ENV || String(s?.emailFrom || '') || `${s?.company || 'Nexis Power'} <proposals@lumiobuilders.com>`;
+
+function inviteHtml(o: { company: string; first: string; role: string; link: string; by: string; color: string; logo: string }) {
+  const { company, first, role, link, by, color, logo } = o;
+  return `<!doctype html><html><body style="margin:0;background:#eef1f6;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f6;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:14px;overflow:hidden">
+<tr><td style="background:${color};padding:22px 28px;color:#ffffff;font-size:20px;font-weight:bold">${logo ? `<img src="${esc(logo)}" alt="${esc(company)}" height="34" style="display:block;max-height:34px">` : esc(company)}</td></tr>
+<tr><td style="padding:28px">
+<p style="font-size:17px;margin:0 0 12px">Hi ${esc(first)},</p>
+<p style="font-size:15px;line-height:1.55;margin:0 0 12px">${by ? esc(by) + ' invited you' : 'You’re invited'} to join <b>${esc(company)}</b> on OpsBoss as <b>${esc(role)}</b>.</p>
+<p style="font-size:15px;line-height:1.55;margin:0 0 22px">Click the button, choose your password and your account opens right away.</p>
+<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="border-radius:10px;background:${color}"><a href="${esc(link)}" style="display:inline-block;padding:14px 26px;color:#ffffff;font-size:16px;font-weight:bold;text-decoration:none">Create my password</a></td></tr></table>
+<p style="font-size:13px;color:#64748b;line-height:1.5;margin:22px 0 0">The link is personal, works once and expires in 14 days. If the button doesn’t work, copy this address into your browser:<br><a href="${esc(link)}" style="color:${color};word-break:break-all">${esc(link)}</a></p>
+<p style="font-size:13px;color:#64748b;margin:16px 0 0">If you weren’t expecting this, you can ignore this email.</p>
+</td></tr></table></td></tr></table></body></html>`;
+}
 
 function emailHtml(o: { s: any; e: any; c: any; link: string; message: string; rep: string }) {
   const { s, e, c, link, message, rep } = o;
@@ -86,6 +106,29 @@ Deno.serve(async (req) => {
     const { action, ...p } = await req.json().catch(() => ({}));
 
     if (action === 'status') return json({ ok: true, configured: !!RESEND, from: fromAddr(s) });
+
+    if (action === 'invite') {
+      if (!['owner', 'admin'].includes(role)) return json({ error: 'unauthorized' }, 403);
+      const email = String(p.email || '').trim().toLowerCase(), name = String(p.name || '').trim().slice(0, 120), r0 = String(p.role || '');
+      if (!EMAIL.test(email)) return json({ error: 'bad_email' }, 400);
+      const base = APP_BASES.includes(String(p.base || '')) ? String(p.base) : APP_BASES[0];
+      // La base de datos valida el rol y que quien invita sea owner/admin.
+      const token = await rpc('opsboss_invite_create', auth, { p_email: email, p_role: r0, p_name: name || null });
+      const link = `${base}?invite=${token}`;
+      if (!RESEND) return json({ ok: false, error: 'not_configured', link });
+      const u = await caller(auth), company = String(s.company || 'Nexis Power');
+      const hex = /^#[0-9a-f]{3,8}$/i.test(String(s.brandColor || s.color || '')) ? String(s.brandColor || s.color) : '#4f46e5';
+      const logo = /^https:\/\/[^\s"'<>]+$/.test(String(s.logo || '')) ? String(s.logo) : '';
+      const by = String(u?.user_metadata?.name || '').slice(0, 80), first = (name.split(/\s+/)[0] || 'there'), roleName = ROLE_NAMES[r0] || r0;
+      const text = `Hi ${first},\n\n${by ? by + ' invited you' : 'You’re invited'} to join ${company} on OpsBoss as ${roleName}.\nOpen this link, choose your password and your account opens right away:\n${link}\n\nThe link is personal, works once and expires in 14 days.`;
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: fromAddr(s), to: [email], reply_to: u?.email || s.email || undefined, subject: `${company}: create your OpsBoss password`, html: inviteHtml({ company, first, role: roleName, link, by, color: hex, logo }), text }),
+      });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ ok: false, error: 'provider', message: out?.message || `Resend ${r.status}`, link });
+      return json({ ok: true, id: out.id, link, to: email });
+    }
 
     if (action === 'send') {
       if (!RESEND) return json({ error: 'not_configured' }, 400);
