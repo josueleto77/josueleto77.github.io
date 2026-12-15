@@ -163,6 +163,33 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   await p.evaluate(() => location.hash = '#/schedule'); await p.waitForTimeout(900);
   assert(/Google busy 3/.test(await p.textContent('.board')), 'schedule shows when a person is busy in Google Calendar');
   assert(!errs.length, 'owner team: no page errors ' + errs.join(' | ')); await p.close();
+  // New roles: menu and route guard per role, all routes render without errors
+  const ROUTES_ALL = ['home', 'pipeline', 'customers', 'jobs', 'schedule', 'permits', 'tasks', 'reports', 'workflows', 'invoices', 'finance', 'accounting', 'commissions', 'purchasing', 'estimates', 'team', 'money', 'compdocs'];
+  const expect = {
+    ops_manager: { yes: ['schedule', 'jobs', 'permits', 'purchasing', 'finance', 'compdocs', 'team'], no: ['accounting', 'commissions'] },
+    sales_manager: { yes: ['pipeline', 'customers', 'estimates', 'jobs', 'team'], no: ['reports', 'invoices', 'finance', 'accounting', 'commissions', 'purchasing', 'money', 'compdocs'] },
+    marketing: { yes: ['pipeline', 'customers', 'workflows'], no: ['reports', 'jobs', 'invoices', 'finance', 'estimates', 'purchasing', 'permits', 'team', 'compdocs', 'money'] },
+    scheduler: { yes: ['schedule', 'jobs', 'permits', 'customers'], no: ['invoices', 'finance', 'estimates', 'purchasing', 'accounting', 'money', 'reports'] },
+  };
+  for (const [role, e] of Object.entries(expect)) {
+    ({ p, errs } = await session(b, role));
+    nav = await navItems(p);
+    const res = {};
+    for (const r of ROUTES_ALL) { await p.evaluate(r => location.hash = '#/' + r, r); await p.waitForTimeout(120); res[r] = !/isn’t available for your role/.test(await p.textContent('#view')); }
+    assert(e.yes.every(r => res[r]) && e.no.every(r => !res[r]), `${role}: allowed ${e.yes.join('/')} — blocked ${e.no.join('/')} (${Object.entries(res).filter(x => x[1]).map(x => x[0]).join(',')})`);
+    assert(!e.no.some(r => nav.includes(r)), `${role}: menu shows only its pages (${nav.join(', ')})`);
+    assert(!errs.length, `${role}: no page errors ` + errs.join(' | ')); await p.close();
+  }
+  ({ p, errs } = await session(b, 'owner'));
+  await p.evaluate(() => location.hash = '#/team'); await p.waitForTimeout(500);
+  await p.click('[data-act=inviteUser]'); await p.waitForTimeout(200);
+  const ro2 = await p.$$eval('#ivRole option', o => o.map(x => x.textContent));
+  assert(['CEO / Owner', 'Operations manager', 'Sales manager', 'Sales rep', 'Accounting', 'Marketing', 'Scheduler', 'Material organizer', 'Contractor'].every(r => ro2.includes(r)), 'invite lists the company roles: ' + ro2.join(', '));
+  await p.selectOption('#ivRole', 'sub'); assert(await p.isVisible('#ivTrade'), 'contractor invite asks for the trade');
+  const tr = await p.$$eval('#ivTrade option', o => o.map(x => x.textContent));
+  assert(['Solar electrician', 'HVAC electrician', 'Roofer'].every(t => tr.includes(t)), 'trades: ' + tr.join(', '));
+  await p.selectOption('#ivRole', 'marketing'); assert(!(await p.isVisible('#ivTrade')), 'trade hidden for office roles');
+  await p.close();
   console.log(process.exitCode ? 'ROLE CHECKS FAILED' : 'ROLE CHECKS PASSED');
   await b.close();
 })();

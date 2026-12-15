@@ -70,6 +70,30 @@ Sirve la raíz del repo (`python3 -m http.server 8765`) y ejecuta:
 - **Portal del proyecto**: en el proyecto, botón “Customer portal” → link para el cliente con avance, visitas, documentos, facturas/pagos, garantías y solicitudes de servicio (sin costos ni notas internas).
 - Prueba: `node opsboss/tests/phase4.js`.
 
+## Roles de la compañía (quién ve qué)
+
+Cada persona entra con un rol; el menú y la base de datos aplican el mismo límite (`supabase/roles_v2.sql`).
+
+| Rol en la app | Para quién | Ve / usa | No ve |
+|---|---|---|---|
+| **CEO / Owner** | Dirección | Todo | — |
+| **Admin (direction)** | Dirección | Todo menos invitar owners | — |
+| **Operations manager** | Jefe de operaciones | Proyectos, calendario, permisos, compras, documentos del equipo, finanzas por proyecto, excepciones | Contabilidad, comisiones |
+| **Operations** | Operación | Proyectos, calendario, permisos, compras | Contabilidad, comisiones |
+| **Scheduler** | Programación | Calendario, proyectos, cuadrillas, permisos, clientes, órdenes de trabajo | Precios, estimados, facturas, compras |
+| **Material organizer** | Materiales y compras | Órdenes de compra, materiales, facturas de proveedor, price book | Contabilidad, comisiones |
+| **Sales manager** | Gerente de ventas | Todo el pipeline y los deals de todos los vendedores, clientes, estimados, proyectos, equipo | Facturas, costos, comisiones, contabilidad |
+| **Sales rep** | Vendedores | Solo sus deals, clientes y proyectos; sus comisiones | Lo de otros vendedores, costos |
+| **Marketing** | Marketing | Leads, pipeline, clientes, workflows/automatizaciones, tareas | Precios, facturas, proyectos, compras |
+| **Accounting** | Contables | Dinero, facturas, comisiones, contabilidad (QuickBooks), compras | — |
+| **Office** | Oficina | Clientes, calendario, facturas, permisos | Contabilidad, comisiones |
+| **Field technician** | Técnicos propios | Solo sus proyectos asignados | Precios, costos, otros clientes |
+| **Contractor** | Contratistas: **Solar electrician, HVAC electrician, Roofer** | Solo sus proyectos asignados y sus documentos | Precios, costos, otros clientes |
+
+- El oficio del contratista se elige al invitarlo (**Team → ✉ Invite user → Contractor → Trade**) o en su ficha de equipo; también fija su división (solar, HVAC, roofing).
+- Los roles actuales de cada persona no cambiaron; para pasar a alguien a un rol nuevo: **Settings → Team & access** y elegir el rol.
+- Prueba: `node opsboss/tests/roles.js`.
+
 ## Permisos por rol (servidor)
 
 Las reglas viven en la base de datos (`supabase/roles.sql`), no solo en la pantalla:
@@ -115,7 +139,7 @@ Prueba: `node opsboss/tests/pipeline-phases.js`.
 
 ## Acceso por persona: técnicos, vendedores e invitaciones
 
-**Team → ✉ Invite user** (o “Give app access” en la tarjeta de cada persona) crea su ficha de equipo y un link personal con el rol elegido: Admin, Operations, Sales, Office, Finance, Purchasing, Field technician o Subcontractor.
+**Team → ✉ Invite user** (o “Give app access” en la tarjeta de cada persona) crea su ficha de equipo y un link personal con el rol elegido (ver **Roles de la compañía**).
 - **Técnicos y subcontratistas**: solo sus proyectos asignados. El admin elige qué pueden usar: órdenes de campo y fotos, su calendario y sus proyectos (casillas en la tarjeta del equipo; se aplican la próxima vez que abran OpsBoss).
 - **Vendedores**: solo sus deals (asignados a ellos o creados por ellos), sus clientes, estimados y proyectos. Pueden crear y editar deals y subir documentos; no pueden reasignar el responsable.
 - **Documentos**: en el panel de cada deal y en la pestaña Documents de cada proyecto (hasta 25 MB por archivo).

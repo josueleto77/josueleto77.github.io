@@ -131,7 +131,7 @@ Deno.serve(async (req) => {
     if (body.action === 'status') {
       const mine = await cfgGet(who.id);
       const out: Rec = { configured, connected: !!mine?.refresh, googleEmail: mine?.googleEmail || '', lastSync: mine?.lastSync || '', lastError: mine?.lastError || '' };
-      if (['owner', 'admin', 'ops', 'office'].includes(who.role)) {
+      if (['owner', 'admin', 'ops', 'ops_manager', 'office', 'scheduler'].includes(who.role)) {
         const mem = await fetch(`${SB_URL}/rest/v1/opsboss_members?select=user_id,email,name`, { headers: H }).then((r) => r.json());
         const conn = new Map((await cfgList()).map((x: Rec) => [x.key.slice(5), x.value]));
         out.team = mem.map((m: Rec) => ({ email: m.email, name: m.name, connected: !!conn.get(m.user_id)?.refresh, lastSync: conn.get(m.user_id)?.lastSync || '' }));
