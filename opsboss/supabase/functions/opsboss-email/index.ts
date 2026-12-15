@@ -1,10 +1,10 @@
-// OpsBoss — envía la propuesta (estimado) al cliente por email, con la marca de la empresa y el link para firmar.
+// Tasquill — envía la propuesta (estimado) al cliente por email, con la marca de la empresa y el link para firmar.
 // Proveedor: Resend (https://resend.com). Secretos en Supabase → Edge Functions → Secrets:
 //   RESEND_API_KEY (obligatorio) · EMAIL_FROM (opcional, p. ej. "Nexis Power <proposals@lumiobuilders.com>").
 // El dominio del remitente debe estar verificado en Resend.
 // Acciones: status (¿está configurado?) · send (envía y devuelve el link del portal) ·
 //   invite (owner/admin: crea la invitación y le manda al usuario el email con su link para crear la contraseña).
-// Autenticación: la sesión del usuario de OpsBoss; técnicos y subcontratistas no envían propuestas.
+// Autenticación: la sesión del usuario de Tasquill; técnicos y subcontratistas no envían propuestas.
 
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -51,7 +51,7 @@ function inviteHtml(o: { company: string; first: string; role: string; link: str
 <tr><td style="background:${color};padding:22px 28px;color:#ffffff;font-size:20px;font-weight:bold">${logo ? `<img src="${esc(logo)}" alt="${esc(company)}" height="34" style="display:block;max-height:34px">` : esc(company)}</td></tr>
 <tr><td style="padding:28px">
 <p style="font-size:17px;margin:0 0 12px">Hi ${esc(first)},</p>
-<p style="font-size:15px;line-height:1.55;margin:0 0 12px">${by ? esc(by) + ' invited you' : 'You’re invited'} to join <b>${esc(company)}</b> on OpsBoss as <b>${esc(role)}</b>.</p>
+<p style="font-size:15px;line-height:1.55;margin:0 0 12px">${by ? esc(by) + ' invited you' : 'You’re invited'} to join <b>${esc(company)}</b> on Tasquill as <b>${esc(role)}</b>.</p>
 <p style="font-size:15px;line-height:1.55;margin:0 0 22px">Click the button, choose your password and your account opens right away.</p>
 <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="border-radius:10px;background:${color}"><a href="${esc(link)}" style="display:inline-block;padding:14px 26px;color:#ffffff;font-size:16px;font-weight:bold;text-decoration:none">Create my password</a></td></tr></table>
 <p style="font-size:13px;color:#64748b;line-height:1.5;margin:22px 0 0">The link is personal, works once and expires in 14 days. If the button doesn’t work, copy this address into your browser:<br><a href="${esc(link)}" style="color:${color};word-break:break-all">${esc(link)}</a></p>
@@ -120,10 +120,10 @@ Deno.serve(async (req) => {
       const hex = /^#[0-9a-f]{3,8}$/i.test(String(s.brandColor || s.color || '')) ? String(s.brandColor || s.color) : '#4f46e5';
       const logo = /^https:\/\/[^\s"'<>]+$/.test(String(s.logo || '')) ? String(s.logo) : '';
       const by = String(u?.user_metadata?.name || '').slice(0, 80), first = (name.split(/\s+/)[0] || 'there'), roleName = ROLE_NAMES[r0] || r0;
-      const text = `Hi ${first},\n\n${by ? by + ' invited you' : 'You’re invited'} to join ${company} on OpsBoss as ${roleName}.\nOpen this link, choose your password and your account opens right away:\n${link}\n\nThe link is personal, works once and expires in 14 days.`;
+      const text = `Hi ${first},\n\n${by ? by + ' invited you' : 'You’re invited'} to join ${company} on Tasquill as ${roleName}.\nOpen this link, choose your password and your account opens right away:\n${link}\n\nThe link is personal, works once and expires in 14 days.`;
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: fromAddr(s), to: [email], reply_to: u?.email || s.email || undefined, subject: `${company}: create your OpsBoss password`, html: inviteHtml({ company, first, role: roleName, link, by, color: hex, logo }), text }),
+        body: JSON.stringify({ from: fromAddr(s), to: [email], reply_to: u?.email || s.email || undefined, subject: `${company}: create your Tasquill password`, html: inviteHtml({ company, first, role: roleName, link, by, color: hex, logo }), text }),
       });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) return json({ ok: false, error: 'provider', message: out?.message || `Resend ${r.status}`, link });

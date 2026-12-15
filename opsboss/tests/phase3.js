@@ -41,7 +41,7 @@ const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode
   // reconciliation: balance in QB (100) differs from OpsBoss balance
   await p.click('[data-act="tab"][data-v="recon"]'); await p.waitForTimeout(200);
   const recon = await p.textContent('#view');
-  assert(/balance: OpsBoss/.test(recon) || Math.abs(invTotal - 0) < 0.01, 'reconciliation shows the balance difference');
+  assert(/balance: Tasquill/.test(recon) || Math.abs(invTotal - 0) < 0.01, 'reconciliation shows the balance difference');
   for (const t of ['ar', 'ap', 'ledger', 'reports', 'overview']) { await p.click(`[data-act="tab"][data-v="${t}"]`); await p.waitForTimeout(150); }
   await p.click('[data-act="tab"][data-v="reports"]'); await p.waitForTimeout(150);
   assert(/Result after overhead/.test(await p.textContent('#view')), 'monthly report shows result after overhead');

@@ -1,4 +1,4 @@
-/* Nexis Power — propuesta para el cliente. La usan OpsBoss (vista previa / PDF) y el portal de firma.
+/* Nexis Power — propuesta para el cliente. La usan Tasquill (vista previa / PDF) y el portal de firma.
    Solo recibe datos “públicos” (sin costos, márgenes ni comisiones). */
 (function () {
   'use strict';
@@ -393,9 +393,9 @@
     const svcs = p.services || [], one = svcs.length === 1 ? svcs[0] : null;
     const ac = th.accent || b.color, dk = th.dark;
     const style = `${ac ? `--ac:${esc(ac)};` : ''}${dk ? `--dk:${esc(dk)};` : ''}${th.highlight ? `--hl:${esc(th.highlight)};` : ''}`;
-    const coName = co.name || th.name || 'OpsBoss';
+    const coName = co.name || th.name || 'Tasquill';
     const tlogo = safeUrl(th.logo);
-    const logo = tlogo ? `<span class="nxd-logo"><img src="${tlogo}" alt="${esc(th.name || coName)}"></span>` : `<span class="nxd-logo"><span class="mk">${LOGO_MK}</span>${esc(th.name || 'OpsBoss')}</span>`;
+    const logo = tlogo ? `<span class="nxd-logo"><img src="${tlogo}" alt="${esc(th.name || coName)}"></span>` : `<span class="nxd-logo"><span class="mk">${LOGO_MK}</span>${esc(th.name || 'Tasquill')}</span>`;
     const kind = one ? `${(DIVL[one.div] || 'Project').toUpperCase()} PROPOSAL` : 'HOME PROJECT PROPOSAL';
     const ref = o.number || '';
     const addr = [cu.address, [cu.city, cu.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');

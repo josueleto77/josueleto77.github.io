@@ -1,13 +1,13 @@
-// OpsBoss — conexión de solo lectura con QuickBooks Online (libro contable oficial).
-// POST (sesión de OpsBoss, roles owner/admin/finance):
+// Tasquill — conexión de solo lectura con QuickBooks Online (libro contable oficial).
+// POST (sesión de Tasquill, roles owner/admin/finance):
 //   { action: 'status' }      → configuración y estado de la conexión
 //   { action: 'connect' }     → URL de autorización de Intuit (OAuth 2.0)
 //   { action: 'pull', since?, full? } → importa facturas, pagos, notas de crédito, recibos, reembolsos,
 //                                facturas de proveedor, pagos a proveedores, créditos de proveedor, gastos
-//                                y depósitos al libro de OpsBoss (coll "ledger"). Repetir la importación
+//                                y depósitos al libro de Tasquill (coll "ledger"). Repetir la importación
 //                                actualiza los mismos registros (ID estable "qbo-<tipo>-<Id>"), no duplica.
 //   { action: 'disconnect' }  → revoca y borra los tokens
-// GET ?code=…&state=…&realmId=…  → retorno de Intuit; guarda los tokens y vuelve a OpsBoss.
+// GET ?code=…&state=…&realmId=…  → retorno de Intuit; guarda los tokens y vuelve a Tasquill.
 // Secretos (Supabase → Edge Functions → Secrets): QBO_CLIENT_ID, QBO_CLIENT_SECRET, QBO_ENV (sandbox|production),
 // APP_URL (opcional, por defecto https://ops.lumiobuilders.com/). Los tokens viven en opsboss_integrations
 // (solo el service role los lee). No escribe nada en QuickBooks: la escritura queda para una fase posterior.
@@ -100,7 +100,7 @@ async function pull(cfg: Rec, since: string) {
         const id = `qbo-${type}-${x.Id}`, old = exist.get(id);
         const rec: Rec = { id, src: 'qbo', type, qbId: x.Id, num: x.DocNumber || '', date: x.TxnDate, lines: (x.Line || []).filter((l: Rec) => l.DetailType !== 'SubTotalLineDetail').map(lineOf), updatedAt: x.MetaData?.LastUpdatedTime, syncToken: x.SyncToken, ...map(x) };
         rec.amount = Number(rec.amount) || 0; rec.balance = rec.balance == null ? undefined : Number(rec.balance) || 0;
-        // Conserva lo que se asignó en OpsBoss (proyecto, cliente, notas).
+        // Conserva lo que se asignó en Tasquill (proyecto, cliente, notas).
         if (old) { for (const k of ['projectId', 'customerId', 'note', 'assignedBy', 'splits']) if (old[k] !== undefined) rec[k] = old[k]; }
         rec.batch = old && old.updatedAt === rec.updatedAt ? old.batch : batch;
         if (!old) created++; else if (old.updatedAt === rec.updatedAt) { same++; continue; } else updated++;

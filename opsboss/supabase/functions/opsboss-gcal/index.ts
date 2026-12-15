@@ -1,12 +1,12 @@
-// OpsBoss — Google Calendar por persona.
-// POST (sesión de OpsBoss):
+// Tasquill — Google Calendar por persona.
+// POST (sesión de Tasquill):
 //   { action: 'status' }      → ¿configurado? ¿conectado? (y, para owner/admin/ops/office, quién del equipo está conectado)
 //   { action: 'connect' }     → URL de autorización de Google para la persona que llama
 //   { action: 'disconnect' }  → revoca y borra sus tokens
 //   { action: 'sync' }        → copia a cada calendario conectado los proyectos agendados y las citas asignadas a esa
 //                               persona (de 7 días atrás a 120 adelante): crea, actualiza o borra eventos. Idempotente.
-//   { action: 'busy', from, to } → horas ocupadas en Google de cada persona conectada (sin contar los eventos de OpsBoss)
-// GET ?code=…&state=…  → regreso de Google; guarda el token y vuelve a OpsBoss (Settings).
+//   { action: 'busy', from, to } → horas ocupadas en Google de cada persona conectada (sin contar los eventos de Tasquill)
+// GET ?code=…&state=…  → regreso de Google; guarda el token y vuelve a Tasquill (Settings).
 // Secretos: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET; APP_URL opcional. Tokens en opsboss_integrations (key "gcal:<userId>"),
 // que solo lee el service role. La persona se vincula a su ficha de equipo por correo (Team → Login email).
 
@@ -89,7 +89,7 @@ function wanted(techId: string, jobs: Rec[], appts: Rec[], customers: Map<string
     const c = customers.get(j.customerId) || {}, hrs = Math.max(0.5, Number(j.duration) || 2);
     const where = [c.address, c.city, c.zip].filter(Boolean).join(', ');
     const ev: Rec = { summary: `${j.number || ''} · ${c.name || ''} — ${j.title || 'Project'}`.replace(/^ · /, ''), location: where,
-      description: [`${company} project${j.status === 'completed' ? ' (completed)' : ''}`, c.phone && `Customer phone: ${c.phone}`, (j.techIds || []).length > 1 && `Crew: ${(j.techIds || []).length} people`, `Open in OpsBoss: ${APP_URL}#/wo/${j.id}`].filter(Boolean).join('\n'),
+      description: [`${company} project${j.status === 'completed' ? ' (completed)' : ''}`, c.phone && `Customer phone: ${c.phone}`, (j.techIds || []).length > 1 && `Crew: ${(j.techIds || []).length} people`, `Open in Tasquill: ${APP_URL}#/wo/${j.id}`].filter(Boolean).join('\n'),
       extendedProperties: { private: { opsboss: 'job:' + j.id } }, reminders: { useDefault: true } };
     if (hrs <= 10) { ev.start = { dateTime: s.toISOString(), timeZone: TZ }; ev.end = { dateTime: new Date(t + hrs * 36e5).toISOString(), timeZone: TZ }; }
     else { const days = Math.ceil(hrs / 8); ev.start = { date: ymd(s) }; ev.end = { date: ymd(new Date(t + days * 864e5)) }; }
@@ -175,7 +175,7 @@ Deno.serve(async (req) => {
 
     if (body.action === 'sync') {
       const [jobs, appts, custs, settings] = await Promise.all([rows('jobs'), rows('appts'), rows('customers'), rows('settings', '&id=eq.main')]);
-      const customers = new Map(custs.map((c: Rec) => [c.id, c])), company = settings[0]?.company || 'OpsBoss';
+      const customers = new Map(custs.map((c: Rec) => [c.id, c])), company = settings[0]?.company || 'Tasquill';
       const report: Rec[] = [];
       for (const p of people) {
         let made = 0, changed = 0, removed = 0;
@@ -189,7 +189,7 @@ Deno.serve(async (req) => {
               try { res = await g(p.uid, p.c, 'PUT', `/calendars/primary/events/${encodeURIComponent(cur.id)}`, ev); changed++; }
               catch (e) { if ((e as Rec).status !== 404 && (e as Rec).status !== 410) throw e; res = await g(p.uid, p.c, 'POST', '/calendars/primary/events', ev); made++; }
             } else {
-              // Otra sincronización pudo crearlo: se busca por la marca de OpsBoss antes de crear uno nuevo.
+              // Otra sincronización pudo crearlo: se busca por la marca de Tasquill antes de crear uno nuevo.
               const found = await g(p.uid, p.c, 'GET', `/calendars/primary/events?privateExtendedProperty=${encodeURIComponent('opsboss=' + k)}&maxResults=1&showDeleted=false`);
               const ex = (found.items || [])[0];
               if (ex) { res = await g(p.uid, p.c, 'PUT', `/calendars/primary/events/${encodeURIComponent(ex.id)}`, ev); changed++; }

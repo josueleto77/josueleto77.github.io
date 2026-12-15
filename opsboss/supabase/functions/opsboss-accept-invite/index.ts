@@ -1,4 +1,4 @@
-// OpsBoss — aceptar una invitación con link: crea la cuenta (ya verificada, sin email de confirmación)
+// Tasquill — aceptar una invitación con link: crea la cuenta (ya verificada, sin email de confirmación)
 // y la agrega al equipo con el rol de la invitación. Pública: la autorización es el token de la invitación.
 // Si el email ya tenía cuenta, no cambia su contraseña: solo la agrega al equipo.
 

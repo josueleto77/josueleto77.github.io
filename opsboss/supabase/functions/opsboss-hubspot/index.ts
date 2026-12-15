@@ -1,5 +1,5 @@
-// OpsBoss — importación desde HubSpot (solo lectura en HubSpot).
-// POST (sesión de OpsBoss, roles owner/admin):
+// Tasquill — importación desde HubSpot (solo lectura en HubSpot).
+// POST (sesión de Tasquill, roles owner/admin):
 //   { action: 'status' }                 → ¿hay token? cuántos deals ya importados
 //   { action: 'import', after?: string } → importa una página de deals (50) con sus contactos/empresas,
 //                                          notas y tareas abiertas. Devuelve { next } hasta terminar.
@@ -80,7 +80,7 @@ async function owners() {
   }
   return m;
 }
-// Clave de etapa en OpsBoss: la que quedó guardada en Settings → pipelines (hs_<stageId>, won o lost).
+// Clave de etapa en Tasquill: la que quedó guardada en Settings → pipelines (hs_<stageId>, won o lost).
 function stageKeyMap(settings: Rec) {
   const m = new Map<string, string>();
   for (const p of settings?.pipelines || []) for (const s of p.stages || []) if (s[3]) m.set(String(s[3]), s[0]);
@@ -161,7 +161,7 @@ Deno.serve(async (req) => {
         ownerName: ownerName.get(String(p.hubspot_owner_id)) || '', source: 'HubSpot', via: 'hubspot', hubspotId: did, wfFired: true,
         notes: strip(p.description), history: [...history, { ts: new Date().toISOString(), by: 'HubSpot import', text: `Imported from HubSpot (${p.dealtype || 'deal'})` }, ...((prev?.history || []).filter((h: Rec) => h.by !== 'HubSpot import' && !history.some((x) => x.ts === h.ts && x.text === h.text)))].slice(0, 120),
       };
-      // Si alguien movió el lead en OpsBoss después de importarlo, se respeta su etapa.
+      // Si alguien movió el lead en Tasquill después de importarlo, se respeta su etapa.
       if (prev && prev.importedStage && prev.stage !== prev.importedStage) lead.stage = prev.stage;
       lead.importedStage = stage;
       prev ? updated++ : made++;
@@ -176,7 +176,7 @@ Deno.serve(async (req) => {
     const next = page.paging?.next?.after || null;
     if (!next) {
       const rid = 'hs-import-' + Date.now();
-      await upsert([{ coll: 'runs', id: rid, data: { id: rid, kind: 'hubspot.import', system: 'HubSpot', ts: new Date().toISOString(), status: 'ok', detail: `HubSpot import finished · ${done + made} deals in OpsBoss` } }]);
+      await upsert([{ coll: 'runs', id: rid, data: { id: rid, kind: 'hubspot.import', system: 'HubSpot', ts: new Date().toISOString(), status: 'ok', detail: `HubSpot import finished · ${done + made} deals in Tasquill` } }]);
     }
     return json({ ok: true, next, deals: deals.length, made, updated, customers: touched.size, tasks: taskN });
   } catch (e) {

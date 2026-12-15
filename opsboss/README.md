@@ -1,4 +1,4 @@
-# OpsBoss
+# Tasquill
 
 CRM de operaciones para **Nexis Power** (Solar · Roofing · HVAC).
 App estática (sin build) publicada en **https://ops.lumiobuilders.com** (repo `josueleto77/opsboss`, GitHub Pages con `CNAME`). Esta carpeta es la fuente: después de cada cambio se copia al repo `opsboss` (todo menos `tests/`). La copia vieja `https://josueleto77.github.io/opsboss/` sigue funcionando.
@@ -20,10 +20,10 @@ Proyecto de Supabase: `opsboss` (organización Nexis, ref `nkmgpsbqmqwlsaxtbgaq`
 1. En un estimado o factura, haz clic en **🔗 Enviar link para firmar** o **🔗 Link de pago**.
 2. Envía el link por SMS o email. El cliente no necesita cuenta.
 3. El cliente elige una opción, firma con el dedo y aprueba. Se guarda la firma con nombre, fecha, IP y navegador.
-4. Si el estimado pide depósito, se crea la factura del depósito al instante. OpsBoss crea el trabajo y dispara los workflows.
+4. Si el estimado pide depósito, se crea la factura del depósito al instante. Tasquill crea el trabajo y dispara los workflows.
 5. El cliente paga con tarjeta o ACH (si activaste Stripe) o ve tus otras formas de pago.
 
-En OpsBoss ves cuántas veces abrió el link, la firma y los pagos, todo en tiempo real.
+En Tasquill ves cuántas veces abrió el link, la firma y los pagos, todo en tiempo real.
 
 ## Activar pagos en línea con Stripe (una sola vez)
 
@@ -34,20 +34,20 @@ En OpsBoss ves cuántas veces abrió el link, la firma y los pagos, todo en tiem
    - Eventos: `checkout.session.completed` y `checkout.session.async_payment_succeeded`
    - Copia el *Signing secret* (`whsec_...`).
 4. **Supabase → Edge Functions → Secrets:** agrega `STRIPE_WEBHOOK_SECRET` con ese valor.
-5. **OpsBoss → Configuración → Portal del cliente:** marca **Aceptar pagos con tarjeta / ACH**.
+5. **Tasquill → Configuración → Portal del cliente:** marca **Aceptar pagos con tarjeta / ACH**.
 6. *(Opcional)* **Stripe → Settings → Payment methods:** activa *ACH Direct Debit*. Para proyectos grandes cuesta mucho menos que la tarjeta.
 
 Nunca pegues la secret key en el código, en `config.js` ni en un chat: va solo en los Secrets de Supabase.
 
 ## Conectar QuickBooks Online (una sola vez)
 
-OpsBoss lee QuickBooks en modo solo lectura (facturas, pagos, notas de crédito, facturas de proveedor, gastos y depósitos). No escribe nada en QuickBooks.
+Tasquill lee QuickBooks en modo solo lectura (facturas, pagos, notas de crédito, facturas de proveedor, gastos y depósitos). No escribe nada en QuickBooks.
 
 1. En https://developer.intuit.com crea una app con el alcance **Accounting**.
 2. En la app, agrega esta Redirect URI:
    `https://nkmgpsbqmqwlsaxtbgaq.supabase.co/functions/v1/opsboss-qbo`
 3. En Supabase → Edge Functions → Secrets agrega `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET` y `QBO_ENV` (`production` o `sandbox`).
-4. En OpsBoss → Accounting (QuickBooks) → **Connect QuickBooks** y luego **Sync now**.
+4. En Tasquill → Accounting (QuickBooks) → **Connect QuickBooks** y luego **Sync now**.
 
 Mientras tanto se puede importar el CSV de QuickBooks (Reports → Transaction List by Date → Export). Repetir la importación no duplica registros.
 
@@ -122,20 +122,20 @@ En cada proyecto, botón **✨ AI**: resumen del expediente con riesgos, próxim
 Activar (una vez):
 1. Crea una clave en https://console.anthropic.com → API keys.
 2. Supabase → Edge Functions → Secrets → agrega `ANTHROPIC_API_KEY`.
-3. OpsBoss → Settings → **AI assistant** → actívalo (owner/admin/finance).
+3. Tasquill → Settings → **AI assistant** → actívalo (owner/admin/finance).
 
 No se envían teléfonos, correos, direcciones, notas de acceso, fotos, firmas ni tarifas/comisiones individuales. Cada uso queda en el Automation log (máx. 40 por persona por hora). Prueba: `node opsboss/tests/ai.js`.
 
 ## Importación desde HubSpot
 
-Los 8 pipelines de deals de HubSpot (todos menos Recruiting) están copiados en OpsBoss con sus mismas etapas (Pipelines → pestañas; los de más de 13 etapas se muestran en dos filas).
+Los 8 pipelines de deals de HubSpot (todos menos Recruiting) están copiados en Tasquill con sus mismas etapas (Pipelines → pestañas; los de más de 13 etapas se muestran en dos filas).
 
 Para traer los deals:
 1. HubSpot → Settings → Integrations → **Private Apps** → Create. Scopes de **lectura**: contacts, companies, deals, owners, notes y tasks. Copia el token.
 2. Supabase → Edge Functions → Secrets → agrega `HUBSPOT_TOKEN` con ese token.
-3. OpsBoss → Settings → **HubSpot import** → “Import from HubSpot” (owner/admin).
+3. Tasquill → Settings → **HubSpot import** → “Import from HubSpot” (owner/admin).
 
-Cada deal entra como lead en su pipeline y etapa, con su contacto (o empresa) como cliente sin duplicar, sus notas en el historial y sus tareas abiertas. Repetir la importación actualiza los mismos registros; si alguien movió un lead en OpsBoss, se respeta su etapa. No escribe nada en HubSpot. Función: `supabase/functions/opsboss-hubspot`.
+Cada deal entra como lead en su pipeline y etapa, con su contacto (o empresa) como cliente sin duplicar, sus notas en el historial y sus tareas abiertas. Repetir la importación actualiza los mismos registros; si alguien movió un lead en Tasquill, se respeta su etapa. No escribe nada en HubSpot. Función: `supabase/functions/opsboss-hubspot`.
 
 ## Pipelines: tablero estilo HubSpot, reglas y límites de días
 
@@ -150,7 +150,7 @@ Prueba: `node opsboss/tests/pipeline-phases.js`.
 ## Acceso por persona: técnicos, vendedores e invitaciones
 
 **Team → ✉ Invite user** (o “Give app access” en la tarjeta de cada persona) crea su ficha de equipo y un link personal con el rol elegido (ver **Roles de la compañía**).
-- **Técnicos y subcontratistas**: solo sus proyectos asignados. El admin elige qué pueden usar: órdenes de campo y fotos, su calendario y sus proyectos (casillas en la tarjeta del equipo; se aplican la próxima vez que abran OpsBoss).
+- **Técnicos y subcontratistas**: solo sus proyectos asignados. El admin elige qué pueden usar: órdenes de campo y fotos, su calendario y sus proyectos (casillas en la tarjeta del equipo; se aplican la próxima vez que abran Tasquill).
 - **Vendedores**: solo sus deals (asignados a ellos o creados por ellos), sus clientes, estimados y proyectos. Pueden crear y editar deals y subir documentos; no pueden reasignar el responsable.
 - **Documentos**: en el panel de cada deal y en la pestaña Documents de cada proyecto (hasta 25 MB por archivo).
 
@@ -170,7 +170,7 @@ Configuración (una vez, admin):
 Cada persona conecta su propia cuenta en **Settings → Google Calendar**. Los proyectos agendados y las visitas asignadas a esa persona se copian a su calendario de Google (de 7 días atrás a 120 adelante) y se actualizan solos cuando se reagenda, se reasigna o se cancela. En **Schedule & Dispatch** se ve cuándo cada persona está ocupada en Google y se marca en rojo si choca con un proyecto.
 
 Configuración (una vez, admin):
-1. https://console.cloud.google.com → crear proyecto “OpsBoss”.
+1. https://console.cloud.google.com → crear proyecto “Tasquill”.
 2. APIs & Services → Library → habilitar **Google Calendar API**.
 3. OAuth consent screen (Google Auth Platform): tipo **Internal** si usan Google Workspace (solo cuentas de la empresa).
 4. Clients → Create client → **Web application**. Authorized redirect URI: `https://nkmgpsbqmqwlsaxtbgaq.supabase.co/functions/v1/opsboss-gcal`
@@ -337,7 +337,7 @@ Prueba: `node opsboss/tests/proposal.js`.
 - **Diseño:** tipografía Manrope (títulos) y Source Sans 3 (texto), tarjetas redondeadas, encabezados numerados y tarjetas de precio con degradado en el color de la marca.
 - **Impresión:** se imprime en tamaño carta, una sección por página.
 - **Marca (⚙ Pricing → Proposal branding):**
-  - Logo, nombre y colores. Por defecto sale OpsBoss.
+  - Logo, nombre y colores. Por defecto sale Tasquill.
   - Cada cuenta puede poner su propia marca; sin logo, se usa el nombre como wordmark.
 - **Perfil de empresa (⚙ Pricing → Company profile):**
   - Intro, estadísticas, credenciales, foto de trabajo, reseñas y años de garantía de mano de obra por división.
@@ -369,6 +369,6 @@ Prueba: `node opsboss/tests/proposal.js`.
   - guarda una copia exacta de lo firmado (`agreement`), con IP y navegador;
   - crea la factura del depósito;
   - le muestra al cliente su contrato firmado, con el botón para pagar el depósito.
-- En OpsBoss, `#/agreement/<id>` muestra el contrato con la firma y se imprime a PDF.
+- En Tasquill, `#/agreement/<id>` muestra el contrato con la firma y se imprime a PDF.
 
 Pruebas: `node opsboss/tests/agreement.js`.

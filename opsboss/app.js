@@ -1,4 +1,4 @@
-/* OpsBoss — CRM de operaciones para Solar, Roofing y HVAC.
+/* Tasquill — CRM de operaciones para Solar, Roofing y HVAC.
    App de una sola página, sin dependencias. Los datos se guardan en localStorage del navegador. */
 (() => {
 'use strict';
@@ -280,6 +280,8 @@ function migrateEn(d) {
 const CFG = window.OPSBOSS_CONFIG || {};
 const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'portals', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'enrollments', 'compdocs'];
 const TABLE = 'opsboss_records';
+// Marca de la app (Tasquill): pluma con check de tarea.
+const LOGO_GLYPH = '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><path d="M51 9C36 11 24 21 20 37l-2 8 8-2c15-4 24-16 25-34z" fill="#fff"/><path d="M48 12 21 43" stroke="#6d4ae6" stroke-width="2.4" stroke-linecap="round"/><path d="M30 24l6 1M26 30l6 1M36 19l5 0.5" stroke="#6d4ae6" stroke-width="2" stroke-linecap="round"/><path d="M19 45l-5 6" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="47" cy="49" r="6.5" fill="#fbbf24"/></svg>';
 const ROLE_LABEL = { owner: 'CEO / Owner', admin: 'Admin (direction)', ops_manager: 'Operations manager', sales_manager: 'Sales manager', sales: 'Sales rep', ops: 'Operations', scheduler: 'Scheduler', purchasing: 'Material organizer', finance: 'Accounting', marketing: 'Marketing', office: 'Office', tech: 'Field technician', sub: 'Contractor' };
 // Oficio de técnicos y contratistas (electricista solar, de HVAC o roofer).
 const TRADES = [['solar_elec', 'Solar electrician', 'solar'], ['hvac_elec', 'HVAC electrician', 'hvac'], ['roofer', 'Roofer', 'roofing'], ['laborer', 'Laborer / helper', '']];
@@ -334,7 +336,7 @@ async function sync() {
     setSync('ok');
     if (rejected.length) rejectedRows(rejected);
   } catch (e) {
-    console.error('OpsBoss sync', e);
+    console.error('Tasquill sync', e);
     setSync(navigator.onLine === false ? 'offline' : 'error', e.message || String(e));
     clearTimeout(cloud.timer); cloud.timer = setTimeout(sync, 5000);
   } finally {
@@ -846,7 +848,7 @@ ROUTES.estimate = id => {
 };
 function docHTML({ kind, number, date, extraMeta = '', customerId, items, notes, footer = '', bodyHTML }) {
   const s = db.settings, c = cust(customerId);
-  return `<div class="doc"><div style="display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap"><div><div style="display:flex;align-items:center;gap:10px"><div class="logo">O<span></span></div><div><div style="font-weight:800;font-size:20px">${esc(s.company)}</div><div style="color:#64748b;font-size:12px">${esc(s.license)}</div></div></div><div style="color:#64748b;font-size:12.5px;margin-top:8px">${esc(s.address)}<br>${esc(s.phone)} · ${esc(s.email)}</div></div>
+  return `<div class="doc"><div style="display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap"><div><div style="display:flex;align-items:center;gap:10px"><div class="logo">${esc(String(s.company || 'N').trim().charAt(0).toUpperCase())}</div><div><div style="font-weight:800;font-size:20px">${esc(s.company)}</div><div style="color:#64748b;font-size:12px">${esc(s.license)}</div></div></div><div style="color:#64748b;font-size:12.5px;margin-top:8px">${esc(s.address)}<br>${esc(s.phone)} · ${esc(s.email)}</div></div>
   <div style="text-align:right"><div style="font-size:22px;font-weight:800;letter-spacing:.02em">${kind}</div><div style="color:#64748b">${number}</div><div style="font-size:12.5px;margin-top:6px">${date}${extraMeta}</div></div></div>
   <div style="margin:22px 0;padding:14px;background:#f8fafc;border-radius:10px"><div style="font-size:11px;text-transform:uppercase;color:#64748b;letter-spacing:.06em">Prepared for</div><div style="font-weight:700">${esc(c.name)}</div><div style="font-size:12.5px;color:#475569">${esc(c.address)}, ${esc(c.city)} ${esc(c.zip)}<br>${esc(c.phone)} · ${esc(c.email)}</div></div>
   ${bodyHTML ?? itemsTable(items, false)}${notes ? `<div style="margin-top:16px;font-size:12.5px;color:#475569;white-space:pre-wrap"><b>Notes:</b> ${esc(notes)}</div>` : ''}${footer}<div style="margin-top:24px;font-size:11.5px;color:#94a3b8">${esc(s.terms)}</div></div>`;
@@ -935,7 +937,7 @@ async function ghlCall(action, payload = {}) {
   return out;
 }
 async function ghlLoadConfig() { if (!cloud.on) return; try { const { data } = await cloud.sb.rpc('opsboss_ghl_config'); cloud.ghl = data || {}; } catch (e) { cloud.ghl = {}; } }
-// Vincula un cliente de OpsBoss con su contacto de HighLevel (busca por teléfono/email; si no existe, lo crea).
+// Vincula un cliente de Tasquill con su contacto de HighLevel (busca por teléfono/email; si no existe, lo crea).
 async function ghlEnsure(c) {
   if (c.ghlId) return c.ghlId;
   const out = await ghlCall('link', { customer: { name: c.name, phone: c.phone, email: c.email, address: c.address, city: c.city, zip: c.zip } });
@@ -1153,7 +1155,7 @@ async function photoPdf(j, pack) {
   const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'pt', format: 'letter' }), _t = doc.text.bind(doc), pt = x => String(x ?? '').replace(/[—–]/g, '-').replace(/·/g, '|').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x00-\xFF]/g, ''), W = 612, H = 792, M = 40, c = cust(j.customerId), st = photoStatus(j, pack), s = db.settings;
   doc.text = (t, ...a) => _t(Array.isArray(t) ? t.map(pt) : pt(t), ...a);
   // Portada
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.text(s.company || 'OpsBoss', M, 70);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.text(s.company || 'Tasquill', M, 70);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(100); doc.text([s.license || '', [s.address, s.phone, s.email].filter(Boolean).join(' · ')], M, 88);
   doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(`${PHOTO_PACKS[pack || j.division] || 'Project'} Photo Report`, M, 140);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(11);
@@ -1793,7 +1795,7 @@ ROUTES.settings = () => {
     <div>
       <div class="card mb"><div class="card-h"><h3>Customer portal & online payments</h3></div><div class="card-b">
         <label class="check"><input type="checkbox" data-act-input="settingBool" data-k="paymentsEnabled" ${s.paymentsEnabled ? 'checked' : ''}><span><b>Accept card / ACH payments (Stripe)</b> in the portal</span></label>
-        <p class="small muted">Requires a one-time Stripe setup (see the OpsBoss README). When off, customers can still view, sign and approve; they just won’t see the Pay button.</p>
+        <p class="small muted">Requires a one-time Stripe setup (see the Tasquill README). When off, customers can still view, sign and approve; they just won’t see the Pay button.</p>
         <label class="f">Other payment methods (shown in the portal)<textarea class="inp" data-act-input="setting" data-k="payInstructions" placeholder="e.g. Zelle: payments@nexispower.com · Checks payable to Nexis Power">${esc(s.payInstructions || '')}</textarea></label>
       </div></div>
       <div class="card mb"><div class="card-h"><h3>📷 Required photos</h3></div><div class="card-b"><p class="small muted">One photo per line. Start a line with <code>?</code> to make it optional. Jobs can’t be completed until every required photo is taken. Adjust to your financier’s checklist (PPA / lease / loan).</p>
@@ -1951,7 +1953,7 @@ const wfActionText = a => a.type === 'task' ? `Task: "${a.title}"${num(a.days) ?
 ROUTES.workflows = () => {
   const list = db.workflows || [];
   const unused = wfTemplates().filter(t => !list.some(w => w.name === t.name));
-  return head('Workflows', 'Automate your operation: when something happens, OpsBoss creates tasks, prepares messages, moves leads or invoices for you.', `<button class="btn primary" data-act="wfNew">＋ New workflow</button>`) + `
+  return head('Workflows', 'Automate your operation: when something happens, Tasquill creates tasks, prepares messages, moves leads or invoices for you.', `<button class="btn primary" data-act="wfNew">＋ New workflow</button>`) + `
   <div class="grid g3">${list.map(w => `<div class="card" style="${w.active ? '' : 'opacity:.6'}"><div class="card-h"><h3>⚡ ${esc(w.name)}</h3><button class="btn sm ${w.active ? 'ok' : ''}" data-act="wfToggle" data-id="${w.id}">${w.active ? '● Active' : '○ Paused'}</button></div><div class="card-b">
     <div class="small muted b">WHEN</div><div class="mb">${esc(wfTriggerText(w.trigger))}</div>
     <div class="small muted b">IF</div><div class="mb">${esc(wfCondText(w.cond || {}))}</div>
@@ -1959,7 +1961,7 @@ ROUTES.workflows = () => {
     <div class="row" style="justify-content:space-between"><span class="small muted">${w.runs || 0} runs${w.lastRun ? ' · last ' + ago(w.lastRun) + (/^\d/.test(ago(w.lastRun)) ? ' ago' : '') : ''}</span><div class="row"><button class="btn sm" data-act="wfEdit" data-id="${w.id}">Edit</button><button class="btn sm" data-act="wfDup" data-id="${w.id}" title="Duplicate">⧉</button><button class="btn sm danger" data-act="wfDel" data-id="${w.id}" title="Delete">✕</button></div></div>
   </div></div>`).join('') || '<div class="card"><div class="empty">No workflows yet. Create one or start from a template.</div></div>'}</div>
   ${unused.length ? `<h3 class="mt" style="margin-top:28px">Templates</h3><div class="grid g3">${unused.map(t => `<div class="card"><div class="card-b"><div class="b">${esc(t.name)}</div><div class="small muted mt">When: ${esc(wfTriggerText(t.trigger))}${t.cond.division ? ' · ' + DIV[t.cond.division].name : ''}</div><div class="small muted">${t.actions.length} actions</div><button class="btn sm primary mt" data-act="wfAddTpl" data-name="${esc(t.name)}">＋ Use template</button></div></div>`).join('')}</div>` : ''}
-  <div class="card mt"><div class="card-b small muted">Workflows run inside OpsBoss when a teammate takes the action, and time-based ones are checked whenever someone has the app open (every 5 minutes). SMS and emails are prepared in <a href="#/tasks">Tasks</a> so you can send them with one click from your phone or email.</div></div>`;
+  <div class="card mt"><div class="card-b small muted">Workflows run inside Tasquill when a teammate takes the action, and time-based ones are checked whenever someone has the app open (every 5 minutes). SMS and emails are prepared in <a href="#/tasks">Tasks</a> so you can send them with one click from your phone or email.</div></div>`;
 };
 function wfEditor(wf) {
   const isNew = !wf;
@@ -2216,7 +2218,7 @@ const ACT = {
   mergeKeep: el => { const ids = el.dataset.all.split(','), keep = byId('customers', el.dataset.keep); confirmDlg(`Merge ${ids.length - 1} record(s) into <b>${esc(keep.name)}</b>? Projects, estimates, invoices, tasks and notes move to this customer.`, () => { mergeCustomers(el.dataset.keep, ids); toast('Customers merged'); }); },
   addProperty: el => { const c = byId('customers', el.dataset.id); form({ title: 'Add property', fields: [{ k: 'label', label: 'Label', ph: 'e.g. Rental on Elm St' }, { k: 'address', label: 'Address', required: true, full: true }, { k: 'city', label: 'City' }, { k: 'zip', label: 'ZIP' }, { k: 'access', label: 'Access info (gate code, lockbox)', full: true }], onSave(v) { (c.properties = c.properties || []).push({ id: uid(), ...v }); } }); },
   taskSend: el => { const t = byId('tasks', el.dataset.id); t.done = true; t.doneAt = iso(new Date()); log(`${t.channel === 'email' ? 'Email' : 'SMS'} sent to ${cust(t.customerId).name}`); save(); setTimeout(render, 300); location.href = el.getAttribute('href'); },
-  removeMember: el => confirmDlg('Remove this person’s access to OpsBoss?', async () => { const { error } = await cloud.sb.from('opsboss_members').delete().eq('user_id', el.dataset.id); toast(error ? error.message : 'Access removed'); cloud.aclForce = true; render(); }),
+  removeMember: el => confirmDlg('Remove this person’s access to Tasquill?', async () => { const { error } = await cloud.sb.from('opsboss_members').delete().eq('user_id', el.dataset.id); toast(error ? error.message : 'Access removed'); cloud.aclForce = true; render(); }),
   removeInvite: async el => { const { error } = await cloud.sb.from('opsboss_invites').delete().eq('email', el.dataset.email); toast(error ? error.message : 'Invitation removed'); cloud.aclForce = true; ROUTES['settings:after'](); },
   signOut: async () => { if (cloud.on) { clearTimeout(cloud.timer); await sync(); } await cloud.sb.auth.signOut(); location.reload(); },
   exitDemo: () => { try { localStorage.removeItem('opsboss.mode'); } catch (e) { /* ignore */ } location.href = location.pathname; },
@@ -2308,16 +2310,16 @@ function renderInstall() {
   b.hidden = isStandalone() || !(installEvt || isIOS() || /android/i.test(navigator.userAgent));
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; renderInstall(); });
-window.addEventListener('appinstalled', () => { installEvt = null; renderInstall(); toast('OpsBoss installed ✓'); });
+window.addEventListener('appinstalled', () => { installEvt = null; renderInstall(); toast('Tasquill installed ✓'); });
 function showInstallHelp() {
   const ios = isIOS();
-  modal({ title: '📲 Install OpsBoss on your phone', body: ios
-    ? `<ol style="line-height:1.9;padding-left:20px"><li>Open this page in <b>Safari</b> (on iPhone, other browsers can’t install apps).</li><li>Tap the <b>Share</b> button <span style="font-size:18px">⎋</span> at the bottom of the screen.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. The OpsBoss icon appears on your home screen.</li></ol><p class="small muted">Open OpsBoss from that icon: it runs full screen like a regular app and the camera works for Field Photos.</p>`
-    : `<ol style="line-height:1.9;padding-left:20px"><li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>⋮</b> menu (top right).</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Confirm with <b>Install</b>.</li></ol><p class="small muted">The OpsBoss icon appears with your other apps.</p>`,
+  modal({ title: '📲 Install Tasquill on your phone', body: ios
+    ? `<ol style="line-height:1.9;padding-left:20px"><li>Open this page in <b>Safari</b> (on iPhone, other browsers can’t install apps).</li><li>Tap the <b>Share</b> button <span style="font-size:18px">⎋</span> at the bottom of the screen.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. The Tasquill icon appears on your home screen.</li></ol><p class="small muted">Open Tasquill from that icon: it runs full screen like a regular app and the camera works for Field Photos.</p>`
+    : `<ol style="line-height:1.9;padding-left:20px"><li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>⋮</b> menu (top right).</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Confirm with <b>Install</b>.</li></ol><p class="small muted">The Tasquill icon appears with your other apps.</p>`,
     foot: '<button class="btn primary" data-dismiss>Got it</button>' });
 }
 async function doInstall() {
-  if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; renderInstall(); if (r && r.outcome === 'accepted') toast('Installing OpsBoss…'); return; }
+  if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; renderInstall(); if (r && r.outcome === 'accepted') toast('Installing Tasquill…'); return; }
   showInstallHelp();
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
@@ -2336,24 +2338,24 @@ async function inviteLinkModal(email, role, name) {
     if (error) { toast(error.message); return; }
     url = base + '?invite=' + token;
   }
-  const sent = !!(out && out.ok), co = db.settings.company || 'OpsBoss', first = (name || '').split(' ')[0] || 'there';
-  const msg = `Hi ${first}, you're invited to ${co}'s OpsBoss. Open this link, choose a password and you're in: ${url}`;
+  const sent = !!(out && out.ok), co = db.settings.company || 'Tasquill', first = (name || '').split(' ')[0] || 'there';
+  const msg = `Hi ${first}, you're invited to ${co}'s Tasquill. Open this link, choose a password and you're in: ${url}`;
   cloud.aclForce = true; ROUTES['settings:after'] && $('#acl') && ROUTES['settings:after']();
   if (sent) toast(`Invitation emailed to ${email}`);
   const why = !sent ? (out && out.error === 'not_configured' || /set up/.test(err) ? 'Email sending isn’t set up yet (Resend), so the invitation wasn’t emailed.' : `The email couldn’t be sent${(out && out.message) || err ? ': ' + esc((out && out.message) || err) : ''}.`) : '';
   modal({ title: sent ? `Invitation sent to ${esc(name || email)}` : `Invite link for ${esc(name || email)}`, body: sent
     ? `<div class="auth-msg ok mb" id="ivSent">✓ We emailed <b>${esc(email)}</b> (${ROLE_LABEL[role]}). They click <b>Create my password</b>, choose it and their account opens automatically. The link works once and expires in 14 days.</div><details><summary class="small muted">Backup: copy the link</summary><input class="inp mt" readonly value="${esc(url)}" onclick="this.select()"><div class="row mt"><button class="btn" data-act="portalCopy" data-url="${esc(url)}">Copy link</button><a class="btn" href="sms:?body=${encodeURIComponent(msg)}">✉ Text</a></div></details>`
-    : `<div class="auth-msg bad mb" id="ivNotSent">${why} Send them this personal link instead — they open it, choose a password and they’re in.</div><input class="inp" readonly value="${esc(url)}" onclick="this.select()"><div class="row mt"><button class="btn primary" data-act="portalCopy" data-url="${esc(url)}">Copy link</button><a class="btn" href="sms:?body=${encodeURIComponent(msg)}">✉ Text</a><a class="btn" href="mailto:${esc(email)}?subject=${encodeURIComponent(`Your invite to ${co} OpsBoss`)}&body=${encodeURIComponent(msg)}">@ Email</a></div>`,
+    : `<div class="auth-msg bad mb" id="ivNotSent">${why} Send them this personal link instead — they open it, choose a password and they’re in.</div><input class="inp" readonly value="${esc(url)}" onclick="this.select()"><div class="row mt"><button class="btn primary" data-act="portalCopy" data-url="${esc(url)}">Copy link</button><a class="btn" href="sms:?body=${encodeURIComponent(msg)}">✉ Text</a><a class="btn" href="mailto:${esc(email)}?subject=${encodeURIComponent(`Your invite to ${co} Tasquill`)}&body=${encodeURIComponent(msg)}">@ Email</a></div>`,
     foot: '<button class="btn" data-dismiss>Done</button>' });
 }
 async function joinScreen(token) {
   const el = $('#auth'); el.hidden = false;
-  const logo = '<div class="logo" style="width:44px;height:44px;font-size:22px">O<span></span></div>';
-  el.innerHTML = `<div class="auth-card">${logo}<h1>Join OpsBoss</h1><p>Checking your invitation…</p></div>`;
+  const logo = `<div class="logo" style="width:44px;height:44px">${LOGO_GLYPH}</div>`;
+  el.innerHTML = `<div class="auth-card">${logo}<h1>Join Tasquill</h1><p>Checking your invitation…</p></div>`;
   const { data: inv, error } = await cloud.sb.rpc('opsboss_invite_info', { p_token: token });
   const clearUrl = () => history.replaceState(null, '', location.pathname + location.hash);
   if (error || !inv || inv.error) { clearUrl(); authScreen('login', 'This invite link is invalid, already used or expired. Ask your admin for a new one — or sign in if you already joined.'); return; }
-  el.innerHTML = `<div class="auth-card">${logo}<h1>Join ${esc(db && db.settings ? db.settings.company : 'OpsBoss')}</h1><p>You’re invited as <b>${ROLE_LABEL[inv.role] || inv.role}</b>.</p><form id="jForm">
+  el.innerHTML = `<div class="auth-card">${logo}<h1>Join ${esc(db && db.settings ? db.settings.company : 'Tasquill')}</h1><p>You’re invited as <b>${ROLE_LABEL[inv.role] || inv.role}</b>.</p><form id="jForm">
     <label class="f">Email<input value="${esc(inv.email)}" disabled></label>
     <label class="f">Your name<input name="name" autocomplete="name" required value="${esc(inv.name || '')}"></label>
     <label class="f">Choose a password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label>
@@ -2383,17 +2385,17 @@ function renderUserBox() {
 function start() { p3Init(); p4Init(); setTimeout(() => permitSweep().then(rebateSweep).catch(() => {}), 4000); if (!window.__psTimer) window.__psTimer = setInterval(() => permitSweep().then(rebateSweep).catch(() => {}), 600000); if (cloud.on) { setTimeout(() => { uqRefresh(); uqFlush(); }, 2500); if (!window.__uqTimer) window.__uqTimer = setInterval(() => uqFlush(), 120000); } if (cloud.on) cloud.sb.from('opsboss_members').select('name,email').then(({ data }) => { cloud.members = data || []; }); setTimeout(alertScan, 4000); if (!window.__alTimer) window.__alTimer = setInterval(alertScan, 30 * 60 * 1000); renderUserBox(); renderInstall(); render(); setTimeout(processPortal, 1200); setTimeout(processGhlLeads, 1400); setTimeout(wfTimers, 1500); if (!window.__wfTimer) window.__wfTimer = setInterval(wfTimers, 60 * 1000); }
 function authScreen(mode = 'login', msg = '', kind = 'bad') {
   const el = $('#auth'); el.hidden = false;
-  const logo = '<div class="logo" style="width:44px;height:44px;font-size:22px">O<span></span></div>';
+  const logo = `<div class="logo" style="width:44px;height:44px">${LOGO_GLYPH}</div>`;
   const note = msg ? `<div class="auth-msg ${kind}">${msg}</div>` : '';
-  if (mode === 'loading') { el.innerHTML = `<div class="auth-card">${logo}<h1>OpsBoss</h1><p>Loading your data…</p></div>`; return; }
+  if (mode === 'loading') { el.innerHTML = `<div class="auth-card">${logo}<h1>Tasquill</h1><p>Loading your data…</p></div>`; return; }
   if (mode === 'noaccess' || mode === 'setup') {
-    el.innerHTML = `<div class="auth-card">${logo}<h1>${mode === 'setup' ? 'Database setup needed' : 'No access yet'}</h1>${note}<p>${mode === 'setup' ? 'Run <code>opsboss/supabase/schema.sql</code> in the Supabase SQL Editor and reload this page.' : `Your account <b>${esc(cloud.user && cloud.user.email)}</b> hasn’t been invited to OpsBoss yet. Ask your admin to send you an invite link (Settings → Team & access → 🔗 Invite link) and open it.`}</p><div class="row"><button class="btn" id="aRetry">Retry</button><button class="btn" id="aOut">Sign out</button><button class="btn ghost" id="aDemo">View demo</button></div></div>`;
+    el.innerHTML = `<div class="auth-card">${logo}<h1>${mode === 'setup' ? 'Database setup needed' : 'No access yet'}</h1>${note}<p>${mode === 'setup' ? 'Run <code>opsboss/supabase/schema.sql</code> in the Supabase SQL Editor and reload this page.' : `Your account <b>${esc(cloud.user && cloud.user.email)}</b> hasn’t been invited to Tasquill yet. Ask your admin to send you an invite link (Settings → Team & access → 🔗 Invite link) and open it.`}</p><div class="row"><button class="btn" id="aRetry">Retry</button><button class="btn" id="aOut">Sign out</button><button class="btn ghost" id="aDemo">View demo</button></div></div>`;
     $('#aRetry').onclick = () => location.reload();
     $('#aOut').onclick = async () => { await cloud.sb.auth.signOut(); location.reload(); };
     $('#aDemo').onclick = enterDemo;
     return;
   }
-  const titles = { login: ['Sign in', 'Sign in with your OpsBoss account.', 'Sign in'], signup: ['Create account', 'Use the email you were invited with.', 'Create account'], magic: ['Magic link', 'We’ll email you a link to sign in without a password.', 'Send link'], reset: ['Reset password', 'We’ll email you a link to set a new one.', 'Send link'], newpass: ['New password', 'Enter your new password.', 'Save'] }[mode];
+  const titles = { login: ['Sign in', 'Sign in with your Tasquill account.', 'Sign in'], signup: ['Create account', 'Use the email you were invited with.', 'Create account'], magic: ['Magic link', 'We’ll email you a link to sign in without a password.', 'Send link'], reset: ['Reset password', 'We’ll email you a link to set a new one.', 'Send link'], newpass: ['New password', 'Enter your new password.', 'Save'] }[mode];
   const needEmail = mode !== 'newpass', needPass = ['login', 'signup', 'newpass'].includes(mode);
   el.innerHTML = `<div class="auth-card">${logo}<h1>${titles[0]}</h1><p>${titles[1]}</p>${note}${mode === 'login' ? '<div id="aSso"></div>' : ''}<form id="aForm">
     ${mode === 'signup' ? '<label class="f">Name<input name="name" autocomplete="name" required></label>' : ''}
@@ -2467,7 +2469,7 @@ async function enter(user) {
 }
 function firstRun() {
   let local = null; try { const raw = localStorage.getItem(STORE_KEY); if (raw) local = JSON.parse(raw); } catch (e) { /* ignore */ }
-  modal({ title: 'Welcome to OpsBoss in the cloud', body: `<p>The database is empty. How would you like to start?</p><div class="grid" style="gap:10px">
+  modal({ title: 'Welcome to Tasquill in the cloud', body: `<p>The database is empty. How would you like to start?</p><div class="grid" style="gap:10px">
     ${local && local.customers ? `<button class="btn" data-fr="local" style="justify-content:flex-start">⇧ Upload this browser’s data <span class="muted small">(${local.customers.length} customers, ${local.jobs.length} jobs)</span></button>` : ''}
     <button class="btn" data-fr="blank" style="justify-content:flex-start">✦ Start blank <span class="muted small">(with a starter price book)</span></button>
     <button class="btn" data-fr="demo" style="justify-content:flex-start">◧ Load demo data <span class="muted small">(to try it with your team)</span></button></div>`,
@@ -2747,29 +2749,29 @@ function autoMatchLedger() {
     let pid = '', by = '';
     if (l.type === 'invoice') { const i = invByNum(l.num); if (i && i.jobId) { pid = i.jobId; by = 'invoice #'; l.customerId = i.customerId; } }
     if (!pid && l.type === 'payment' && (l.applied || []).length) { const ps = new Set((l.applied || []).map(a => { const qi = db.ledger.find(x => x.src === l.src && x.type === 'invoice' && x.qbId === a.qbId); const i = qi && invByNum(qi.num); return i && i.jobId; }).filter(Boolean)); if (ps.size === 1) { pid = [...ps][0]; by = 'applied invoice'; } }
-    if (!pid && l.type === 'bill') { const b = billByNum(l.name, l.num); if (b) { const ps = new Set(b.lines.map(x => x.projectId).filter(Boolean)); if (ps.size === 1) { pid = [...ps][0]; by = 'OpsBoss bill'; } else if (ps.size > 1) { l.splits = b.lines.filter(x => x.projectId).map(x => ({ projectId: x.projectId, amount: x.amount })); l.matchedBy = 'OpsBoss bill (split)'; n++; continue; } } }
+    if (!pid && l.type === 'bill') { const b = billByNum(l.name, l.num); if (b) { const ps = new Set(b.lines.map(x => x.projectId).filter(Boolean)); if (ps.size === 1) { pid = [...ps][0]; by = 'Tasquill bill'; } else if (ps.size > 1) { l.splits = b.lines.filter(x => x.projectId).map(x => ({ projectId: x.projectId, amount: x.amount })); l.matchedBy = 'Tasquill bill (split)'; n++; continue; } } }
     if (!pid) { const j = jobByNumber([l.memo, l.klass, ...(l.lines || []).map(x => x.customer + ' ' + x.desc + ' ' + x.klass)].join(' ')); if (j) { pid = j.id; by = 'project # in memo/class'; } }
     if (!pid && REV_T.includes(l.type) && l.name) { const c = db.customers.find(x => x.name.trim().toLowerCase() === l.name.trim().toLowerCase()); if (c) { l.customerId = c.id; const js = db.jobs.filter(j => j.customerId === c.id && j.status !== 'cancelled'); if (js.length === 1) { pid = js[0].id; by = 'only project of customer'; } } }
     if (pid) { l.projectId = pid; l.matchedBy = by; n++; }
   }
   return n;
 }
-// Diferencias de conciliación entre OpsBoss y QuickBooks.
+// Diferencias de conciliación entre Tasquill y QuickBooks.
 function reconcile() {
   const L = db.ledger || [], qInv = L.filter(l => l.type === 'invoice'), qBill = L.filter(l => l.type === 'bill'), diffs = [];
   if (qInv.length) {
     const minD = qInv.reduce((m, l) => l.date < m ? l.date : m, '9999');
     db.invoices.filter(i => !['void', 'draft'].includes(i.status) && ymd(i.createdAt) >= minD).forEach(i => {
       const q = qInv.find(l => invByNum(l.num) === i);
-      if (!q) diffs.push({ key: 'inv-missing:' + i.id, title: `${i.number} is in OpsBoss but not in QuickBooks`, amount: invTotal(i), href: '#/invoice/' + i.id });
-      else { if (Math.abs(num(q.amount) - invTotal(i)) > 0.01) diffs.push({ key: 'inv-amt:' + i.id + ':' + q.amount, title: `${i.number}: OpsBoss ${money2(invTotal(i))} vs QuickBooks ${money2(q.amount)}`, amount: invTotal(i) - num(q.amount), href: '#/invoice/' + i.id }); if (q.balance != null && Math.abs(num(q.balance) - invBal(i)) > 0.01) diffs.push({ key: 'inv-bal:' + i.id + ':' + q.balance, title: `${i.number} balance: OpsBoss ${money2(invBal(i))} vs QuickBooks ${money2(q.balance)} (payment recorded in only one system)`, amount: invBal(i) - num(q.balance), href: '#/invoice/' + i.id }); }
+      if (!q) diffs.push({ key: 'inv-missing:' + i.id, title: `${i.number} is in Tasquill but not in QuickBooks`, amount: invTotal(i), href: '#/invoice/' + i.id });
+      else { if (Math.abs(num(q.amount) - invTotal(i)) > 0.01) diffs.push({ key: 'inv-amt:' + i.id + ':' + q.amount, title: `${i.number}: Tasquill ${money2(invTotal(i))} vs QuickBooks ${money2(q.amount)}`, amount: invTotal(i) - num(q.amount), href: '#/invoice/' + i.id }); if (q.balance != null && Math.abs(num(q.balance) - invBal(i)) > 0.01) diffs.push({ key: 'inv-bal:' + i.id + ':' + q.balance, title: `${i.number} balance: Tasquill ${money2(invBal(i))} vs QuickBooks ${money2(q.balance)} (payment recorded in only one system)`, amount: invBal(i) - num(q.balance), href: '#/invoice/' + i.id }); }
     });
-    qInv.filter(l => !invByNum(l.num)).forEach(l => diffs.push({ key: 'qinv-only:' + l.id, title: `QuickBooks invoice ${l.num || '(no #)'} · ${l.name} has no match in OpsBoss`, amount: l.amount, href: '#/accounting' }));
+    qInv.filter(l => !invByNum(l.num)).forEach(l => diffs.push({ key: 'qinv-only:' + l.id, title: `QuickBooks invoice ${l.num || '(no #)'} · ${l.name} has no match in Tasquill`, amount: l.amount, href: '#/accounting' }));
   }
   if (qBill.length) {
-    qBill.forEach(l => { const b = billByNum(l.name, l.num); if (b && Math.abs(sumBy(b.lines, x => x.amount) - num(l.amount)) > 0.01) diffs.push({ key: 'bill-amt:' + b.id + ':' + l.amount, title: `Bill ${l.name} ${l.num}: OpsBoss ${money2(sumBy(b.lines, x => x.amount))} vs QuickBooks ${money2(l.amount)}`, amount: sumBy(b.lines, x => x.amount) - num(l.amount), href: '#/purchasing' }); });
+    qBill.forEach(l => { const b = billByNum(l.name, l.num); if (b && Math.abs(sumBy(b.lines, x => x.amount) - num(l.amount)) > 0.01) diffs.push({ key: 'bill-amt:' + b.id + ':' + l.amount, title: `Bill ${l.name} ${l.num}: Tasquill ${money2(sumBy(b.lines, x => x.amount))} vs QuickBooks ${money2(l.amount)}`, amount: sumBy(b.lines, x => x.amount) - num(l.amount), href: '#/purchasing' }); });
     const minB = qBill.reduce((m, l) => l.date < m ? l.date : m, '9999');
-    (db.bills || []).filter(b => b.date >= minB && b.number && !qBill.some(l => billByNum(l.name, l.num) === b)).forEach(b => diffs.push({ key: 'bill-missing:' + b.id, title: `Bill ${b.vendor} ${b.number} is in OpsBoss but not in QuickBooks`, amount: sumBy(b.lines, x => x.amount), href: '#/purchasing' }));
+    (db.bills || []).filter(b => b.date >= minB && b.number && !qBill.some(l => billByNum(l.name, l.num) === b)).forEach(b => diffs.push({ key: 'bill-missing:' + b.id, title: `Bill ${b.vendor} ${b.number} is in Tasquill but not in QuickBooks`, amount: sumBy(b.lines, x => x.amount), href: '#/purchasing' }));
   }
   return diffs;
 }
@@ -2780,7 +2782,7 @@ function exceptionsAll() {
   p3Init();
   const out = [], add = e => out.push(e);
   (db.ledger || []).filter(l => [...REV_T, ...COST_T].includes(l.type) && !l.projectId && !l.overhead && !(l.splits || []).length && !(l.type === 'deposit')).forEach(l => add({ key: 'np:' + l.id, kind: 'no_project', title: `${LEDGER_T[l.type]} ${l.num || ''} · ${l.name || l.account || ''}`, detail: `${fDate(parseLocal(l.date))} · ${l.memo || ''}`, amount: l.amount, ledgerId: l.id }));
-  (db.bills || []).forEach(b => b.lines.filter(x => !x.projectId).forEach(x => add({ key: 'npb:' + b.id + ':' + x.id, kind: 'no_project', title: `OpsBoss bill ${b.vendor} ${b.number || ''} (${x.category})`, detail: fDate(parseLocal(b.date)), amount: x.amount, href: '#/purchasing' })));
+  (db.bills || []).forEach(b => b.lines.filter(x => !x.projectId).forEach(x => add({ key: 'npb:' + b.id + ':' + x.id, kind: 'no_project', title: `Tasquill bill ${b.vendor} ${b.number || ''} (${x.category})`, detail: fDate(parseLocal(b.date)), amount: x.amount, href: '#/purchasing' })));
   (db.ledger || []).filter(l => l.type === 'payment' && num(l.unapplied) > 0.009).forEach(l => add({ key: 'ua:' + l.id, kind: 'unapplied', title: `Payment ${l.ref || l.num || ''} · ${l.name}`, detail: `${fDate(parseLocal(l.date))} · ${money2(l.unapplied)} not applied to an invoice`, amount: l.unapplied, ledgerId: l.id }));
   (db.ledger || []).filter(l => l.type === 'payment' && !l.projectId && !num(l.unapplied) && !(l.applied || []).length).forEach(l => add({ key: 'upl:' + l.id, kind: 'unapplied', title: `Payment ${l.ref || l.num || ''} · ${l.name}`, detail: `${fDate(parseLocal(l.date))} · not linked to an invoice or project`, amount: l.amount, ledgerId: l.id }));
   reconcile().forEach(d => add({ key: 'sync:' + d.key, kind: 'sync', title: d.title, detail: '', amount: d.amount, href: d.href }));
@@ -2816,7 +2818,7 @@ function arRows() {
   return db.invoices.filter(i => !['void', 'draft'].includes(i.status) && invBal(i) > 0.009).map(i => { const j = db.jobs.find(x => x.id === i.jobId) || (i.estimateId && db.jobs.find(x => x.estimateId === i.estimateId)); return { i, j, bal: invBal(i), b: ageBucket(i.due), payer: i.payer || (j && j.financing && j.financing.payer) || cust(i.customerId).name, missing: i.disputed ? 'Disputed — reminders paused' : (j && j.financing && j.financing.release ? 'Release docs: ' + j.financing.release : '') }; });
 }
 function apRows() {
-  const own = (db.bills || []).filter(b => !b.paidAt && sumBy(b.lines, l => l.amount) > 0).map(b => ({ src: 'OpsBoss', vendor: b.vendor, num: b.number, date: b.date, due: b.due || ymd(addDays(parseLocal(b.date), 30)), bal: sumBy(b.lines, l => l.amount), projects: [...new Set(b.lines.map(l => (db.jobs.find(j => j.id === l.projectId) || {}).number).filter(Boolean))].join(', '), href: '#/purchasing' }));
+  const own = (db.bills || []).filter(b => !b.paidAt && sumBy(b.lines, l => l.amount) > 0).map(b => ({ src: 'Tasquill', vendor: b.vendor, num: b.number, date: b.date, due: b.due || ymd(addDays(parseLocal(b.date), 30)), bal: sumBy(b.lines, l => l.amount), projects: [...new Set(b.lines.map(l => (db.jobs.find(j => j.id === l.projectId) || {}).number).filter(Boolean))].join(', '), href: '#/purchasing' }));
   const qb = (db.ledger || []).filter(l => l.type === 'bill' && num(l.balance) > 0.009 && !billByNum(l.name, l.num)).map(l => ({ src: 'QuickBooks', vendor: l.name, num: l.num, date: l.date, due: l.due || ymd(addDays(parseLocal(l.date), 30)), bal: num(l.balance), projects: (db.jobs.find(j => j.id === l.projectId) || {}).number || '', href: '#/accounting' }));
   return [...own, ...qb].map(r => ({ ...r, b: ageBucket(r.due) }));
 }
@@ -2864,8 +2866,8 @@ ROUTES.accounting = () => {
   </div><div>
     <div class="card mb"><div class="card-h"><h3>Ledger status</h3></div><div class="card-b"><div class="calc-out"><div><div class="l">Transactions</div><div class="b">${L.length}</div></div><div><div class="l">Assigned to projects</div><div class="b">${L.filter(l => l.projectId || (l.splits || []).length).length}</div></div><div><div class="l">Overhead</div><div class="b">${L.filter(l => l.overhead).length}</div></div><div><div class="l">Open exceptions</div><div class="b"><a href="#/exceptions">${exceptionsOpen().length}</a></div></div></div><p class="small muted mt">Last update: ${upd ? new Date(upd).toLocaleString('en-US') + ' · ' + esc(db.settings.ledgerSource || '') : 'never'}</p></div></div>
     <div class="card"><div class="card-h"><h3>System of record</h3></div><div class="table-wrap"><table><thead><tr><th>Record</th><th>Originates in</th><th>Goes to</th><th>Matched by</th></tr></thead><tbody>
-      ${[['Customers', 'HighLevel / OpsBoss', 'QuickBooks (export)', 'Name, phone, email'], ['Estimates, contracts, change orders', 'OpsBoss', '—', '—'], ['Invoices', 'OpsBoss', 'QuickBooks (official ledger)', 'Invoice number'], ['Customer payments', 'Portal (Stripe) / OpsBoss / QuickBooks', 'QuickBooks; imported back', 'Invoice applied, reference'], ['Credits & refunds', 'QuickBooks', 'OpsBoss (import)', 'Document number'], ['Vendor bills (project costs)', 'OpsBoss (split by project)', 'QuickBooks (export)', 'Vendor + bill number'], ['Card / check expenses', 'QuickBooks', 'OpsBoss (import → project or overhead)', 'Project # in memo or Class'], ['Adjustments & journal entries', 'QuickBooks only', '—', '—']].map(r => `<tr>${r.map((c, i) => `<td class="${i ? 'small' : 'b small'}">${c}</td>`).join('')}</tr>`).join('')}
-    </tbody></table></div><div class="card-b small muted">QuickBooks is the official ledger; OpsBoss is the operating system for budgets, costs and project profitability. OpsBoss does not write to QuickBooks yet — writing will be enabled per record type after duplicates, retries, partial payments and credits are tested.</div></div>
+      ${[['Customers', 'HighLevel / Tasquill', 'QuickBooks (export)', 'Name, phone, email'], ['Estimates, contracts, change orders', 'Tasquill', '—', '—'], ['Invoices', 'Tasquill', 'QuickBooks (official ledger)', 'Invoice number'], ['Customer payments', 'Portal (Stripe) / Tasquill / QuickBooks', 'QuickBooks; imported back', 'Invoice applied, reference'], ['Credits & refunds', 'QuickBooks', 'Tasquill (import)', 'Document number'], ['Vendor bills (project costs)', 'Tasquill (split by project)', 'QuickBooks (export)', 'Vendor + bill number'], ['Card / check expenses', 'QuickBooks', 'Tasquill (import → project or overhead)', 'Project # in memo or Class'], ['Adjustments & journal entries', 'QuickBooks only', '—', '—']].map(r => `<tr>${r.map((c, i) => `<td class="${i ? 'small' : 'b small'}">${c}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div><div class="card-b small muted">QuickBooks is the official ledger; Tasquill is the operating system for budgets, costs and project profitability. Tasquill does not write to QuickBooks yet — writing will be enabled per record type after duplicates, retries, partial payments and credits are tested.</div></div>
   </div></div>`;
   if (tab === 'ar') { const rows = arRows(), sel = state.filters.arb || ''; body = `<div class="grid g5 mb">${AGE_B.map(([k, v]) => `<div class="card kpi click" data-act="filt" data-f="arb" data-v="${sel === k ? '' : k}" style="cursor:pointer;${sel === k ? 'outline:2px solid var(--brand)' : ''}"><div class="l">${v} days</div><div class="v">${kmoney(sumBy(rows.filter(r => r.b === k), r => r.bal))}</div><div class="s">${rows.filter(r => r.b === k).length} invoices</div></div>`).join('')}</div>
     <div class="card"><div class="card-h"><h3>Open receivables ${sel ? '· ' + sel : ''}</h3><span class="b">${money2(sumBy(rows.filter(r => !sel || r.b === sel), r => r.bal))}</span></div><div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Project</th><th>Who pays</th><th>Due</th><th>Age</th><th class="right">Balance</th><th>What’s missing</th></tr></thead><tbody>${rows.filter(r => !sel || r.b === sel).sort((a, b) => a.i.due.localeCompare(b.i.due)).map(r => `<tr class="click" data-go="#/invoice/${r.i.id}"><td class="b">${r.i.number}</td><td>${r.j ? `<a href="#/job/${r.j.id}" onclick="event.stopPropagation()">${r.j.number}</a>` : '—'}</td><td>${esc(r.payer)}</td><td>${fDate(parseLocal(r.i.due))}</td><td>${AGE_B.find(x => x[0] === r.b)[1]}</td><td class="right b">${money2(r.bal)}</td><td class="small">${esc(r.missing)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Nothing outstanding ✓</td></tr>'}</tbody></table></div></div>`; }
@@ -2875,17 +2877,17 @@ ROUTES.accounting = () => {
     body = `<div class="row mb" style="flex-wrap:wrap"><input class="inp" id="lq" placeholder="Search #, name, memo…" value="${esc(state.filters.lq || '')}" style="max-width:260px"><select class="inp" style="width:auto" data-act-input="filtSel" data-f="lt"><option value="">All types</option>${Object.entries(LEDGER_T).map(([k, v]) => `<option value="${k}" ${t === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn ${un ? 'primary' : ''}" data-act="filt" data-f="lun" data-v="${un ? '' : '1'}">Unassigned only</button><span class="small muted" style="margin-left:auto">${rows.length} of ${L.length}</span></div>
     <div class="card"><div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>#</th><th>Name</th><th>Memo / account</th><th class="right">Amount</th><th>Project</th><th>Source</th></tr></thead><tbody>${rows.slice(0, 400).map(l => `<tr><td>${fDate(parseLocal(l.date))}</td><td class="small">${LEDGER_T[l.type] || l.type}</td><td>${esc(l.num || '')}</td><td>${esc(l.name || '')}</td><td class="small muted">${esc([l.memo, l.account].filter(Boolean).join(' · '))}</td><td class="right b">${money2(l.amount)}${l.balance != null && l.balance > 0 ? `<div class="small muted">open ${money2(l.balance)}</div>` : ''}</td><td>${(l.splits || []).length ? `<span class="small">Split: ${l.splits.map(s => (db.jobs.find(j => j.id === s.projectId) || {}).number).join(', ')}</span>` : `<select class="inp" style="padding:4px 6px;width:auto;max-width:180px" data-act-input="ledgerProject" data-id="${l.id}"><option value="">—</option><option value="__overhead" ${l.overhead ? 'selected' : ''}>Overhead</option>${pOpts.map(([v, tt]) => `<option value="${v}" ${l.projectId === v ? 'selected' : ''}>${esc(tt)}</option>`).join('')}</select>${l.matchedBy ? `<div class="small muted">auto: ${esc(l.matchedBy)}</div>` : ''}`}</td><td class="small muted">${l.src === 'qbo' ? 'API' : 'CSV'}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">No transactions yet. Connect QuickBooks or import a CSV.</td></tr>'}</tbody></table></div></div>`; }
   if (tab === 'recon') { const d = reconcile(), qi = L.filter(l => l.type === 'invoice'), matched = qi.filter(l => invByNum(l.num)).length;
-    body = `<div class="grid g4 mb">${kpi('QuickBooks invoices', qi.length)}${kpi('Matched to OpsBoss', matched)}${kpi('Differences', d.length)}${kpi('Unassigned transactions', L.filter(l => [...REV_T, ...COST_T].includes(l.type) && !l.projectId && !l.overhead && !(l.splits || []).length).length)}</div>
-    <div class="card"><div class="card-h"><h3>Differences between OpsBoss and QuickBooks</h3><button class="btn sm" data-act="ledgerMatch">⚙ Auto-match projects</button></div><div class="card-b">${d.map(x => `<div class="list-item"><span class="pill bad">≠</span><div style="flex:1"><a href="${x.href}" class="small b">${esc(x.title)}</a></div><b class="small">${money2(x.amount)}</b></div>`).join('') || `<div class="muted small">${qi.length ? 'Everything matches ✓' : 'Import QuickBooks transactions to reconcile.'}</div>`}</div><div class="card-b small muted">Rules: invoices match by number; bills by vendor + bill number; payments through the invoice they were applied to. Each difference also appears in the Exceptions inbox, where it can be assigned and resolved.</div></div>`; }
+    body = `<div class="grid g4 mb">${kpi('QuickBooks invoices', qi.length)}${kpi('Matched to Tasquill', matched)}${kpi('Differences', d.length)}${kpi('Unassigned transactions', L.filter(l => [...REV_T, ...COST_T].includes(l.type) && !l.projectId && !l.overhead && !(l.splits || []).length).length)}</div>
+    <div class="card"><div class="card-h"><h3>Differences between Tasquill and QuickBooks</h3><button class="btn sm" data-act="ledgerMatch">⚙ Auto-match projects</button></div><div class="card-b">${d.map(x => `<div class="list-item"><span class="pill bad">≠</span><div style="flex:1"><a href="${x.href}" class="small b">${esc(x.title)}</a></div><b class="small">${money2(x.amount)}</b></div>`).join('') || `<div class="muted small">${qi.length ? 'Everything matches ✓' : 'Import QuickBooks transactions to reconcile.'}</div>`}</div><div class="card-b small muted">Rules: invoices match by number; bills by vendor + bill number; payments through the invoice they were applied to. Each difference also appears in the Exceptions inbox, where it can be assigned and resolved.</div></div>`; }
   if (tab === 'reports') { const year = +(state.filters.ry || new Date().getFullYear()), basis = state.filters.rb || (ledgerHasData() ? 'qb' : 'ops'), M = monthlyResults(year, basis), T = k => sumBy(M, m => m[k]); const divs = [...new Set(M.flatMap(m => Object.keys(m.rev)))]; const o = db.settings.overhead;
     const proj = db.jobs.filter(j => j.status !== 'cancelled' && ymd((j.fin && j.fin.budget && j.fin.budget.lockedAt) || j.createdAt).slice(0, 4) === String(year)).map(j => ({ j, F: finOf(j) })); const bySvc = {}; proj.forEach(({ j, F }) => { const s = bySvc[j.division] = bySvc[j.division] || { n: 0, rev: 0, cost: 0, oh: 0 }; s.n++; s.rev += F.revenue; s.cost += F.projected; s.oh += overheadOf(j, F).amount; });
-    body = `<div class="row mb" style="flex-wrap:wrap"><select class="inp" style="width:auto" data-act-input="filtSel" data-f="ry">${[0, 1, 2].map(k => new Date().getFullYear() - k).map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select><select class="inp" style="width:auto" data-act-input="filtSel" data-f="rb"><option value="qb" ${basis === 'qb' ? 'selected' : ''} ${ledgerHasData() ? '' : 'disabled'}>QuickBooks ledger (official)</option><option value="ops" ${basis === 'ops' ? 'selected' : ''}>OpsBoss operational data</option></select><button class="btn" data-act="qbExport" data-k="monthly" data-y="${year}" data-b="${basis}">⇩ CSV</button><span class="small muted" style="margin-left:auto">Updated ${basis === 'qb' ? (upd ? new Date(upd).toLocaleString('en-US') : '—') : 'live'} · Criterion: ${basis === 'qb' ? 'accrual by transaction date from QuickBooks; cash = payments, deposits and sales receipts in, bill payments, expenses and refunds out' : 'accrual: revenue by invoice date (pre-tax), costs by bill/cost date; cash by settlement date'}</span></div>
+    body = `<div class="row mb" style="flex-wrap:wrap"><select class="inp" style="width:auto" data-act-input="filtSel" data-f="ry">${[0, 1, 2].map(k => new Date().getFullYear() - k).map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select><select class="inp" style="width:auto" data-act-input="filtSel" data-f="rb"><option value="qb" ${basis === 'qb' ? 'selected' : ''} ${ledgerHasData() ? '' : 'disabled'}>QuickBooks ledger (official)</option><option value="ops" ${basis === 'ops' ? 'selected' : ''}>Tasquill operational data</option></select><button class="btn" data-act="qbExport" data-k="monthly" data-y="${year}" data-b="${basis}">⇩ CSV</button><span class="small muted" style="margin-left:auto">Updated ${basis === 'qb' ? (upd ? new Date(upd).toLocaleString('en-US') : '—') : 'live'} · Criterion: ${basis === 'qb' ? 'accrual by transaction date from QuickBooks; cash = payments, deposits and sales receipts in, bill payments, expenses and refunds out' : 'accrual: revenue by invoice date (pre-tax), costs by bill/cost date; cash by settlement date'}</span></div>
     <div class="card mb"><div class="card-h"><h3>Company results ${year}</h3></div><div class="table-wrap"><table><thead><tr><th></th>${M.map(m => `<th class="right">${new Date(year, m.m, 1).toLocaleDateString('en-US', { month: 'short' })}</th>`).join('')}<th class="right">Total</th></tr></thead><tbody>
       ${divs.map(dv => `<tr><td class="small">Revenue · ${DIV[dv] ? DIV[dv].name : 'Unassigned'}</td>${M.map(m => `<td class="right small">${m.rev[dv] ? money(m.rev[dv]) : ''}</td>`).join('')}<td class="right small">${money(sumBy(M, m => m.rev[dv]))}</td></tr>`).join('')}
       ${[['Revenue', 'revT', 'b'], ['Direct project costs', 'cost', ''], ['Gross profit', 'gross', 'b'], ['Overhead', 'oh', ''], ['Result after overhead', 'net', 'b'], ['Cash in', 'cin', 'small'], ['Cash out', 'cout', 'small'], ['Net cash flow', 'cash', 'b']].map(([l, k, c]) => `<tr><td class="${c}">${l}</td>${M.map(m => `<td class="right ${c} ${m[k] < 0 ? 'down' : ''}">${m[k] ? money(m[k]) : ''}</td>`).join('')}<td class="right ${c} ${T(k) < 0 ? 'down' : ''}">${money(T(k))}</td></tr>`).join('')}
     </tbody></table></div></div>
     <div class="card"><div class="card-h"><h3>Profitability by service (projects signed in ${year})</h3><span class="small muted">Overhead rule: ${esc(o.mode === 'pct_cost' ? o.pct + '% of projected cost' : o.mode === 'flat' ? money(o.flat) + ' per project' : o.pct + '% of contract value')}${num(o.monthly) ? ` · plus ${money(o.monthly)}/month fixed overhead in company results` : ''}</span></div><div class="table-wrap"><table><thead><tr><th>Service</th><th class="right">Projects</th><th class="right">Contract value</th><th class="right">Projected cost</th><th class="right">Gross</th><th class="right">Margin</th><th class="right">Allocated overhead</th><th class="right">After overhead</th></tr></thead><tbody>${Object.entries(bySvc).map(([dv, s]) => `<tr><td class="b">${DIV[dv] ? DIV[dv].name : dv}</td><td class="right">${s.n}</td><td class="right">${money(s.rev)}</td><td class="right">${money(s.cost)}</td><td class="right b">${money(s.rev - s.cost)}</td><td class="right">${pct2(s.rev ? (s.rev - s.cost) / s.rev : 0)}</td><td class="right">${money(s.oh)}</td><td class="right b ${s.rev - s.cost - s.oh < 0 ? 'down' : 'up'}">${money(s.rev - s.cost - s.oh)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">No projects signed this year.</td></tr>'}</tbody></table></div></div>`; }
-  return head('Accounting', 'QuickBooks is the official ledger · OpsBoss runs operations, budgets and project profitability') + `<div class="tabs">${tabs.map(([k, v]) => `<button data-act="tab" data-t="acct" data-v="${k}" class="${tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>` + body;
+  return head('Accounting', 'QuickBooks is the official ledger · Tasquill runs operations, budgets and project profitability') + `<div class="tabs">${tabs.map(([k, v]) => `<button data-act="tab" data-t="acct" data-v="${k}" class="${tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>` + body;
 };
 async function qboCall(action, payload = {}) {
   const { data: { session } } = await cloud.sb.auth.getSession();
@@ -2928,8 +2930,8 @@ ROUTES.runs = () => {
   p3Init();
   const f = state.filters.rs || 'all', list = (db.runs || []).filter(r => f === 'all' || (f === 'error' ? r.status === 'error' : r.system === f)).sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
   return head('Automation log', 'Every automation, webhook, import and export with its result. Failed runs can be retried without duplicating tasks, invoices or messages.') + `
-  <div class="tabs">${[['all', 'All'], ['error', 'Failed'], ['OpsBoss', 'OpsBoss'], ['HighLevel', 'HighLevel'], ['QuickBooks', 'QuickBooks']].map(([k, v]) => `<button data-act="filt" data-f="rs" data-v="${k}" class="${f === k ? 'on' : ''}">${v}${k === 'error' ? ` <span class="muted">${(db.runs || []).filter(r => r.status === 'error').length}</span>` : ''}</button>`).join('')}</div>
-  <div class="card"><div class="table-wrap"><table><thead><tr><th>When</th><th>System</th><th>Event</th><th>Result</th><th>Detail</th><th></th></tr></thead><tbody>${list.slice(0, 300).map(r => `<tr><td class="small">${new Date(r.ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td class="small">${esc(r.system || '')}</td><td class="small b">${esc(r.kind)}</td><td>${pill(RUN_ST, r.status)}${num(r.attempts) > 1 ? `<div class="small muted">${r.attempts} attempts</div>` : ''}</td><td class="small">${esc(r.detail || '')}${r.ids && r.ids.formName ? `<div class="muted">form: ${esc(r.ids.formName)}${r.ids.formId ? ' (' + esc(r.ids.formId) + ')' : ''}</div>` : ''}${r.ids && r.ids.calendarName ? `<div class="muted">calendar: ${esc(r.ids.calendarName)}${r.ids.calendarId ? ' (' + esc(r.ids.calendarId) + ')' : ''}</div>` : ''}</td><td class="right">${r.status === 'error' && r.retry ? `<button class="btn sm" data-act="runRetry" data-id="${r.id}">↻ Retry</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No runs yet.</td></tr>'}</tbody></table></div></div>`;
+  <div class="tabs">${[['all', 'All'], ['error', 'Failed'], ['OpsBoss', 'Tasquill'], ['HighLevel', 'HighLevel'], ['QuickBooks', 'QuickBooks']].map(([k, v]) => `<button data-act="filt" data-f="rs" data-v="${k}" class="${f === k ? 'on' : ''}">${v}${k === 'error' ? ` <span class="muted">${(db.runs || []).filter(r => r.status === 'error').length}</span>` : ''}</button>`).join('')}</div>
+  <div class="card"><div class="table-wrap"><table><thead><tr><th>When</th><th>System</th><th>Event</th><th>Result</th><th>Detail</th><th></th></tr></thead><tbody>${list.slice(0, 300).map(r => `<tr><td class="small">${new Date(r.ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td class="small">${esc(r.system === 'OpsBoss' ? 'Tasquill' : r.system || '')}</td><td class="small b">${esc(r.kind)}</td><td>${pill(RUN_ST, r.status)}${num(r.attempts) > 1 ? `<div class="small muted">${r.attempts} attempts</div>` : ''}</td><td class="small">${esc(r.detail || '')}${r.ids && r.ids.formName ? `<div class="muted">form: ${esc(r.ids.formName)}${r.ids.formId ? ' (' + esc(r.ids.formId) + ')' : ''}</div>` : ''}${r.ids && r.ids.calendarName ? `<div class="muted">calendar: ${esc(r.ids.calendarName)}${r.ids.calendarId ? ' (' + esc(r.ids.calendarId) + ')' : ''}</div>` : ''}</td><td class="right">${r.status === 'error' && r.retry ? `<button class="btn sm" data-act="runRetry" data-id="${r.id}">↻ Retry</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No runs yet.</td></tr>'}</tbody></table></div></div>`;
 };
 async function runRetry(r) {
   r.attempts = num(r.attempts) + 1;
@@ -2961,7 +2963,7 @@ function p3SettingsCards() {
   const wh = k => cloud.ghl && cloud.ghl.webhookKey ? `${CFG.url}/functions/v1/opsboss-ghl-webhook?event=lead&src=${k}&key=${cloud.ghl.webhookKey}` : '';
   return `<div class="card mt"><div class="card-h"><h3>Outbound communications</h3><span class="pill ${s.outboundLive ? 'ok' : 'warn'}">${s.outboundLive ? 'Live' : 'Test mode'}</span></div><div class="card-b">
     <label class="check"><input type="checkbox" data-act-input="settingBool" data-k="outboundLive" ${s.outboundLive ? 'checked' : ''} ${dis}><span><b>Activate automatic outbound messages</b> (workflow SMS/email through HighLevel). While off, automations prepare the message as a task and log it as “Test mode” — nothing is sent automatically. Messages a person sends by hand are not affected.</span></label>
-    <p class="small muted">Single sender per channel: SMS, email and calls go only through HighLevel (OpsBoss never sends them directly). HighLevel’s own workflows should not send the same message — keep each reminder in one system. Customers who opt out (STOP, or a consent webhook) are skipped automatically; language is taken from the contact.</p></div></div>
+    <p class="small muted">Single sender per channel: SMS, email and calls go only through HighLevel (Tasquill never sends them directly). HighLevel’s own workflows should not send the same message — keep each reminder in one system. Customers who opt out (STOP, or a consent webhook) are skipped automatically; language is taken from the contact.</p></div></div>
   <div class="card mt"><div class="card-h"><h3>Lead sources (HighLevel mapping)</h3>${cloud.on && ghlOn() ? '<button class="btn sm" data-act="ghlVerify">✓ Verify IDs in HighLevel</button>' : ''}</div><div class="card-b">
     <p class="small muted">Each source is matched by its own webhook URL (most reliable), then by form ID, calendar ID, form/calendar name, tag or UTM source. Leads from unmatched sources go to the Exceptions inbox.</p>
     <div id="ghlVerifyOut"></div>
@@ -3031,7 +3033,7 @@ Object.assign(ACT, {
   qbExport: el => qbExport(el.dataset.k, el),
   qboConnect: async el => { el.disabled = true; try { const o = await qboCall('connect'); location.href = o.url; } catch (e) { toast(e.message); el.disabled = false; } },
   qboPull: async el => { el.disabled = true; el.textContent = 'Syncing…'; try { const o = await qboCall('pull', { full: !!el.dataset.full }); toast(`QuickBooks: ${o.created} new, ${o.updated} updated, ${o.unchanged} unchanged`); db.settings.ledgerUpdatedAt = iso(new Date()); db.settings.ledgerSource = 'QuickBooks API'; setTimeout(() => { const n = autoMatchLedger(); if (n) runLog('ledger.match', `Auto-match assigned ${n} QuickBooks transactions to projects`, { system: 'QuickBooks' }); save(); render(); }, 2500); } catch (e) { toast('QuickBooks: ' + e.message); } finally { save(); render(); } },
-  qboDisconnect: () => confirmDlg('Disconnect QuickBooks? Imported transactions stay in OpsBoss.', async () => { try { await qboCall('disconnect'); toast('QuickBooks disconnected'); } catch (e) { toast(e.message); } render(); }),
+  qboDisconnect: () => confirmDlg('Disconnect QuickBooks? Imported transactions stay in Tasquill.', async () => { try { await qboCall('disconnect'); toast('QuickBooks disconnected'); } catch (e) { toast(e.message); } render(); }),
   runRetry: el => { const r = (db.runs || []).find(x => x.id === el.dataset.id); if (r) { el.disabled = true; runRetry(r); } },
   ghlVerify: async el => {
     el.disabled = true; const out = $('#ghlVerifyOut');
@@ -3148,7 +3150,7 @@ async function handoverPdf(j) {
   const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'pt', format: 'letter' }), s = db.settings, c = cust(j.customerId), M = 40;
   const pt = x => String(x ?? '').replace(/[—–]/g, '-').replace(/·/g, '|').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x00-\xFF]/g, '');
   let y = 60; const line = (t, size = 10, bold = false, color = 20) => { if (y > 740) { doc.addPage(); y = 50; } doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); doc.setTextColor(color); const w = doc.splitTextToSize(pt(t), 532); doc.text(w, M, y); y += w.length * (size + 4); };
-  line(s.company || 'OpsBoss', 18, true); line([s.address, s.phone, s.email, s.license].filter(Boolean).join(' · '), 9, false, 110); y += 12;
+  line(s.company || 'Tasquill', 18, true); line([s.address, s.phone, s.email, s.license].filter(Boolean).join(' · '), 9, false, 110); y += 12;
   line('Project Handover Package', 16, true); line(`${j.number} · ${j.title}`, 11); line(`${c.name} · ${projAddress(j)}`, 10, false, 90); line(`Completed: ${fDate(j.completedAt || new Date())}`, 10, false, 90); y += 10;
   line('Checklist', 12, true); handoverStatus(j).forEach(i => line(`${i.ok ? '[x]' : '[ ]'} ${i.label} — ${i.detail}`)); y += 8;
   line('Installed equipment', 12, true); (j.installedEquip || []).forEach(e => line(`${e.type}: ${[e.brand, e.model].filter(Boolean).join(' ')} · S/N ${e.serial || '-'}`)); if (!(j.installedEquip || []).length) line('None recorded', 10, false, 120); y += 8;
@@ -3687,7 +3689,7 @@ async function hubspotStatus(force) {
     const s = hsCache.s; if (!$('#hsBox')) return;
     $('#hsPill').className = 'pill ' + (s.configured ? 'ok' : ''); $('#hsPill').textContent = s.configured ? 'Token set' : 'Not connected';
     box.innerHTML = s.configured
-      ? `<p class="small">Imports every HubSpot deal (except Recruiting) into its copied pipeline, with the contact or company as the customer, its notes in the lead history and its open tasks. Running it again updates the same records — nothing is duplicated, and stages moved in OpsBoss are kept.</p><p class="small muted">${s.imported} deals imported so far.</p><button class="btn primary" data-act="hsImport" ${hsRun && hsRun.on ? 'disabled' : ''}>Import from HubSpot</button><div id="hsProg" class="small mt">${hsRun ? hsRun.html : ''}</div>`
+      ? `<p class="small">Imports every HubSpot deal (except Recruiting) into its copied pipeline, with the contact or company as the customer, its notes in the lead history and its open tasks. Running it again updates the same records — nothing is duplicated, and stages moved in Tasquill are kept.</p><p class="small muted">${s.imported} deals imported so far.</p><button class="btn primary" data-act="hsImport" ${hsRun && hsRun.on ? 'disabled' : ''}>Import from HubSpot</button><div id="hsProg" class="small mt">${hsRun ? hsRun.html : ''}</div>`
       : `<p class="small">To import, create a <b>Private App</b> in HubSpot (Settings → Integrations → Private Apps) with <b>read</b> scopes for contacts, companies, deals, owners, notes and tasks, then add its token as the <code>HUBSPOT_TOKEN</code> secret in Supabase → Edge Functions → Secrets.</p>`;
   } catch (e) { if ($('#hsBox')) $('#hsBox').innerHTML = `<div class="auth-msg bad">${esc(e.message)}</div>`; }
 }
@@ -3857,7 +3859,7 @@ ROUTES.sheet = id => {
   const st = photoStatus(j);
   return `<div class="no-print row mb" style="justify-content:space-between"><a href="#/job/${j.id}">← Back to project</a><button class="btn primary" onclick="window.print()">🖨 Print / Save as PDF</button></div>
   <div class="sheet">
-    <div class="sheet-top"><div><div class="b" style="font-size:18px">${esc(s.company || 'OpsBoss')}</div><div class="small muted">${esc([s.address, s.phone, s.email, s.license].filter(Boolean).join(' · '))}</div></div><div style="text-align:right"><div class="b" style="font-size:18px">${j.number}</div><div class="small muted">Project sheet · ${new Date().toLocaleString('en-US')}</div></div></div>
+    <div class="sheet-top"><div><div class="b" style="font-size:18px">${esc(s.company || 'Tasquill')}</div><div class="small muted">${esc([s.address, s.phone, s.email, s.license].filter(Boolean).join(' · '))}</div></div><div style="text-align:right"><div class="b" style="font-size:18px">${j.number}</div><div class="small muted">Project sheet · ${new Date().toLocaleString('en-US')}</div></div></div>
     <h2 style="margin:10px 0 2px">${esc(j.title)}</h2><div class="small muted">${DIV[j.division] ? DIV[j.division].name : ''} · ${JOB_ST[j.status] ? JOB_ST[j.status][0] : j.status} · stage: ${esc(stageLabel(j))}${j.ops.closed ? ' · closed' : ''}</div>
     ${sec('Customer & property', kv([['Customer', esc(c.name)], ['Phone', esc(c.phone)], ['Email', esc(c.email)], ['Address', esc(projAddress(j))], ['Language', esc(c.lang || '')], ['Lead source', esc(srcEN((lead && lead.source) || c.source || ''))], ['Access notes', esc(((c.properties || []).find(p => p.id === j.propertyId) || {}).access || (c.property || {}).access || '')]]))}
     ${sec('Project', kv([['Owner', esc(ownerName(j))], ['Crew', esc(crew)], ['Scheduled', j.start ? `${fDay(j.start)} ${fTime(j.start)} · ${num(j.duration)} h` : 'Not scheduled'], ['Expected install', j.expectedInstall ? fDate(parseLocal(j.expectedInstall)) : ''], ['Completed', j.completedAt ? fDate(j.completedAt) : ''], ['Signed estimate', est ? `${est.number}${est.signedBy ? ' · signed by ' + esc(est.signedBy) + ' ' + fDate(est.signedAt) : ''}` : ''], ['Sales status', esc(salesStatusOf(j)[0])], ['Finance status', money_ ? esc(finStatus(j)[0]) : ''], ['Next action', esc(j.nextAction || '')], ['Blockers', blockersOf(j).map(b => esc(b.reason)).join('; ')]]))}
@@ -4133,7 +4135,7 @@ ROUTES.workflow = id => {
     </div></div>
     <div class="card mb"><div class="card-h"><h3>2 · Steps</h3><span class="small muted">actions, delays and if/then branches run in order</span></div><div class="card-b">${wfStepsUI(d.steps, 'steps', kind)}</div></div>
     <div class="card mb"><div class="card-h"><h3>3 · Goal <span class="small muted" style="font-weight:400">(optional)</span></h3></div><div class="card-b"><p class="small muted">When a record meets the goal it leaves the workflow — for example the estimate gets approved or the lead reaches “Contract signed”, so no more follow-ups are sent.</p>${wfGroupsUI(d.goal, kind, 'goal', 'goal')}</div></div>
-    <p class="small muted">Variables for text: ${WF_VARS.map(v => `<code>${v}</code>`).join(' ')}. Delays are resumed every minute by whoever has OpsBoss open (with a lock so they never run twice).</p>`;
+    <p class="small muted">Variables for text: ${WF_VARS.map(v => `<code>${v}</code>`).join(' ')}. Delays are resumed every minute by whoever has Tasquill open (with a lock so they never run twice).</p>`;
   const history = `<div class="card"><div class="table-wrap"><table><thead><tr><th>Record</th><th>Status</th><th>Enrolled</th><th>Next / last step</th><th></th></tr></thead><tbody>${ens.map(e => `<tr><td class="small b">${esc(e.recLabel)}</td><td>${pill(EN_ST, e.status)}</td><td class="small">${fDate(e.enrolledAt)}</td><td class="small">${e.status === 'waiting' ? 'Resumes ' + new Date(e.waitUntil).toLocaleString('en-US') : esc(((e.log || []).slice(-1)[0] || {}).text || '')}<details><summary class="muted">history</summary>${(e.log || []).map(x => `<div class="muted">${new Date(x.ts).toLocaleString('en-US')} — ${esc(x.text)}</div>`).join('')}</details></td><td class="right">${['active', 'waiting'].includes(e.status) ? `<button class="btn sm ghost danger" data-act="enUnenroll" data-id="${e.id}">Unenroll</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No records enrolled yet.</td></tr>'}</tbody></table></div></div>`;
   return `<div class="small muted mb"><a href="#/workflows">Workflows</a> / ${esc(d.name || 'New workflow')}</div>` + head(`⚡ ${winp('name', d.name, 'placeholder="Workflow name" style="font-size:20px;font-weight:700;max-width:420px"')}`, S ? `${S.total} enrolled · ${S.active} in progress · ${S.done} completed · ${S.goal} met the goal` : 'New workflow', `<button class="btn" data-act="wfTest">▶ Test with a record</button><button class="btn primary" data-act="wfSave2" data-id="${id}">Save${d.active ? '' : ' & turn on'}</button>`) +
     (wf ? `<div class="tabs"><button data-act="tab" data-t="wf" data-v="edit" class="${tab === 'edit' ? 'on' : ''}">Editor</button><button data-act="tab" data-t="wf" data-v="history" class="${tab === 'history' ? 'on' : ''}">Enrollment history (${ens.length})</button></div>` : '') + (tab === 'history' && wf ? history : editor);
@@ -4486,7 +4488,7 @@ function pvDetails(l, P) {
 Object.assign(ACT, {
   stageRules: el => {
     const p = pipesEditable()[+el.dataset.p], [k, v] = p.stages[+el.dataset.s], cur = new Set(((p.rules || {})[k]) || []);
-    modal({ title: `Required to enter “${esc(v)}”`, body: `<p class="small muted">When a deal is moved into this stage, OpsBoss asks for these fields first.</p>${Object.entries(STAGE_FIELDS).map(([fk, [label]]) => `<label class="check"><input type="checkbox" value="${fk}" ${cur.has(fk) ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('')}`,
+    modal({ title: `Required to enter “${esc(v)}”`, body: `<p class="small muted">When a deal is moved into this stage, Tasquill asks for these fields first.</p>${Object.entries(STAGE_FIELDS).map(([fk, [label]]) => `<label class="check"><input type="checkbox" value="${fk}" ${cur.has(fk) ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('')}`,
       foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="srSave">Save</button>`,
       onMount(bg, close) { $('#srSave', bg).onclick = () => { const sel = $$('input[type=checkbox]:checked', bg).map(i => i.value); p.rules = p.rules || {}; if (sel.length) p.rules[k] = sel; else delete p.rules[k]; runLog('settings', `Pipeline "${p.name}": stage "${v}" requires ${sel.map(x => STAGE_FIELDS[x][0]).join(', ') || 'nothing'} (${me()})`); close(); save(); render(); toast('Stage rules saved'); }; } });
   },
@@ -4633,7 +4635,7 @@ Object.assign(INPUT, {
     const perms = FIELD_PERMS.map(x => x[0]).filter(k => cur.has(k));
     const { error } = await cloud.sb.from('opsboss_members').update({ perms }).eq('user_id', m.user_id);
     if (error) { toast(error.message); el.checked = !el.checked; return; }
-    m.perms = perms; runLog('settings', `Permissions for ${m.email}: ${perms.join(', ') || 'none'} (by ${me()})`); save(); toast('Permissions updated — they apply the next time they open OpsBoss');
+    m.perms = perms; runLog('settings', `Permissions for ${m.email}: ${perms.join(', ') || 'none'} (by ${me()})`); save(); toast('Permissions updated — they apply the next time they open Tasquill');
   },
 });
 
@@ -5142,7 +5144,7 @@ function setupSteps() {
 ROUTES.setup = () => {
   const steps = setupSteps(), req = steps.filter(x => !x.opt), done = req.filter(x => x.ok === true).length;
   const row = x => `<div class="setup-row ${x.ok === true ? 'done' : ''}"><div class="setup-ic">${x.ok === true ? '✓' : x.ok === null ? '…' : x.opt ? '○' : '!'}</div><div style="flex:1;min-width:0"><div class="b">${esc(x.t)} ${x.opt ? '<span class="pill">Optional</span>' : ''}</div><div class="small muted">${esc(x.why)}</div></div><a class="btn sm ${x.ok === true ? '' : 'primary'}" href="${x.go}">${esc(x.btn)}</a></div>`;
-  return head('Setup', 'Everything to finish setting up OpsBoss, in one place') + `
+  return head('Setup', 'Everything to finish setting up Tasquill, in one place') + `
   <div class="card mb"><div class="card-b"><div class="row" style="justify-content:space-between"><b>${done} of ${req.length} essentials done</b><span class="small muted">${Math.round(done / req.length * 100)}%</span></div><div class="progress mt"><div style="width:${Math.round(done / req.length * 100)}%;background:var(--ok)"></div></div></div></div>
   <div class="card mb"><div class="card-h"><h3>Essentials</h3></div><div class="card-b">${steps.filter(x => !x.opt).map(row).join('')}</div></div>
   <div class="card"><div class="card-h"><h3>Optional</h3></div><div class="card-b">${steps.filter(x => x.opt).map(row).join('')}</div></div>`;
@@ -5156,7 +5158,7 @@ ROUTES['setup:after'] = async () => {
 };
 // Aviso en el inicio del dueño mientras falten pasos esenciales.
 const _homeOwnerV1 = homeOwner;
-homeOwner = () => { const html = _homeOwnerV1(); if (!canAdmin()) return html; const req = setupSteps().filter(x => !x.opt), left = req.filter(x => x.ok === false).length; if (!left) return html; const banner = `<a class="card mb setup-banner" href="#/setup"><div class="card-b row" style="justify-content:space-between;gap:12px"><span><b>Finish setting up OpsBoss</b> · ${left} essential step${left > 1 ? 's' : ''} left</span><span class="btn sm primary">Open Setup</span></div></a>`; const i = html.indexOf('<div class="grid g4 mb">'); return i > 0 ? html.slice(0, i) + banner + html.slice(i) : banner + html; };
+homeOwner = () => { const html = _homeOwnerV1(); if (!canAdmin()) return html; const req = setupSteps().filter(x => !x.opt), left = req.filter(x => x.ok === false).length; if (!left) return html; const banner = `<a class="card mb setup-banner" href="#/setup"><div class="card-b row" style="justify-content:space-between;gap:12px"><span><b>Finish setting up Tasquill</b> · ${left} essential step${left > 1 ? 's' : ''} left</span><span class="btn sm primary">Open Setup</span></div></a>`; const i = html.indexOf('<div class="grid g4 mb">'); return i > 0 ? html.slice(0, i) + banner + html.slice(i) : banner + html; };
 
 /* ═════════════ Asistente diario: prioridades del día y mensajes de seguimiento listos para aprobar ═════════════ */
 // Señales del día según el rol, con lo que la persona ya puede ver. Sin teléfonos, correos ni direcciones.
@@ -6444,7 +6446,7 @@ qbPub = (q, c) => { const pub = _qbPub(q, c); const e = q.id && db.estimates.fin
 const _qbSave = qbSave;
 qbSave = go => { const e = _qbSave(null); if (!e) return null; if (e.proposal && e.proposal.pub) { e.proposal.pub.agreement = agrBuild(e.proposal.pub, e); save(); } if (go) location.hash = go.replace('{id}', e.id); return e; };
 
-// Contrato en OpsBoss (firmado o por firmar). La firma (imagen) se lee del registro del portal.
+// Contrato en Tasquill (firmado o por firmar). La firma (imagen) se lee del registro del portal.
 const agrSigned = e => e.status === 'approved' ? { name: e.signedBy || (e.agreement && e.agreement.name) || '', at: e.signedAt || e.approvedAt, image: state.agrSig && state.agrSig[e.id] } : null;
 ROUTES.agreement = id => {
   const e = db.estimates.find(x => x.id === id); if (!e || !e.proposal || !e.proposal.pub) return '<div class="empty">Agreement not found</div>';
@@ -6604,9 +6606,9 @@ document.addEventListener('change', async e => {
 });
 
 /* ───────────── PROPOSAL v2: marca de la cuenta, perfil de empresa y biblioteca de productos ─────────────
-   Marca (tema): por ahora OpsBoss; cada cuenta puede poner su logo y colores en ⚙ Pricing → Proposal branding.
+   Marca (tema): por ahora Tasquill; cada cuenta puede poner su logo y colores en ⚙ Pricing → Proposal branding.
    Productos: fotos reales y contenido de marca (GAF, Enphase, Mitsubishi…) en ⚙ Pricing → Product library. */
-const THEME_DEF = { name: 'OpsBoss', logo: '', accent: '#4f46e5', dark: '#14151c', highlight: '#f59e0b' };
+const THEME_DEF = { name: 'Tasquill', logo: '', accent: '#4f46e5', dark: '#14151c', highlight: '#f59e0b' };
 const CO_DEF = {
   headline: 'One licensed team, start to finish', place: 'Woburn, MA · Since 2021',
   intro: '{company} installs solar, roofing and heat pumps across Massachusetts with one licensed team: we measure and design before we price, install with our own crews, and get every detail right. Thinking about more than one project? One accountable team handles them all.',

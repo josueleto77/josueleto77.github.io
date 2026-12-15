@@ -1,4 +1,4 @@
-// OpsBoss — webhook de Stripe: registra en la factura los pagos hechos desde el portal.
+// Tasquill — webhook de Stripe: registra en la factura los pagos hechos desde el portal.
 // Stripe no envía JWT, por eso verify_jwt = false; la autenticidad se valida con la firma Stripe-Signature.
 // Secretos requeridos: STRIPE_WEBHOOK_SECRET (whsec_...)
 // Eventos a suscribir en Stripe: checkout.session.completed, checkout.session.async_payment_succeeded
