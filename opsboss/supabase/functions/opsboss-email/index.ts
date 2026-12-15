@@ -22,7 +22,7 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 const num = (v: unknown) => { const n = parseFloat(String(v)); return isFinite(n) ? n : 0; };
 const money = (v: unknown) => (num(v) < 0 ? '-$' : '$') + Math.abs(Math.round(num(v))).toLocaleString('en-US');
 // Direcciones de la app permitidas en los links de invitación (evita links hacia otro sitio).
-const APP_BASES = ['https://ops.lumiobuilders.com/', 'https://josueleto77.github.io/opsboss/'];
+const APP_BASES = ['https://tasquill.com/', 'https://ops.lumiobuilders.com/', 'https://josueleto77.github.io/opsboss/'];
 const ROLE_NAMES: Record<string, string> = { owner: 'CEO / Owner', admin: 'Admin', ops_manager: 'Operations manager', sales_manager: 'Sales manager', sales: 'Sales rep', ops: 'Operations', scheduler: 'Scheduler', purchasing: 'Material organizer', finance: 'Accounting', marketing: 'Marketing', office: 'Office', tech: 'Field technician', sub: 'Contractor' };
 const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]{2,}$/;
 
