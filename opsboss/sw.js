@@ -1,7 +1,7 @@
-/* OpsBoss service worker: permite instalar la app y abrirla sin conexión.
+/* Tasquill service worker: permite instalar la app y abrirla sin conexión.
    Estrategia "network first": siempre intenta la versión nueva; usa la copia guardada solo sin internet.
    Nunca guarda llamadas a Supabase ni a otros dominios. */
-const CACHE = 'opsboss-shell-v1';
+const CACHE = 'opsboss-shell-v2';
 const BASE = new URL('./', self.location).pathname; // '/opsboss/' en github.io, '/' en ops.lumiobuilders.com
 const SHELL = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest', './icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });

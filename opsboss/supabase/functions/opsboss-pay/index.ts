@@ -1,4 +1,4 @@
-// OpsBoss — crea una sesión de Stripe Checkout para pagar una factura desde el portal del cliente.
+// Tasquill — crea una sesión de Stripe Checkout para pagar una factura desde el portal del cliente.
 // La autenticación es el token del portal (no hay sesión de usuario), por eso verify_jwt = false.
 // El monto SIEMPRE se calcula aquí, en el servidor, a partir de la factura guardada.
 // Secretos requeridos (Supabase → Edge Functions → Secrets): STRIPE_SECRET_KEY
@@ -57,7 +57,7 @@ Deno.serve(async (req) => {
     p.set('line_items[0][quantity]', '1');
     p.set('line_items[0][price_data][currency]', 'usd');
     p.set('line_items[0][price_data][unit_amount]', String(cents));
-    p.set('line_items[0][price_data][product_data][name]', `${inv.kind === 'deposit' ? 'Deposit' : 'Invoice'} ${inv.number} — ${s.company ?? 'OpsBoss'}`);
+    p.set('line_items[0][price_data][product_data][name]', `${inv.kind === 'deposit' ? 'Deposit' : 'Invoice'} ${inv.number} — ${s.company ?? 'Tasquill'}`);
     p.set('metadata[invoice_id]', link.record_id);
     p.set('metadata[token]', token);
     p.set('payment_intent_data[metadata][invoice_id]', link.record_id);

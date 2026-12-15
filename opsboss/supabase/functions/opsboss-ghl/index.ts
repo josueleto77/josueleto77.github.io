@@ -1,7 +1,7 @@
-// OpsBoss — puente con HighLevel (LeadConnector API v2) para miembros del equipo.
+// Tasquill — puente con HighLevel (LeadConnector API v2) para miembros del equipo.
 // Acciones: status, link (buscar/crear contacto), history (mensajes y llamadas), send (SMS o email),
 // sources (formularios y calendarios, para verificar el mapeo de fuentes).
-// Autenticación: la sesión del usuario de OpsBoss; se verifica que sea miembro con opsboss_claim().
+// Autenticación: la sesión del usuario de Tasquill; se verifica que sea miembro con opsboss_claim().
 // El token de HighLevel vive en la tabla opsboss_integrations (solo la lee el service role).
 
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';

@@ -1,4 +1,4 @@
-// OpsBoss — recibe avisos de los workflows de HighLevel (acción "Webhook").
+// Tasquill — recibe avisos de los workflows de HighLevel (acción "Webhook").
 // URL: /functions/v1/opsboss-ghl-webhook?key=<clave>&event=lead|appointment|reply|call|consent[&src=<fuente>][&division=solar|roofing|hvac]
 //   lead        → deduplica el contacto, identifica la fuente (web, Meta, formularios HVAC, calendario solar,
 //                 Last English Form 2026 v2…) con el mapeo de Settings, crea el lead, asigna responsable,
@@ -10,7 +10,7 @@
 //   consent     → registra baja / alta por canal (sms, email, call) e idioma.
 // Cada aviso queda en el registro de ejecuciones (coll "runs"). Un aviso repetido (mismo contenido) no
 // duplica registros: se responde "duplicate". Con &retry=<runId> se reprocesa un aviso que falló.
-// La clave se valida contra opsboss_integrations (OpsBoss → Settings → HighLevel).
+// La clave se valida contra opsboss_integrations (Tasquill → Settings → HighLevel).
 
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -227,7 +227,7 @@ Deno.serve(async (req) => {
     }
 
     if (event === 'consent') {
-      if (!c) { run.status = 'warning'; run.detail = 'Contact not found in OpsBoss'; return await finish({ ok: true, found: false }); }
+      if (!c) { run.status = 'warning'; run.detail = 'Contact not found in Tasquill'; return await finish({ ok: true, found: false }); }
       const ch = low(url.searchParams.get('channel') || pick(b, 'customData.channel') || 'all');
       const v = !/^(off|false|0|no|stop|unsubscribe|dnd)$/.test(low(url.searchParams.get('value') || pick(b, 'customData.value') || 'off'));
       c.consent = c.consent || { sms: true, email: true, call: true };

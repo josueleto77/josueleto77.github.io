@@ -1,12 +1,12 @@
-// OpsBoss — asistente de IA (Claude) con aprobación humana.
-// POST (sesión de OpsBoss; no disponible para subcontratistas):
+// Tasquill — asistente de IA (Claude) con aprobación humana.
+// POST (sesión de Tasquill; no disponible para subcontratistas):
 //   { action: 'summarize', jobId }                       → resumen del expediente, riesgos, próximas acciones, datos faltantes
 //   { action: 'extract', jobId, kind, mediaType, data }  → extrae datos de un documento (PDF o foto) para revisión
 //   { action: 'draft', jobId, kind, lang?, instruction? } → borrador de mensaje al cliente (no se envía)
 //   { action: 'briefing', role, signals[] }              → resumen del día: prioridades ordenadas y borradores de
 //                                                          seguimiento para aprobar. Las señales las arma la app con lo que
 //                                                          la persona ya puede ver (solo nombre de pila, etapa, días, montos).
-// La IA solo propone: nada se guarda ni se envía sin que una persona lo apruebe en OpsBoss.
+// La IA solo propone: nada se guarda ni se envía sin que una persona lo apruebe en Tasquill.
 // Datos mínimos: el servidor arma el contexto; nunca envía teléfono, correo, dirección, notas de acceso,
 // firmas, fotos ni tarifas/comisiones individuales. Los montos solo van para roles con acceso a finanzas.
 // Requiere: secreto ANTHROPIC_API_KEY y Settings → AI assistant activado por un admin.
@@ -109,7 +109,7 @@ async function projectContext(jobId: string, role: string) {
   return { job, ctx };
 }
 
-const SYSTEM = (company: string) => `You are the operations assistant inside OpsBoss for ${company || 'Nexis Power'}, a solar, battery, HVAC/heat pump and roofing contractor in Massachusetts.
+const SYSTEM = (company: string) => `You are the operations assistant inside Tasquill for ${company || 'Nexis Power'}, a solar, battery, HVAC/heat pump and roofing contractor in Massachusetts.
 You prepare drafts for the team; a person reviews and decides. Rules:
 - Use only the facts in the data you are given. If something is unknown or missing, say so plainly instead of guessing.
 - Never commit to prices, scope changes, discounts, payments, dates or promises to the customer. When a next step involves any of these, mark it as needing approval.
