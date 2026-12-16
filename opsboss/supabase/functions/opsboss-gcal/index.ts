@@ -24,31 +24,32 @@ const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 type Rec = Record<string, any>;
 
-async function me(auth: string | null): Promise<{ id: string; email: string; role: string } | null> {
+async function me(auth: string | null): Promise<{ id: string; email: string; role: string; co: string } | null> {
   if (!auth?.startsWith('Bearer ')) return null;
   const u = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: SB_ANON, Authorization: auth } });
   if (!u.ok) return null;
   const user = await u.json();
-  const r = await fetch(`${SB_URL}/rest/v1/rpc/opsboss_claim`, { method: 'POST', headers: { apikey: SB_ANON, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
-  const role = r.ok ? await r.json() : null;
-  return role ? { id: user.id, email: String(user.email || '').toLowerCase(), role } : null;
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/opsboss_my_access`, { method: 'POST', headers: { apikey: SB_ANON, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
+  const a = r.ok ? await r.json() : null;
+  return a?.role && a?.company?.id ? { id: user.id, email: String(user.email || '').toLowerCase(), role: a.role, co: a.company.id } : null;
 }
-async function cfgList(): Promise<Rec[]> {
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?key=like.gcal:*&select=key,value`, { headers: H });
+// Todo queda dentro de la empresa (co) de la persona.
+async function cfgList(co: string): Promise<Rec[]> {
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?company_id=eq.${co}&key=like.gcal:*&select=key,value`, { headers: H });
   return r.ok ? await r.json() : [];
 }
-async function cfgGet(uid: string): Promise<Rec | null> {
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?key=eq.gcal:${uid}&select=value`, { headers: H });
+async function cfgGet(co: string, uid: string): Promise<Rec | null> {
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?company_id=eq.${co}&key=eq.gcal:${uid}&select=value`, { headers: H });
   const [row] = r.ok ? await r.json() : [];
   return row?.value ?? null;
 }
-async function cfgSet(uid: string, v: Rec | null) {
-  if (!v) { await fetch(`${SB_URL}/rest/v1/opsboss_integrations?key=eq.gcal:${uid}`, { method: 'DELETE', headers: H }); return; }
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ key: 'gcal:' + uid, value: v, updated_at: new Date().toISOString() }]) });
+async function cfgSet(co: string, uid: string, v: Rec | null) {
+  if (!v) { await fetch(`${SB_URL}/rest/v1/opsboss_integrations?company_id=eq.${co}&key=eq.gcal:${uid}`, { method: 'DELETE', headers: H }); return; }
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?on_conflict=company_id,key`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ company_id: co, key: 'gcal:' + uid, value: v, updated_at: new Date().toISOString() }]) });
   if (!r.ok) throw new Error('db ' + r.status);
 }
-async function rows(coll: string, filter = '') {
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?coll=eq.${coll}${filter}&select=data`, { headers: H });
+async function rows(co: string, coll: string, filter = '') {
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?company_id=eq.${co}&coll=eq.${coll}${filter}&select=data`, { headers: H });
   return r.ok ? (await r.json()).map((x: Rec) => x.data) : [];
 }
 // Estado firmado para el regreso de Google (evita que alguien conecte un calendario a otra persona).
@@ -62,16 +63,16 @@ async function token(body: Record<string, string>) {
   if (!r.ok) throw new Error('Google token: ' + (d.error_description || d.error || r.status));
   return d;
 }
-async function access(uid: string, c: Rec) {
+async function access(co: string, uid: string, c: Rec) {
   if (c.access && Date.now() < (c.accessExp || 0) - 60_000) return c.access;
   if (!c.refresh) throw new Error('not_connected');
   const t = await token({ grant_type: 'refresh_token', refresh_token: c.refresh });
   c.access = t.access_token; c.accessExp = Date.now() + t.expires_in * 1000;
-  await cfgSet(uid, c);
+  await cfgSet(co, uid, c);
   return c.access;
 }
-async function g(uid: string, c: Rec, method: string, path: string, body?: unknown) {
-  const r = await fetch('https://www.googleapis.com/calendar/v3' + path, { method, headers: { Authorization: `Bearer ${await access(uid, c)}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+async function g(co: string, uid: string, c: Rec, method: string, path: string, body?: unknown) {
+  const r = await fetch('https://www.googleapis.com/calendar/v3' + path, { method, headers: { Authorization: `Bearer ${await access(co, uid, c)}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 204 || (method === 'DELETE' && (r.status === 404 || r.status === 410))) return {};
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(`Google ${r.status}: ${d?.error?.message || ''}`), { status: r.status });
@@ -119,21 +120,26 @@ Deno.serve(async (req) => {
       if (!uid || !sig || sig !== await sign(uid + '.' + ts) || Date.now() - Number(ts) > 15 * 60_000) return back('invalid_state');
       const t = await token({ grant_type: 'authorization_code', code: url.searchParams.get('code') || '', redirect_uri: REDIRECT });
       const info = JSON.parse(atob(String(t.id_token || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/') || 'e30='));
-      const prev = (await cfgGet(uid)) || {};
-      await cfgSet(uid, { ...prev, refresh: t.refresh_token || prev.refresh, access: t.access_token, accessExp: Date.now() + t.expires_in * 1000, googleEmail: info.email || '', connectedAt: new Date().toISOString(), map: prev.map || {} });
+      const mr = await fetch(`${SB_URL}/rest/v1/opsboss_members?user_id=eq.${uid}&select=company_id`, { headers: H });
+      const [mem] = mr.ok ? await mr.json() : [];
+      if (!mem) return back('invalid_state');
+      const co = mem.company_id as string;
+      const prev = (await cfgGet(co, uid)) || {};
+      await cfgSet(co, uid, { ...prev, refresh: t.refresh_token || prev.refresh, access: t.access_token, accessExp: Date.now() + t.expires_in * 1000, googleEmail: info.email || '', connectedAt: new Date().toISOString(), map: prev.map || {} });
       return back('connected');
     }
     const who = await me(req.headers.get('Authorization'));
     if (!who) return json({ error: 'unauthorized' }, 401);
     const body = await req.json().catch(() => ({}));
+    const co = who.co;
     const configured = !!(CID && CSECRET);
 
     if (body.action === 'status') {
-      const mine = await cfgGet(who.id);
+      const mine = await cfgGet(co, who.id);
       const out: Rec = { configured, connected: !!mine?.refresh, googleEmail: mine?.googleEmail || '', lastSync: mine?.lastSync || '', lastError: mine?.lastError || '' };
       if (['owner', 'admin', 'ops', 'ops_manager', 'office', 'scheduler'].includes(who.role)) {
-        const mem = await fetch(`${SB_URL}/rest/v1/opsboss_members?select=user_id,email,name`, { headers: H }).then((r) => r.json());
-        const conn = new Map((await cfgList()).map((x: Rec) => [x.key.slice(5), x.value]));
+        const mem = await fetch(`${SB_URL}/rest/v1/opsboss_members?company_id=eq.${co}&select=user_id,email,name`, { headers: H }).then((r) => r.json());
+        const conn = new Map((await cfgList(co)).map((x: Rec) => [x.key.slice(5), x.value]));
         out.team = mem.map((m: Rec) => ({ email: m.email, name: m.name, connected: !!conn.get(m.user_id)?.refresh, lastSync: conn.get(m.user_id)?.lastSync || '' }));
       }
       return json(out);
@@ -146,16 +152,16 @@ Deno.serve(async (req) => {
       return json({ url: 'https://accounts.google.com/o/oauth2/v2/auth?' + q });
     }
     if (body.action === 'disconnect') {
-      const c = await cfgGet(who.id);
+      const c = await cfgGet(co, who.id);
       if (c?.refresh) await fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(c.refresh), { method: 'POST' }).catch(() => {});
-      await cfgSet(who.id, null);
+      await cfgSet(co, who.id, null);
       return json({ ok: true });
     }
 
     // Personas conectadas con su ficha de equipo.
-    const list = await cfgList();
-    const members: Rec[] = await fetch(`${SB_URL}/rest/v1/opsboss_members?select=user_id,email`, { headers: H }).then((r) => r.json());
-    const techs = await rows('techs');
+    const list = await cfgList(co);
+    const members: Rec[] = await fetch(`${SB_URL}/rest/v1/opsboss_members?company_id=eq.${co}&select=user_id,email`, { headers: H }).then((r) => r.json());
+    const techs = await rows(co, 'techs');
     const people = list.filter((x: Rec) => x.value?.refresh).map((x: Rec) => {
       const uid = x.key.slice(5), m = members.find((y) => y.user_id === uid), t = m && techs.find((y: Rec) => String(y.email || '').toLowerCase() === String(m.email || '').toLowerCase());
       return { uid, c: x.value as Rec, techId: t?.id || '', name: t?.name || m?.email || '' };
@@ -165,7 +171,7 @@ Deno.serve(async (req) => {
       const from = new Date(body.from || Date.now()), to = new Date(body.to || Date.now() + 7 * 864e5), out: Record<string, Rec[]> = {};
       for (const p of people) {
         try {
-          const fb = await g(p.uid, p.c, 'POST', '/freeBusy', { timeMin: from.toISOString(), timeMax: to.toISOString(), timeZone: TZ, items: [{ id: 'primary' }] });
+          const fb = await g(co, p.uid, p.c, 'POST', '/freeBusy', { timeMin: from.toISOString(), timeMax: to.toISOString(), timeZone: TZ, items: [{ id: 'primary' }] });
           const ours = new Set(Object.values(p.c.map || {}).map((e: Rec) => e.start + '|' + e.end));
           out[p.techId] = (fb.calendars?.primary?.busy || []).filter((b: Rec) => !ours.has(b.start + '|' + b.end));
         } catch { /* una cuenta con error no frena a las demás */ }
@@ -174,7 +180,7 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === 'sync') {
-      const [jobs, appts, custs, settings] = await Promise.all([rows('jobs'), rows('appts'), rows('customers'), rows('settings', '&id=eq.main')]);
+      const [jobs, appts, custs, settings] = await Promise.all([rows(co, 'jobs'), rows(co, 'appts'), rows(co, 'customers'), rows(co, 'settings', '&id=eq.main')]);
       const customers = new Map(custs.map((c: Rec) => [c.id, c])), company = settings[0]?.company || 'Tasquill';
       const report: Rec[] = [];
       for (const p of people) {
@@ -186,24 +192,24 @@ Deno.serve(async (req) => {
             if (cur && cur.hash === h) continue;
             let res: Rec;
             if (cur?.id) {
-              try { res = await g(p.uid, p.c, 'PUT', `/calendars/primary/events/${encodeURIComponent(cur.id)}`, ev); changed++; }
-              catch (e) { if ((e as Rec).status !== 404 && (e as Rec).status !== 410) throw e; res = await g(p.uid, p.c, 'POST', '/calendars/primary/events', ev); made++; }
+              try { res = await g(co, p.uid, p.c, 'PUT', `/calendars/primary/events/${encodeURIComponent(cur.id)}`, ev); changed++; }
+              catch (e) { if ((e as Rec).status !== 404 && (e as Rec).status !== 410) throw e; res = await g(co, p.uid, p.c, 'POST', '/calendars/primary/events', ev); made++; }
             } else {
               // Otra sincronización pudo crearlo: se busca por la marca de Tasquill antes de crear uno nuevo.
-              const found = await g(p.uid, p.c, 'GET', `/calendars/primary/events?privateExtendedProperty=${encodeURIComponent('opsboss=' + k)}&maxResults=1&showDeleted=false`);
+              const found = await g(co, p.uid, p.c, 'GET', `/calendars/primary/events?privateExtendedProperty=${encodeURIComponent('opsboss=' + k)}&maxResults=1&showDeleted=false`);
               const ex = (found.items || [])[0];
-              if (ex) { res = await g(p.uid, p.c, 'PUT', `/calendars/primary/events/${encodeURIComponent(ex.id)}`, ev); changed++; }
-              else { res = await g(p.uid, p.c, 'POST', '/calendars/primary/events', ev); made++; }
+              if (ex) { res = await g(co, p.uid, p.c, 'PUT', `/calendars/primary/events/${encodeURIComponent(ex.id)}`, ev); changed++; }
+              else { res = await g(co, p.uid, p.c, 'POST', '/calendars/primary/events', ev); made++; }
             }
             map[k] = { id: res.id, hash: h, start: res.start?.dateTime ? new Date(res.start.dateTime).toISOString().replace('.000Z', 'Z') : '', end: res.end?.dateTime ? new Date(res.end.dateTime).toISOString().replace('.000Z', 'Z') : '' };
           }
-          for (const k of Object.keys(map)) if (!want[k]) { await g(p.uid, p.c, 'DELETE', `/calendars/primary/events/${encodeURIComponent(map[k].id)}`); delete map[k]; removed++; }
-          const fresh = (await cfgGet(p.uid)) || p.c;
-          await cfgSet(p.uid, { ...fresh, map, lastSync: new Date().toISOString(), lastError: '' });
+          for (const k of Object.keys(map)) if (!want[k]) { await g(co, p.uid, p.c, 'DELETE', `/calendars/primary/events/${encodeURIComponent(map[k].id)}`); delete map[k]; removed++; }
+          const fresh = (await cfgGet(co, p.uid)) || p.c;
+          await cfgSet(co, p.uid, { ...fresh, map, lastSync: new Date().toISOString(), lastError: '' });
           report.push({ name: p.name, made, changed, removed });
         } catch (e) {
-          const fresh = (await cfgGet(p.uid)) || p.c;
-          await cfgSet(p.uid, { ...fresh, lastError: String((e as Error).message || e).slice(0, 300) });
+          const fresh = (await cfgGet(co, p.uid)) || p.c;
+          await cfgSet(co, p.uid, { ...fresh, lastError: String((e as Error).message || e).slice(0, 300) });
           report.push({ name: p.name, error: String((e as Error).message || e) });
         }
       }

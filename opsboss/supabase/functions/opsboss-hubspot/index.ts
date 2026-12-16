@@ -5,13 +5,13 @@
 //                                          notas y tareas abiertas. Devuelve { next } hasta terminar.
 // Cada deal entra como lead en el pipeline copiado de HubSpot (clave "hs_<pipelineId>", etapas "hs_<stageId>"
 // o won/lost). IDs estables (hs-d-<id>, hs-c-<id>, hs-t-<id>): repetir la importación actualiza, no duplica.
-// Secreto (Supabase → Edge Functions → Secrets): HUBSPOT_TOKEN (Private App con lectura de contactos,
+// Token: el de cada empresa (Settings → Integrations) o, para la empresa principal, el secreto HUBSPOT_TOKEN (Private App con lectura de contactos,
 // empresas, deals, owners, notas y tareas). No escribe nada en HubSpot.
 
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
-const HS_TOKEN = Deno.env.get('HUBSPOT_TOKEN') ?? '';
+const HS_ENV_TOKEN = Deno.env.get('HUBSPOT_TOKEN') ?? '';
 const HS = 'https://api.hubapi.com';
 const H = { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json' };
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -29,56 +29,67 @@ const low = (s: unknown) => String(s ?? '').trim().toLowerCase();
 const strip = (h: unknown) => String(h ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\n{3,}/g, '\n\n').trim();
 const ymd = (s: unknown) => (s ? new Date(String(s)).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) : '');
 
-async function memberRole(auth: string | null) {
+async function whoami(auth: string | null) {
   if (!auth?.startsWith('Bearer ')) return null;
-  const r = await fetch(`${SB_URL}/rest/v1/rpc/opsboss_claim`, { method: 'POST', headers: { apikey: SB_ANON, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
-  return r.ok ? await r.json() : null;
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/opsboss_my_access`, { method: 'POST', headers: { apikey: SB_ANON, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
+  const a = r.ok ? await r.json() : null;
+  return a?.role && a?.company?.id ? { role: a.role as string, cid: a.company.id as string, home: !!a.company.home } : null;
 }
-async function rows(coll: string, filter = '', select = 'data') {
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?coll=eq.${coll}${filter}&select=${select}`, { headers: H });
-  return r.ok ? (await r.json()).map((x: Rec) => (select === 'data' ? x.data : x)) : [];
+// Token de HubSpot de la empresa (Settings → Integrations); la empresa principal puede usar el secreto HUBSPOT_TOKEN.
+async function tokenFor(me: { cid: string; home: boolean }) {
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?company_id=eq.${me.cid}&key=eq.hubspot&select=value`, { headers: H });
+  const [row] = r.ok ? await r.json() : [];
+  return String(row?.value?.token || (me.home ? HS_ENV_TOKEN : ''));
 }
-async function upsert(items: W[]) {
-  for (let i = 0; i < items.length; i += 200) {
-    const r = await fetch(`${SB_URL}/rest/v1/opsboss_records`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(items.slice(i, i + 200)) });
-    if (!r.ok) throw new Error('db ' + r.status + ' ' + (await r.text()));
+// Herramientas atadas a una empresa y a su token.
+function mk(company: string, HS_TOKEN: string) {
+  async function rows(coll: string, filter = '', select = 'data') {
+    const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?company_id=eq.${company}&coll=eq.${coll}${filter}&select=${select}`, { headers: H });
+    return r.ok ? (await r.json()).map((x: Rec) => (select === 'data' ? x.data : x)) : [];
   }
-}
-async function hs(path: string, body?: unknown): Promise<Rec> {
-  for (let tries = 0; ; tries++) {
-    const r = await fetch(HS + path, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${HS_TOKEN}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-    if (r.status === 429 && tries < 4) { await new Promise((ok) => setTimeout(ok, 1100 * (tries + 1))); continue; }
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(`HubSpot ${r.status}: ${d.message || d.category || ''}`);
-    return d;
+  async function upsert(items: W[]) {
+    for (let i = 0; i < items.length; i += 200) {
+      const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?on_conflict=company_id,coll,id`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(items.slice(i, i + 200).map((x) => ({ ...x, company_id: company }))) });
+      if (!r.ok) throw new Error('db ' + r.status + ' ' + (await r.text()));
+    }
   }
-}
-async function batchRead(type: string, ids: string[], properties: string[]) {
-  const out: Rec[] = [];
-  for (let i = 0; i < ids.length; i += 100) {
-    const part = ids.slice(i, i + 100); if (!part.length) continue;
-    const d = await hs(`/crm/v3/objects/${type}/batch/read`, { inputs: part.map((id) => ({ id })), properties });
-    out.push(...(d.results || []));
+  async function hs(path: string, body?: unknown): Promise<Rec> {
+    for (let tries = 0; ; tries++) {
+      const r = await fetch(HS + path, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${HS_TOKEN}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+      if (r.status === 429 && tries < 4) { await new Promise((ok) => setTimeout(ok, 1100 * (tries + 1))); continue; }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`HubSpot ${r.status}: ${d.message || d.category || ''}`);
+      return d;
+    }
   }
-  return out;
-}
-async function assoc(from: string, to: string, ids: string[]) {
-  const map = new Map<string, string[]>();
-  for (let i = 0; i < ids.length; i += 100) {
-    const part = ids.slice(i, i + 100); if (!part.length) continue;
-    const d = await hs(`/crm/v4/associations/${from}/${to}/batch/read`, { inputs: part.map((id) => ({ id })) });
-    for (const r of d.results || []) map.set(String(r.from.id), (r.to || []).map((t: Rec) => String(t.toObjectId)));
+  async function batchRead(type: string, ids: string[], properties: string[]) {
+    const out: Rec[] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const part = ids.slice(i, i + 100); if (!part.length) continue;
+      const d = await hs(`/crm/v3/objects/${type}/batch/read`, { inputs: part.map((id) => ({ id })), properties });
+      out.push(...(d.results || []));
+    }
+    return out;
   }
-  return map;
-}
-async function owners() {
-  const m = new Map<string, string>(); let after = '';
-  for (let i = 0; i < 10; i++) {
-    const d = await hs(`/crm/v3/owners?limit=100&archived=false${after ? '&after=' + after : ''}`);
-    for (const o of d.results || []) m.set(String(o.id), `${o.firstName || ''} ${o.lastName || ''}`.trim() || o.email || '');
-    after = d.paging?.next?.after || ''; if (!after) break;
+  async function assoc(from: string, to: string, ids: string[]) {
+    const map = new Map<string, string[]>();
+    for (let i = 0; i < ids.length; i += 100) {
+      const part = ids.slice(i, i + 100); if (!part.length) continue;
+      const d = await hs(`/crm/v4/associations/${from}/${to}/batch/read`, { inputs: part.map((id) => ({ id })) });
+      for (const r of d.results || []) map.set(String(r.from.id), (r.to || []).map((t: Rec) => String(t.toObjectId)));
+    }
+    return map;
   }
-  return m;
+  async function owners() {
+    const m = new Map<string, string>(); let after = '';
+    for (let i = 0; i < 10; i++) {
+      const d = await hs(`/crm/v3/owners?limit=100&archived=false${after ? '&after=' + after : ''}`);
+      for (const o of d.results || []) m.set(String(o.id), `${o.firstName || ''} ${o.lastName || ''}`.trim() || o.email || '');
+      after = d.paging?.next?.after || ''; if (!after) break;
+    }
+    return m;
+  }
+  return { rows, upsert, hs, batchRead, assoc, owners };
 }
 // Clave de etapa en Tasquill: la que quedó guardada en Settings → pipelines (hs_<stageId>, won o lost).
 function stageKeyMap(settings: Rec) {
@@ -90,14 +101,18 @@ function stageKeyMap(settings: Rec) {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
-    const role = await memberRole(req.headers.get('Authorization'));
-    if (!role) return json({ error: 'unauthorized' }, 401);
-    if (!['owner', 'admin'].includes(role)) return json({ error: 'forbidden', message: 'Only owner or admin can import from HubSpot.' }, 403);
+    const me = await whoami(req.headers.get('Authorization'));
+    if (!me) return json({ error: 'unauthorized' }, 401);
+    if (!['owner', 'admin'].includes(me.role)) return json({ error: 'forbidden', message: 'Only owner or admin can import from HubSpot.' }, 403);
     const body = await req.json().catch(() => ({}));
+    const HS_TOKEN = await tokenFor(me);
+    const { rows, upsert, hs, batchRead, assoc, owners } = mk(me.cid, HS_TOKEN);
+    // Los IDs de pipelines de HubSpot de abajo son de la empresa principal.
+    const skipPipes = me.home ? SKIP_PIPES : new Set<string>(), pipeDiv: Record<string, string> = me.home ? PIPE_DIV : {};
     const done = (await rows('leads', '&id=like.hs-d-*', 'id')).length;
     if (body.action === 'status') return json({ configured: !!HS_TOKEN, imported: done });
     if (body.action !== 'import') return json({ error: 'bad_action' }, 400);
-    if (!HS_TOKEN) return json({ error: 'not_configured', message: 'Add the HUBSPOT_TOKEN secret in Supabase first.' }, 400);
+    if (!HS_TOKEN) return json({ error: 'not_configured', message: 'Add your HubSpot private app token in Settings → Integrations first.' }, 400);
 
     const [settings] = await rows('settings', '&id=eq.main');
     const stageKey = stageKeyMap(settings);
@@ -108,7 +123,7 @@ Deno.serve(async (req) => {
     // Una página de deals.
     const props = ['dealname', 'amount', 'pipeline', 'dealstage', 'createdate', 'closedate', 'hs_lastmodifieddate', 'hubspot_owner_id', 'description', 'dealtype'];
     const page = await hs(`/crm/v3/objects/deals?limit=50&archived=false&properties=${props.join(',')}${body.after ? '&after=' + encodeURIComponent(body.after) : ''}`);
-    const deals = (page.results || []).filter((d: Rec) => !SKIP_PIPES.has(String(d.properties.pipeline)));
+    const deals = (page.results || []).filter((d: Rec) => !skipPipes.has(String(d.properties.pipeline)));
     const ids = deals.map((d: Rec) => String(d.id));
     const [dc, dco, dn, dt] = await Promise.all([assoc('deals', 'contacts', ids), assoc('deals', 'companies', ids), assoc('deals', 'notes', ids), assoc('deals', 'tasks', ids)]);
     const cIds = [...new Set([...dc.values()].flat())], coIds = [...new Set(ids.filter((id) => !(dc.get(id) || []).length).flatMap((id) => dco.get(id) || []))];
@@ -156,7 +171,7 @@ Deno.serve(async (req) => {
         .sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
       const id = 'hs-d-' + did, prev = existingLeads.get(id) as Rec | undefined;
       const lead: Rec = {
-        ...(prev || {}), id, customerId: cust.id, division: PIPE_DIV[String(p.pipeline)] ?? 'solar', title: p.dealname || 'HubSpot deal', value: Number(p.amount) || 0,
+        ...(prev || {}), id, customerId: cust.id, division: pipeDiv[String(p.pipeline)] ?? 'solar', title: p.dealname || 'HubSpot deal', value: Number(p.amount) || 0,
         pipeline: pipeKey, stage, stageAt: p.hs_lastmodifieddate || p.createdate, createdAt: p.createdate, closeDate: ymd(p.closedate), owner: techOf(String(p.hubspot_owner_id)),
         ownerName: ownerName.get(String(p.hubspot_owner_id)) || '', source: 'HubSpot', via: 'hubspot', hubspotId: did, wfFired: true,
         notes: strip(p.description), history: [...history, { ts: new Date().toISOString(), by: 'HubSpot import', text: `Imported from HubSpot (${p.dealtype || 'deal'})` }, ...((prev?.history || []).filter((h: Rec) => h.by !== 'HubSpot import' && !history.some((x) => x.ts === h.ts && x.text === h.text)))].slice(0, 120),

@@ -30,7 +30,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   await reload(); await p.waitForTimeout(5000);
   await p.evaluate(() => location.hash = '#/rebates'); await p.waitForTimeout(400);
   const v = await p.textContent('#view');
-  ok(/75 of ~60 days · late/.test(v) && /Owed to Nexis\$8,500/.test(v), 'late rebate shows 75 of ~60 days; $8,500 owed to Nexis');
+  ok(/75 of ~60 days · late/.test(v) && /Owed to us\$8,500/.test(v), 'late rebate shows 75 of ~60 days; $8,500 owed to Nexis');
   d = await DB(); hv = d.jobs.find(j => j.id === 'hv'); const ms = hv.rebates.find(x => x.program === 'ms_hp');
   ok(d.tasks.some(t => t.id === ms.fuTaskId && /Follow up on Mass Save heat pump rebate/.test(t.title)), 'automatic follow-up task for the late rebate');
   await p.evaluate(() => location.hash = '#/alerts'); await p.waitForTimeout(300);

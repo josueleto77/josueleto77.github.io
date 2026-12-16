@@ -1,9 +1,11 @@
 // Tasquill — envía la propuesta (estimado) al cliente por email, con la marca de la empresa y el link para firmar.
 // Proveedor: Resend (https://resend.com). Secretos en Supabase → Edge Functions → Secrets:
-//   RESEND_API_KEY (obligatorio) · EMAIL_FROM (opcional, p. ej. "Nexis Power <team@tasquill.com>").
+//   RESEND_API_KEY (obligatorio) · EMAIL_FROM (opcional, solo para la empresa principal, p. ej. "Nexis Power <team@tasquill.com>").
+// Las demás empresas envían como "<Empresa> <team@tasquill.com>" y las respuestas van al correo de quien envía.
 // El dominio del remitente debe estar verificado en Resend.
 // Acciones: status (¿está configurado?) · send (envía y devuelve el link del portal) ·
-//   invite (owner/admin: crea la invitación y le manda al usuario el email con su link para crear la contraseña).
+//   invite (owner/admin: crea la invitación y le manda al usuario el email con su link para crear la contraseña) ·
+//   company / reinvite (super-admin de Tasquill: crea una empresa nueva o reenvía el link a su dueño).
 // Autenticación: la sesión del usuario de Tasquill; técnicos y subcontratistas no envían propuestas.
 
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -32,8 +34,8 @@ async function rpc(name: string, auth: string, body: unknown = {}) {
   if (!r.ok) throw new Error(out?.message || `${name} ${r.status}`);
   return out;
 }
-async function record(coll: string, id: string) {
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?coll=eq.${encodeURIComponent(coll)}&id=eq.${encodeURIComponent(id)}&select=data`, { headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}` } });
+async function record(co: string, coll: string, id: string) {
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?company_id=eq.${co}&coll=eq.${encodeURIComponent(coll)}&id=eq.${encodeURIComponent(id)}&select=data`, { headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}` } });
   const [row] = r.ok ? await r.json() : [];
   return row?.data ?? null;
 }
@@ -41,7 +43,8 @@ async function caller(auth: string) {
   const r = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: SB_ANON, Authorization: auth } });
   return r.ok ? await r.json() : null;
 }
-const fromAddr = (s: Record<string, unknown>) => FROM_ENV || String(s?.emailFrom || '') || `${s?.company || 'Nexis Power'} <team@tasquill.com>`;
+const clean = (v: unknown) => String(v ?? '').replace(/[<>"\r\n,;]/g, '').trim().slice(0, 80);
+const fromAddr = (s: Record<string, unknown>, home: boolean) => (home && FROM_ENV) || `${clean(s?.company) || 'Tasquill'} <team@tasquill.com>`;
 
 function inviteHtml(o: { company: string; first: string; role: string; link: string; by: string; color: string; logo: string }) {
   const { company, first, role, link, by, color, logo } = o;
@@ -65,7 +68,7 @@ function emailHtml(o: { s: any; e: any; c: any; link: string; message: string; r
   const hex = (v: unknown, d: string) => /^#[0-9a-f]{3,8}$/i.test(String(v || '')) ? String(v) : d;
   const nx = hex(th ? th.accent : b.color, '#4f46e5'), dk = hex(th ? th.dark : b.color, '#14151c');
   const https = (u: unknown) => /^https:\/\/[^\s"'<>]+$/.test(String(u || '')) ? String(u) : '';
-  const logo = https(th ? th.logo : b.logo), brandName = (th && th.name) || s.company || 'Nexis Power', hero = https(pub?.hero);
+  const logo = https(th ? th.logo : b.logo), brandName = (th && th.name) || s.company || '', hero = https(pub?.hero);
   const rows = pub ? (pub.services || []).map((x: any) => [x.short || x.title, x.price]) : (e.options || []).map((x: any) => [x.name, (x.items || []).reduce((a: number, i: any) => a + num(i.qty) * num(i.price), 0)]);
   const total = pub ? pub.total : Math.max(0, ...rows.map((r: any) => num(r[1])));
   const line = (l: string, v: string, st = '') => `<tr><td style="padding:7px 0;border-bottom:1px solid #e6e9f0;font-size:14px;color:#334155;${st}">${l}</td><td style="padding:7px 0;border-bottom:1px solid #e6e9f0;font-size:14px;text-align:right;white-space:nowrap;${st}">${v}</td></tr>`;
@@ -90,7 +93,7 @@ ${hero ? `<tr><td style="padding:0;line-height:0"><img src="${esc(hero)}" alt=""
 <tr><td align="center" style="padding:20px 30px 8px"><a href="${esc(link)}" style="display:inline-block;background:${esc(nx)};color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:15px 34px;border-radius:12px">Review &amp; sign your proposal</a></td></tr>
 <tr><td align="center" style="padding:4px 30px 22px;font-size:12px;color:#64748b">Review every detail, then sign the agreement online in about a minute.<br>Or paste this link in your browser: <a href="${esc(link)}" style="color:#475569;word-break:break-all">${esc(link)}</a></td></tr>
 <tr><td style="padding:16px 30px;border-top:1px solid #e6e9f0;font-size:14px">${rep ? `${esc(rep)}<br>` : ''}<span style="color:#64748b">${esc(s.company || '')}${s.phone ? ' · ' + esc(s.phone) : ''}</span></td></tr>
-<tr><td style="background:#f6f8fb;padding:14px 30px;font-size:11.5px;color:#8a93a5">${esc(s.company || '')}${s.address ? ' · ' + esc(s.address) : ''}${s.license ? ' · ' + esc(s.license) : ''}<br>${esc(b.web || 'nexispower.com')} · Prepared for ${esc(c?.name || '')}</td></tr>
+<tr><td style="background:#f6f8fb;padding:14px 30px;font-size:11.5px;color:#8a93a5">${esc(s.company || '')}${s.address ? ' · ' + esc(s.address) : ''}${s.license ? ' · ' + esc(s.license) : ''}<br>${b.web || s.website ? esc(b.web || s.website) + ' · ' : ''}Prepared for ${esc(c?.name || '')}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 
@@ -100,12 +103,41 @@ Deno.serve(async (req) => {
   try {
     const auth = req.headers.get('Authorization') || '';
     if (!auth.startsWith('Bearer ')) return json({ error: 'unauthorized' }, 401);
-    const role = await rpc('opsboss_claim', auth).catch(() => null);
-    if (!role || role === 'sub' || role === 'tech') return json({ error: 'unauthorized' }, 401);
-    const s = (await record('settings', 'main')) || {};
+    const acc = await rpc('opsboss_my_access', auth).catch(() => null);
     const { action, ...p } = await req.json().catch(() => ({}));
 
-    if (action === 'status') return json({ ok: true, configured: !!RESEND, from: fromAddr(s) });
+    // Super-admin de Tasquill: crear empresa y mandar la invitación a su dueño.
+    if (action === 'company' || action === 'reinvite') {
+      if (!acc?.superadmin) return json({ error: 'unauthorized' }, 403);
+      const email = String(p.email || '').trim().toLowerCase(), ownerName = String(p.name || '').trim().slice(0, 120);
+      if (!EMAIL.test(email)) return json({ error: 'bad_email' }, 400);
+      const base = APP_BASES.includes(String(p.base || '')) ? String(p.base) : APP_BASES[0];
+      let token = '', company = '', id = '';
+      if (action === 'company') {
+        const out = await rpc('opsboss_admin_create_company', auth, { p_name: String(p.company || ''), p_owner_email: email, p_owner_name: ownerName || null });
+        token = out.token; id = out.id; company = String(p.company || '').trim();
+      } else {
+        const out = await rpc('opsboss_admin_reinvite', auth, { p_company: String(p.companyId || ''), p_email: email });
+        token = out.token; id = String(p.companyId); company = String(out.name || '');
+      }
+      const link = `${base}?invite=${token}`;
+      if (!RESEND) return json({ ok: false, error: 'not_configured', id, link });
+      const u = await caller(auth), first = ownerName.split(/\s+/)[0] || 'there';
+      const text = `Hi ${first},\n\nYour company ${company} now has its own Tasquill workspace, and you are its owner.\nOpen this link, choose your password and your account opens right away:\n${link}\n\nFrom there you can add your logo, invite your team and set up your pipelines and workflows.\nThe link is personal, works once and expires in 14 days.`;
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: 'Tasquill <team@tasquill.com>', to: [email], reply_to: u?.email || undefined, subject: `${company}: your Tasquill workspace is ready`, html: inviteHtml({ company, first, role: 'Owner', link, by: '', color: '#4f46e5', logo: '' }), text }),
+      });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ ok: false, error: 'provider', message: out?.message || `Resend ${r.status}`, id, link });
+      return json({ ok: true, id, link, to: email });
+    }
+
+    const role = acc?.role, co = acc?.company?.id, home = !!acc?.company?.home;
+    if (!role || !co || role === 'sub' || role === 'tech') return json({ error: 'unauthorized' }, 401);
+    const s = (await record(co, 'settings', 'main')) || {};
+
+    if (action === 'status') return json({ ok: true, configured: !!RESEND, from: fromAddr(s, home) });
 
     if (action === 'invite') {
       if (!['owner', 'admin'].includes(role)) return json({ error: 'unauthorized' }, 403);
@@ -116,14 +148,14 @@ Deno.serve(async (req) => {
       const token = await rpc('opsboss_invite_create', auth, { p_email: email, p_role: r0, p_name: name || null });
       const link = `${base}?invite=${token}`;
       if (!RESEND) return json({ ok: false, error: 'not_configured', link });
-      const u = await caller(auth), company = String(s.company || 'Nexis Power');
+      const u = await caller(auth), company = String(s.company || acc?.company?.name || 'your company');
       const hex = /^#[0-9a-f]{3,8}$/i.test(String(s.brandColor || s.color || '')) ? String(s.brandColor || s.color) : '#4f46e5';
       const logo = /^https:\/\/[^\s"'<>]+$/.test(String(s.logo || '')) ? String(s.logo) : '';
       const by = String(u?.user_metadata?.name || '').slice(0, 80), first = (name.split(/\s+/)[0] || 'there'), roleName = ROLE_NAMES[r0] || r0;
       const text = `Hi ${first},\n\n${by ? by + ' invited you' : 'You’re invited'} to join ${company} on Tasquill as ${roleName}.\nOpen this link, choose your password and your account opens right away:\n${link}\n\nThe link is personal, works once and expires in 14 days.`;
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: fromAddr(s), to: [email], reply_to: u?.email || s.email || undefined, subject: `${company}: create your Tasquill password`, html: inviteHtml({ company, first, role: roleName, link, by, color: hex, logo }), text }),
+        body: JSON.stringify({ from: fromAddr(s, home), to: [email], reply_to: u?.email || s.email || undefined, subject: `${company}: create your Tasquill password`, html: inviteHtml({ company, first, role: roleName, link, by, color: hex, logo }), text }),
       });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) return json({ ok: false, error: 'provider', message: out?.message || `Resend ${r.status}`, link });
@@ -136,25 +168,25 @@ Deno.serve(async (req) => {
       if (!to.length || to.length > 3 || cc.length > 3 || ![...to, ...cc].every((x) => EMAIL.test(x))) return json({ error: 'bad_email' }, 400);
       const base = String(p.base || '');
       if (!/^https:\/\/[^\s"'<>]+\/portal\.html$/.test(base)) return json({ error: 'bad_base' }, 400);
-      const e = await record('estimates', String(p.estimateId || ''));
+      const e = await record(co, 'estimates', String(p.estimateId || ''));
       if (!e) return json({ error: 'missing' }, 404);
       if (['declined'].includes(e.status)) return json({ error: 'closed' }, 400);
-      const c = await record('customers', String(e.customerId || ''));
+      const c = await record(co, 'customers', String(e.customerId || ''));
       const token = await rpc('opsboss_portal_link', auth, { p_kind: 'estimate', p_id: e.id });
       const link = `${base}?t=${token}`;
       const u = await caller(auth);
       const rep = String(p.repName || '').slice(0, 80);
-      const subject = String(p.subject || `Your proposal from ${s.company || 'Nexis Power'}`).slice(0, 200);
+      const subject = String(p.subject || `Your proposal from ${s.company || 'us'}`).slice(0, 200);
       const message = String(p.message || '').slice(0, 5000);
       const html = emailHtml({ s, e, c, link, message, rep });
       const text = `${message}\n\nReview and sign your proposal: ${link}\n\n${rep ? rep + '\n' : ''}${s.company || ''} ${s.phone || ''}`;
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: fromAddr(s), to, cc: cc.length ? cc : undefined, reply_to: u?.email || s.email || undefined, subject, html, text }),
+        body: JSON.stringify({ from: fromAddr(s, home), to, cc: cc.length ? cc : undefined, reply_to: u?.email || s.email || undefined, subject, html, text }),
       });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) return json({ error: 'provider', message: out?.message || `Resend ${r.status}` }, 502);
-      return json({ ok: true, id: out.id, link, to, from: fromAddr(s) });
+      return json({ ok: true, id: out.id, link, to, from: fromAddr(s, home) });
     }
     return json({ error: 'action' }, 400);
   } catch (err) {

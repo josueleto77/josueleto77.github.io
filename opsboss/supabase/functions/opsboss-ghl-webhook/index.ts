@@ -25,13 +25,14 @@ const list = (s: unknown) => String(s ?? '').split(/[,\n]/).map((x) => x.trim().
 type Rec = Record<string, any>;
 type W = { coll: string; id: string; data: unknown };
 
-async function rows(coll: string, filter = '') {
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?coll=eq.${coll}${filter}&select=data`, { headers: H });
+// Todo se lee y escribe dentro de la empresa dueña de la clave del webhook.
+async function rowsC(cid: string, coll: string, filter = '') {
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?company_id=eq.${cid}&coll=eq.${coll}${filter}&select=data`, { headers: H });
   return r.ok ? (await r.json()).map((x: { data: unknown }) => x.data) : [];
 }
-async function upsert(items: W[]) {
+async function upsertC(cid: string, items: W[]) {
   if (!items.length) return;
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_records`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(items) });
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?on_conflict=company_id,coll,id`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(items.map((x) => ({ ...x, company_id: cid }))) });
   if (!r.ok) throw new Error('db ' + r.status + ' ' + (await r.text()));
 }
 const pick = (o: Rec, ...keys: string[]) => { for (const k of keys) { const v = k.split('.').reduce((a: any, x) => (a == null ? a : a[x]), o); if (v != null && v !== '' && typeof v !== 'object') return v; } return ''; };
@@ -76,9 +77,13 @@ Deno.serve(async (req) => {
   const url = new URL(req.url);
   const key = url.searchParams.get('key') ?? '';
   const event = url.searchParams.get('event') ?? 'lead';
-  const cfgR = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?key=eq.ghl&select=value`, { headers: H });
+  if (!key || key.length < 16) return ok({ error: 'unauthorized' }, 401);
+  const cfgR = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?key=eq.ghl&value->>webhookKey=eq.${encodeURIComponent(key)}&select=company_id,value,opsboss_companies(status)`, { headers: H });
   const [cfg] = cfgR.ok ? await cfgR.json() : [];
-  if (!key || key !== cfg?.value?.webhookKey) return ok({ error: 'unauthorized' }, 401);
+  if (!cfg || key !== cfg.value?.webhookKey || cfg.opsboss_companies?.status !== 'active') return ok({ error: 'unauthorized' }, 401);
+  const cid: string = cfg.company_id;
+  const rows = (coll: string, filter = '') => rowsC(cid, coll, filter);
+  const upsert = (items: W[]) => upsertC(cid, items);
 
   const raw = await req.text();
   let b: Rec = {};

@@ -27,7 +27,7 @@ function itemsTable(items) {
 }
 function header() {
   const c = data.company, cu = data.customer;
-  return `<div class="ptop"><div style="display:flex;gap:12px;align-items:center"><div class="logo" style="width:44px;height:44px;font-size:22px">${esc(String(c.name || '').trim().charAt(0).toUpperCase())}</div><div><div class="b" style="font-size:18px">${esc(c.name)}</div><div class="muted small">${esc(c.phone)} · ${esc(c.email)}</div></div></div><button class="btn sm noprint" onclick="window.print()">⎙ Print / PDF</button></div>
+  return `<div class="ptop"><div style="display:flex;gap:12px;align-items:center">${/^https:\/\/[^\s"'<>]+$/.test(c.logo || '') ? `<img src="${esc(c.logo)}" alt="${esc(c.name)}" style="max-height:48px;max-width:180px;display:block">` : `<div class="logo" style="width:44px;height:44px;font-size:22px${/^#[0-9a-f]{6}$/i.test(c.color || '') ? ';background:' + c.color : ''}">${esc(String(c.name || '').trim().charAt(0).toUpperCase())}</div>`}<div><div class="b" style="font-size:18px">${esc(c.name)}</div><div class="muted small">${esc(c.phone)} · ${esc(c.email)}</div></div></div><button class="btn sm noprint" onclick="window.print()">⎙ Print / PDF</button></div>
   <div class="pcard" style="padding:16px 24px"><div class="small muted">Prepared for</div><div class="b">${esc(cu.name)}</div><div class="small muted">${esc([cu.address, cu.city, cu.zip].filter(Boolean).join(', '))}</div></div>`;
 }
 function footer() { const c = data.company; return `<p class="small muted" style="text-align:center;margin-top:24px">${esc(c.name)} · ${esc(c.address || '')} · ${esc(c.license || '')}<br>${esc(c.terms || '')}</p>`; }

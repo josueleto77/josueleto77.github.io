@@ -288,7 +288,7 @@ const TRADES = [['solar_elec', 'Solar electrician', 'solar'], ['hvac_elec', 'HVA
 const tradeName = k => (TRADES.find(t => t[0] === k) || [])[1] || '';
 // Rol "base" para tableros y listas: los roles nuevos se comportan como uno existente.
 const ROLE_PERSONA = { ops_manager: 'ops', scheduler: 'ops', sales_manager: 'sales', marketing: 'sales' };
-const cloud = { on: false, sb: null, user: null, role: null, shadow: new Map(), timer: null, busy: false, again: false, pendingRender: false };
+const cloud = { on: false, sb: null, user: null, role: null, company: null, superadmin: false, shadow: new Map(), timer: null, busy: false, again: false, pendingRender: false };
 const canon = v => JSON.stringify(v, (k, val) => val && typeof val === 'object' && !Array.isArray(val) ? Object.keys(val).sort().reduce((o, key) => (o[key] = val[key], o), {}) : val);
 const SEP = '\u0001';
 const PRIVATE_SETTINGS = ['commRules', 'techRates', 'repPlans'];
@@ -316,11 +316,11 @@ async function sync() {
     for (const k of cloud.shadow.keys()) if (!cur.has(k)) { const [coll, id] = k.split(SEP); (dels[coll] = dels[coll] || []).push(id); }
     for (let i = 0; i < ups.length; i += 200) {
       const chunk = ups.slice(i, i + 200);
-      const { error } = await cloud.sb.from(TABLE).upsert(chunk.map(({ coll, id, data }) => ({ coll, id, data })));
+      const { error } = await cloud.sb.from(TABLE).upsert(chunk.map(({ coll, id, data }) => withCo({ coll, id, data })));
       if (error) {
         if (!permErr(error)) throw error;
         for (const u of chunk) {
-          const { error: e1 } = await cloud.sb.from(TABLE).upsert([{ coll: u.coll, id: u.id, data: u.data }]);
+          const { error: e1 } = await cloud.sb.from(TABLE).upsert([withCo({ coll: u.coll, id: u.id, data: u.data })]);
           if (e1 && !permErr(e1)) throw e1;
           cloud.shadow.set(u._k, u._v); if (e1) rejected.push(u);
         }
@@ -329,7 +329,7 @@ async function sync() {
     }
     for (const [coll, ids] of Object.entries(dels)) for (let i = 0; i < ids.length; i += 200) {
       const part = ids.slice(i, i + 200);
-      const { error } = await cloud.sb.from(TABLE).delete().eq('coll', coll).in('id', part);
+      const { error } = await coEq(cloud.sb.from(TABLE).delete()).eq('coll', coll).in('id', part);
       if (error) throw error;
       part.forEach(id => cloud.shadow.delete(coll + SEP + id));
     }
@@ -344,6 +344,12 @@ async function sync() {
     if (cloud.again) { cloud.again = false; sync(); }
   }
 }
+// Empresa activa: cada fila lleva su company_id y los archivos de otras empresas van en una carpeta con su id.
+const withCo = r => (cloud.company ? { company_id: cloud.company.id, ...r } : r);
+const coEq = q => (cloud.company ? q.eq('company_id', cloud.company.id) : q);
+const cpath = p => (cloud.on && cloud.company && !cloud.company.home ? cloud.company.id + '/' : '') + p;
+// Textos de ejemplo escritos para la empresa principal: en otras empresas llevan su propio nombre.
+const coSwap = v => { const n = cloud.on && cloud.company && !cloud.company.home && db && db.settings ? String(db.settings.company || 'Contractor') : ''; if (!n) return v; return JSON.parse(JSON.stringify(v).replace(/Nexis Power/g, n.replace(/["\\]/g, '')).replace(/nexispower\.com/g, String(db.settings.website || '').replace(/["\\]/g, ''))); };
 const permErr = e => e && (e.code === '42501' || /row-level security|permission denied|not allowed/i.test(e.message || ''));
 // El servidor rechazó cambios que este rol no puede hacer: se avisa y se recarga la versión del servidor.
 async function rejectedRows(list) {
@@ -409,7 +415,7 @@ function remoteRenderNow() {
 function subscribe() {
   if (cloud.channel) cloud.sb.removeChannel(cloud.channel);
   cloud.channel = cloud.sb.channel('opsboss-records')
-    .on('postgres_changes', { event: '*', schema: 'public', table: TABLE }, applyRemote)
+    .on('postgres_changes', { event: '*', schema: 'public', table: TABLE, ...(cloud.company ? { filter: 'company_id=eq.' + cloud.company.id } : {}) }, applyRemote)
     .subscribe(st => { if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') setSync('error', 'Live updates disconnected; reload to see teammates’ changes.'); });
 }
 
@@ -501,7 +507,7 @@ const NAV = [
   ['sec', 'Operations'], ['mywork', '★', 'My Work'], ['alerts', '🔔', 'Alerts'], ['dashboard', '◧', 'Dashboard'], ['boards', '▥', 'Team dashboards'], ['tasks', '☑', 'Tasks'], ['field', '📱', 'Field work orders'], ['schedule', '▦', 'Schedule & Dispatch'], ['pipeline', '⇶', 'Pipelines'], ['customers', '☺', 'Customers'],
   ['sec', 'Sales & Jobs'], ['quote', '✦', 'Proposal builder'], ['estimates', '✎', 'Estimates'], ['jobs', '⚒', 'Projects'], ['mycomm', '$', 'My commissions'], ['invoices', '$', 'Invoices & Payments'], ['plans', '↻', 'Memberships'], ['service', '🛠', 'Service & warranties'],
   ['sec', 'Projects'], ['permits', '⚑', 'Permits & Inspections'], ['rebates', '🏷', 'Rebates & incentives'], ['tools', '∑', 'Calculators'],
-  ['sec', 'Business'], ['finance', '◔', 'Finance'], ['accounting', '⚖', 'Accounting (QuickBooks)'], ['exceptions', '⚠', 'Exceptions'], ['purchasing', '⛟', 'Purchasing & Bills'], ['commissions', '%', 'Commissions'], ['workflows', '⚡', 'Workflows'], ['runs', '⟳', 'Automation log'], ['audit', '🛡', 'Audit log'], ['reports', '▤', 'Reports'], ['pricebook', '☰', 'Price Book'], ['team', '◎', 'Team'], ['setup', '✓', 'Setup'], ['settings', '⚙', 'Settings'],
+  ['sec', 'Business'], ['finance', '◔', 'Finance'], ['accounting', '⚖', 'Accounting (QuickBooks)'], ['exceptions', '⚠', 'Exceptions'], ['purchasing', '⛟', 'Purchasing & Bills'], ['commissions', '%', 'Commissions'], ['workflows', '⚡', 'Workflows'], ['companies', '🏢', 'Companies'], ['runs', '⟳', 'Automation log'], ['audit', '🛡', 'Audit log'], ['reports', '▤', 'Reports'], ['pricebook', '☰', 'Price Book'], ['team', '◎', 'Team'], ['setup', '✓', 'Setup'], ['settings', '⚙', 'Settings'],
 ];
 const ROUTES = {};
 // Páginas por rol (el servidor aplica los mismos límites a los datos).
@@ -517,7 +523,7 @@ const ROLE_DENY = {
   ops: ['accounting', 'commissions', 'audit'], purchasing: ['accounting', 'commissions', 'audit'],
   ops_manager: ['accounting', 'commissions', 'audit'],
 };
-const routeAllowed = r => { if (r === 'mydocs') return !cloud.on || ['tech', 'sub'].includes(cloud.role); if (r === 'compdocs') return !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'finance'].includes(cloud.role); if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
+const routeAllowed = r => { if (r === 'companies') return cloud.on && cloud.superadmin; if (r === 'mydocs') return !cloud.on || ['tech', 'sub'].includes(cloud.role); if (r === 'compdocs') return !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'finance'].includes(cloud.role); if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
 function render() {
   leadTaskIdx = null;
   const [route, id] = (location.hash.slice(2).split('?')[0] || 'home').split('/');
@@ -1080,7 +1086,7 @@ async function savePhoto(j, req, file, pack) {
   pack = pack || (PHOTO_PACKS[j.division] ? j.division : 'solar');
   const shot = { id: uid(), pack, reqId: req.id, label: req.label, takenAt: iso(when), by: cloud.user ? cloud.user.email : 'local' };
   if (cloud.on) {
-    const path = `jobs/${j.id}/${pack}-${req.id}-${shot.id}.jpg`;
+    const path = cpath(`jobs/${j.id}/${pack}-${req.id}-${shot.id}.jpg`);
     shot.path = path;
     let err = null;
     if (navigator.onLine === false) err = new Error('offline');
@@ -1323,7 +1329,7 @@ function projSpecs(j) {
   return `<div class="grid g2"><div class="card"><div class="card-h"><h3>${DIV[j.division] ? DIV[j.division].name : ''} specs</h3></div><div class="card-b form">${fields.map(([k, l, t]) => `<label class="f">${l}<input class="inp" ${t === 'number' ? 'type="number" step="any"' : ''} data-act-input="projSpec" data-id="${j.id}" data-k="${k}" value="${esc(s[k] ?? '')}"></label>`).join('') || '<div class="muted">No fields for this service.</div>'}</div></div>
   <div class="card"><div class="card-h"><h3>Financing & payer</h3></div><div class="card-b form" style="grid-template-columns:1fr">
     <label class="f">Mode<select class="inp" data-act-input="projFinancing" data-id="${j.id}" data-k="mode">${FIN_MODES.map(([k, v]) => `<option value="${k}" ${fz.mode === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-    <label class="f">Who pays Nexis (financier / customer / program)<input class="inp" data-act-input="projFinancing" data-id="${j.id}" data-k="payer" value="${esc(fz.payer || '')}"></label>
+    <label class="f">Who pays us (financier / customer / program)<input class="inp" data-act-input="projFinancing" data-id="${j.id}" data-k="payer" value="${esc(fz.payer || '')}"></label>
     <label class="f">Documents that release each disbursement<textarea class="inp" data-act-input="projFinancing" data-id="${j.id}" data-k="release" placeholder="e.g. M1 40% at signed contract + permit · M2 50% at install photos · M3 10% at PTO">${esc(fz.release || '')}</textarea></label>
     <label class="f">Property<select class="inp" data-act-input="projProp" data-id="${j.id}"><option value="">Customer address</option>${(cust(j.customerId).properties || []).map(p => `<option value="${p.id}" ${j.propertyId === p.id ? 'selected' : ''}>${esc(p.label || p.address)}</option>`).join('')}</select></label>
     <label class="f">Expected install<input class="inp" type="date" data-act-input="projField" data-id="${j.id}" data-k="expectedInstall" value="${esc(j.expectedInstall || '')}"></label>
@@ -1768,7 +1774,7 @@ ROUTES['job:after'] = async id => {
 };
 const canEditSettings = () => !cloud.on || ['owner', 'admin', 'finance'].includes(cloud.role);
 ROUTES['settings:after'] = async () => {
-  hubspotStatus(); gcalStatus();
+  hubspotStatus(); gcalStatus(); keysLoad();
   { const q = new URLSearchParams(location.hash.split('?')[1] || ''); if (q.get('gcal')) { const okc = q.get('gcal') === 'connected'; toast(okc ? 'Google Calendar connected ✓ — copying your projects' : 'Google Calendar: ' + q.get('gcal')); history.replaceState(null, '', location.pathname + location.search + '#/settings'); if (okc) { gcalState = null; gcalSoon(500); setTimeout(() => gcalStatus(true), 6000); } } }
   if (!canEditSettings()) { $$('#view [data-act-input]').forEach(el => { if (el.dataset.actInput !== 'memberRole') el.disabled = true; }); const h = $('#view .page-head'); if (h && !$('#roNote')) h.insertAdjacentHTML('afterend', `<div class="auth-msg mb" id="roNote">Settings are read-only for your role (${esc(ROLE_LABEL[cloud.role] || cloud.role)}). Owner, admin and finance can change them.</div>`); }
   const box = $('#acl'); if (!box) return;
@@ -1780,7 +1786,7 @@ ROUTES['settings:after'] = async () => {
   const roles = Object.entries(ROLE_LABEL).filter(([k]) => k !== 'owner' || cloud.role === 'owner');
   box.innerHTML = `${mem.map(m => `<div class="list-item"><span class="avatar" style="background:#6366f1">${initials(m.name || m.email)}</span><div style="flex:1;min-width:0"><div class="b">${esc(m.name || '')}</div><div class="small muted">${esc(m.email)}</div></div>${canAdmin() && m.user_id !== cloud.user.id && (m.role !== 'owner' || cloud.role === 'owner') ? `<select class="inp" style="width:auto;padding:5px 8px" data-act-input="memberRole" data-id="${m.user_id}">${roles.map(([k, v]) => `<option value="${k}" ${m.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn ghost sm danger" data-act="removeMember" data-id="${m.user_id}" title="Remove access">✕</button>` : `<span class="pill">${ROLE_LABEL[m.role]}</span>`}</div>`).join('')}
   ${canAdmin() ? `${(inv.data || []).map(i => `<div class="list-item"><span class="pill warn">Invited</span><div style="flex:1;min-width:0" class="small">${esc(i.name ? i.name + ' · ' : '')}${esc(i.email)} · ${ROLE_LABEL[i.role]}${i.expires_at && new Date(i.expires_at) < new Date() ? ' · <span class="down">link expired</span>' : ''}</div><button class="btn sm" data-act="inviteLink" data-email="${esc(i.email)}" data-role="${esc(i.role)}" data-name="${esc(i.name || '')}">✉ Resend invite</button><button class="btn ghost sm danger" data-act="removeInvite" data-email="${esc(i.email)}">✕</button></div>`).join('')}
-  <form class="row mt" id="inviteForm"><input class="inp" name="name" placeholder="Name" style="flex:1;min-width:140px"><input class="inp" type="email" name="email" required placeholder="email@nexispower.com" style="flex:1;min-width:180px"><select class="inp" name="role" style="width:auto">${roles.map(([k, v]) => `<option value="${k}" ${k === 'office' ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn primary">Invite</button></form>
+  <form class="row mt" id="inviteForm"><input class="inp" name="name" placeholder="Name" style="flex:1;min-width:140px"><input class="inp" type="email" name="email" required placeholder="email@company.com" style="flex:1;min-width:180px"><select class="inp" name="role" style="width:auto">${roles.map(([k, v]) => `<option value="${k}" ${k === 'office' ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn primary">Invite</button></form>
   <p class="small muted">You’ll get a personal invite link to send by text or email. They open it, choose a password and they’re in — no email verification. Links expire in 14 days.</p>` : ''}`;
   cloud.aclHtml = box.innerHTML;
   const f = $('#inviteForm');
@@ -1791,12 +1797,14 @@ ROUTES.settings = () => {
   const f = (k, l, type = 'text', step) => `<label class="f">${l}<input class="inp" type="${type}" ${step ? `step="${step}"` : ''} data-act-input="setting" data-k="${k}" value="${esc(s[k])}"></label>`;
   return head('Settings', 'Company info, tax, financing and backups') + `
   <div class="grid g2">
-    <div class="card"><div class="card-h"><h3>Company</h3></div><div class="card-b form">${f('company', 'Business name')}${f('license', 'Licenses')}${f('phone', 'Phone')}${f('email', 'Email', 'email')}<div class="full">${f('address', 'Address')}</div><label class="f full">Terms on documents<textarea class="inp" data-act-input="setting" data-k="terms">${esc(s.terms)}</textarea></label></div></div>
+    <div class="card"><div class="card-h"><h3>Company</h3>${cloud.on && cloud.company && !cloud.company.home ? '<span class="pill brand">Your Tasquill workspace</span>' : ''}</div><div class="card-b form">
+      <div class="qb-ph full"><div class="th">${/^https:\/\//.test(s.logo || '') ? `<img src="${esc(s.logo)}" alt="">` : '<span>No logo</span>'}</div><div class="bd"><b>Logo</b><span class="small muted">Shown in the customer portal, proposals and emails. PNG with a transparent background works best.</span><div class="row">${canAdmin() || !cloud.on ? upBtn('company.logo') : ''}${s.logo && canAdmin() ? '<button class="btn sm ghost" data-act="coLogoDel">Remove</button>' : ''}</div></div></div>
+      ${f('company', 'Business name')}${f('license', 'Licenses')}${f('phone', 'Phone')}${f('email', 'Email', 'email')}${f('website', 'Website')}<label class="f">Brand color<input class="inp" type="color" data-act-input="setting" data-k="brandColor" value="${esc(/^#[0-9a-f]{6}$/i.test(s.brandColor || '') ? s.brandColor : '#4f46e5')}"></label><div class="full">${f('address', 'Address')}</div><label class="f full">Terms on documents<textarea class="inp" data-act-input="setting" data-k="terms">${esc(s.terms)}</textarea></label></div></div>
     <div>
       <div class="card mb"><div class="card-h"><h3>Customer portal & online payments</h3></div><div class="card-b">
         <label class="check"><input type="checkbox" data-act-input="settingBool" data-k="paymentsEnabled" ${s.paymentsEnabled ? 'checked' : ''}><span><b>Accept card / ACH payments (Stripe)</b> in the portal</span></label>
-        <p class="small muted">Requires a one-time Stripe setup (see the Tasquill README). When off, customers can still view, sign and approve; they just won’t see the Pay button.</p>
-        <label class="f">Other payment methods (shown in the portal)<textarea class="inp" data-act-input="setting" data-k="payInstructions" placeholder="e.g. Zelle: payments@nexispower.com · Checks payable to Nexis Power">${esc(s.payInstructions || '')}</textarea></label>
+        <p class="small muted">Needs your Stripe keys (below, in <b>Integration keys</b>). When off, customers can still view, sign and approve; they just won’t see the Pay button.</p>
+        <label class="f">Other payment methods (shown in the portal)<textarea class="inp" data-act-input="setting" data-k="payInstructions" placeholder="e.g. Zelle: payments@yourcompany.com · Checks payable to ${esc(s.company || 'your company')}">${esc(s.payInstructions || '')}</textarea></label>
       </div></div>
       <div class="card mb"><div class="card-h"><h3>📷 Required photos</h3></div><div class="card-b"><p class="small muted">One photo per line. Start a line with <code>?</code> to make it optional. Jobs can’t be completed until every required photo is taken. Adjust to your financier’s checklist (PPA / lease / loan).</p>
         ${['survey', 'solar', 'hvac', 'roofing'].map(k => `<label class="f mt">${PHOTO_PACKS[k]}<textarea class="inp" style="min-height:${k === 'roofing' ? 70 : 150}px;font-size:12.5px" data-act-input="photoReqs" data-k="${k}" ${canAdmin() ? '' : 'disabled'} placeholder="${k === 'roofing' ? 'No checklist yet — add lines to enable one' : ''}">${esc(((db.settings.photoReqs && db.settings.photoReqs[k]) || PHOTO_DEFAULTS[k] || []).join('\n'))}</textarea></label>`).join('')}
@@ -1810,6 +1818,7 @@ ROUTES.settings = () => {
         ${cloud.ghl && cloud.ghl.webhookKey ? `<details class="mt"><summary class="b small">Webhook URLs for HighLevel workflows</summary><p class="small muted">In HighLevel, add a <b>Webhook</b> action (method POST) to a workflow and paste the URL for that event:</p>${[['lead', 'New lead → Marketing Leads · Warm Leads (trigger: Contact Created / Form Submitted)'], ['reply', 'Customer replied → task to reply (trigger: Customer Replied)'], ['call', 'Call logged → activity, task if missed (trigger: Call Status)']].map(([ev, label]) => `<label class="f mt">${label}<input class="inp" readonly onclick="this.select()" value="${esc(CFG.url + '/functions/v1/opsboss-ghl-webhook?event=' + ev + '&key=' + cloud.ghl.webhookKey)}"></label>`).join('')}<p class="small muted mt">Optional: add <code>&division=solar</code>, <code>roofing</code> or <code>hvac</code> to the lead URL so leads land in the right division.</p></details>` : ''}`
         : `<p class="small muted">${ghlOn() ? 'Messages and calls sync with HighLevel.' : 'Ask an admin to connect HighLevel.'}</p>`}
       </div></div>` : ''}
+      ${cloud.on && canAdmin() ? '<div class="card mt"><div class="card-h"><h3>🔑 Integration keys</h3></div><div class="card-b" id="keysBox"><span class="muted small">Loading…</span></div></div>' : ''}
       ${p3SettingsCards()}${p4SettingsCard()}${gcalCard()}${aiSettingsCard()}${hubspotSettingsCard()}
       <div class="card mt"><div class="card-h"><h3>Data & backup</h3></div><div class="card-b"><p class="small muted">${cloud.on ? 'Data is stored in Supabase and shared live with your team. Export a backup from time to time.' : 'Local mode: data is stored only in this browser. Export backups often.'}</p><div class="row"><button class="btn" data-act="exportJson">⇩ Export backup (JSON)</button>${canAdmin() ? `<label class="btn">⇧ Import backup<input type="file" accept="application/json" hidden data-act-input="importJson"></label><button class="btn danger" data-act="resetDemo">Reset demo data</button><button class="btn danger" data-act="wipe">Start blank</button>` : ''}</div></div></div>
       ${cloud.on ? `<div class="card mt"><div class="card-h"><h3>Team & access</h3><span class="pill brand">Your role: ${ROLE_LABEL[cloud.role] || cloud.role}</span></div><div class="card-b" id="acl"><span class="muted small">Loading…</span></div></div>` : ''}
@@ -2355,7 +2364,7 @@ async function joinScreen(token) {
   const { data: inv, error } = await cloud.sb.rpc('opsboss_invite_info', { p_token: token });
   const clearUrl = () => history.replaceState(null, '', location.pathname + location.hash);
   if (error || !inv || inv.error) { clearUrl(); authScreen('login', 'This invite link is invalid, already used or expired. Ask your admin for a new one — or sign in if you already joined.'); return; }
-  el.innerHTML = `<div class="auth-card">${logo}<h1>Join ${esc(db && db.settings ? db.settings.company : 'Tasquill')}</h1><p>You’re invited as <b>${ROLE_LABEL[inv.role] || inv.role}</b>.</p><form id="jForm">
+  el.innerHTML = `<div class="auth-card">${logo}<h1>Join ${esc(inv.company || 'Tasquill')}</h1><p>You’re invited as <b>${ROLE_LABEL[inv.role] || inv.role}</b>.</p><form id="jForm">
     <label class="f">Email<input value="${esc(inv.email)}" disabled></label>
     <label class="f">Your name<input name="name" autocomplete="name" required value="${esc(inv.name || '')}"></label>
     <label class="f">Choose a password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label>
@@ -2453,19 +2462,31 @@ async function enter(user) {
     if (error) { authScreen('setup', esc(error.message)); return; }
     if (!role) { authScreen('noaccess'); return; }
     cloud.role = role;
-    try { const { data: acc } = await cloud.sb.rpc('opsboss_my_access'); cloud.perms = (acc && acc.perms) || null; cloud.techId = (acc && acc.techId) || ''; } catch (e) { cloud.perms = null; }
+    try { const { data: acc } = await cloud.sb.rpc('opsboss_my_access'); cloud.perms = (acc && acc.perms) || null; cloud.techId = (acc && acc.techId) || ''; cloud.company = (acc && acc.company) || null; cloud.superadmin = !!(acc && acc.superadmin); } catch (e) { cloud.perms = null; }
     await ghlLoadConfig();
     const { d, count } = await cloudLoad();
     db = d; migrateComp(db);
     cloud.shadow = snapshot();
     migrateEn(db);
     if (!db.settings) { const b = blankDb(); db.settings = b.settings; if (!db.pricebook.length) db.pricebook = b.pricebook; }
+    if (db.settings.template === 'pending' && canAdmin()) applyTemplate();
     if (count && !db.workflows.length && !db.settings.wfSeeded) { db.workflows = wfTemplates().slice(0, 6).map(t => wfFromTemplate(t)); db.settings.wfSeeded = true; }
     cloud.on = true; $('#auth').hidden = true; setSync('ok');
     if (!location.hash || location.hash === '#/' || location.hash === '#/dashboard' || location.hash === '#/mywork') location.hash = '#/home';
     subscribe(); start(); sync();
     if (!count && canAdmin()) firstRun();
   } catch (e) { authScreen('setup', esc(e.message || String(e))); } finally { cloud.entering = false; }
+}
+// Empresa nueva (creada desde Companies): plantilla editable sin datos de otra empresa —
+// pipelines de Solar/HVAC/Roofing, workflows básicos, price book inicial y contrato genérico.
+function applyTemplate() {
+  const b = blankDb(), cur = db.settings || {};
+  db.settings = { ...b.settings, company: cur.company || (cloud.company && cloud.company.name) || 'My company', phone: '', email: '', address: '', license: '', website: '', taxRate: num(cur.taxRate), counters: cur.counters || b.settings.counters, lang: 'en', wfSeeded: true,
+    pricing: { brand: { color: '#0b2545', accent: '#f5a524', logo: '', web: '' } } };
+  db.settings = JSON.parse(JSON.stringify(db.settings).replace(/, nexispower\.com/g, ''));
+  if (!db.pricebook.length) db.pricebook = b.pricebook;
+  if (!db.workflows.length) db.workflows = wfTemplates().slice(0, 6).map(t => wfFromTemplate(t));
+  setTimeout(() => toast('Welcome! Add your logo and company info in Settings → Company'), 1200);
 }
 function firstRun() {
   let local = null; try { const raw = localStorage.getItem(STORE_KEY); if (raw) local = JSON.parse(raw); } catch (e) { /* ignore */ }
@@ -2515,7 +2536,7 @@ const COMM_PAY = { signed: 'Contract signed', installed: 'Installation complete'
 function p3Init() {
   P3_COLLS.forEach(k => db[k] = db[k] || []);
   const s = db.settings || (db.settings = {});
-  if (!s.leadSources) s.leadSources = JSON.parse(JSON.stringify(LEAD_SOURCE_DEFAULTS));
+  if (!s.leadSources) s.leadSources = JSON.parse(JSON.stringify(LEAD_SOURCE_DEFAULTS).replace(/, nexispower\.com/g, cloud.company && !cloud.company.home ? '' : '$&'));
   s.alertRules = { ...ALERT_DEFAULTS, ...(s.alertRules || {}) };
   if (!s.overhead) s.overhead = { mode: 'pct_revenue', pct: 10, flat: 0, note: 'Company overhead (office, vehicles, insurance, marketing) allocated as a % of each project’s contract value.' };
   if (!s.commRules) s.commRules = [{ id: uid(), name: 'Sales rep — standard', division: 'any', basis: 'gross', rate: 10, flat: 0, payWhen: 'installed', from: '2026-01-01', to: '', createdAt: iso(new Date()), createdBy: 'system' }];
@@ -3075,7 +3096,7 @@ function p4Init() {
   P4_COLLS.forEach(k => db[k] = db[k] || []);
   const s = db.settings;
   if (!s.serialReqs) s.serialReqs = JSON.parse(JSON.stringify(SERIAL_DEFAULTS));
-  if (!s.warrantyDefaults) s.warrantyDefaults = JSON.parse(JSON.stringify(WARRANTY_DEFAULTS));
+  if (!s.warrantyDefaults) s.warrantyDefaults = JSON.parse(JSON.stringify(coSwap(WARRANTY_DEFAULTS)));
   if (s.serviceRate == null) s.serviceRate = 125;
   if (s.partsMarkup == null) s.partsMarkup = 40;
   s.counters = s.counters || {};
@@ -3358,7 +3379,7 @@ Object.assign(INPUT, {
   tkWarranty: el => { const t = db.tickets.find(x => x.id === el.dataset.id); t.warranty = el.checked; tkHist(t, el.checked ? 'Marked under warranty' : 'Marked billable'); if (t.status === 'resolved' || t.status === 'closed') tkPostCost(t); save(); render(); },
   tkAssign: el => { const t = db.tickets.find(x => x.id === el.dataset.id); t.assignee = el.value; tkHist(t, 'Assigned to ' + ((tech(el.value) || {}).name || 'nobody')); const v = t.visitJobId && db.jobs.find(x => x.id === t.visitJobId); if (v && el.value && !v.techIds.includes(el.value)) v.techIds = [el.value, ...v.techIds.slice(1)]; save(); render(); },
   p4Serials: el => { db.settings.serialReqs[el.dataset.k] = el.value.split('\n').map(x => x.trim()).filter(Boolean); save(); },
-  p4Warr: el => { db.settings.warrantyDefaults[el.dataset.k] = el.value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p[0]).map(p => [p[0], p[1] || 'Nexis Power', num(p[2]) || 1, /register/i.test(p[3] || '')]); save(); },
+  p4Warr: el => { db.settings.warrantyDefaults[el.dataset.k] = el.value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p[0]).map(p => [p[0], p[1] || db.settings.company || 'Contractor', num(p[2]) || 1, /register/i.test(p[3] || '')]); save(); },
 });
 try { state.iam = localStorage.getItem('opsboss.iam') || ''; } catch (e) { /* ignore */ }
 // Completar: no se permite con fotos aún subiendo; al completar se arma la entrega y se registran garantías.
@@ -3863,7 +3884,7 @@ ROUTES.sheet = id => {
     <h2 style="margin:10px 0 2px">${esc(j.title)}</h2><div class="small muted">${DIV[j.division] ? DIV[j.division].name : ''} · ${JOB_ST[j.status] ? JOB_ST[j.status][0] : j.status} · stage: ${esc(stageLabel(j))}${j.ops.closed ? ' · closed' : ''}</div>
     ${sec('Customer & property', kv([['Customer', esc(c.name)], ['Phone', esc(c.phone)], ['Email', esc(c.email)], ['Address', esc(projAddress(j))], ['Language', esc(c.lang || '')], ['Lead source', esc(srcEN((lead && lead.source) || c.source || ''))], ['Access notes', esc(((c.properties || []).find(p => p.id === j.propertyId) || {}).access || (c.property || {}).access || '')]]))}
     ${sec('Project', kv([['Owner', esc(ownerName(j))], ['Crew', esc(crew)], ['Scheduled', j.start ? `${fDay(j.start)} ${fTime(j.start)} · ${num(j.duration)} h` : 'Not scheduled'], ['Expected install', j.expectedInstall ? fDate(parseLocal(j.expectedInstall)) : ''], ['Completed', j.completedAt ? fDate(j.completedAt) : ''], ['Signed estimate', est ? `${est.number}${est.signedBy ? ' · signed by ' + esc(est.signedBy) + ' ' + fDate(est.signedAt) : ''}` : ''], ['Sales status', esc(salesStatusOf(j)[0])], ['Finance status', money_ ? esc(finStatus(j)[0]) : ''], ['Next action', esc(j.nextAction || '')], ['Blockers', blockersOf(j).map(b => esc(b.reason)).join('; ')]]))}
-    ${sec('Financing', kv([['Mode', esc((FIN_MODES.find(m => m[0] === j.financing.mode) || ['', ''])[1])], ['Who pays Nexis', esc(j.financing.payer)], ['Documents that release payment', esc(j.financing.release)]]))}
+    ${sec('Financing', kv([['Mode', esc((FIN_MODES.find(m => m[0] === j.financing.mode) || ['', ''])[1])], ['Who pays us', esc(j.financing.payer)], ['Documents that release payment', esc(j.financing.release)]]))}
     ${sec('Technical specs', specs.some(([k]) => j.specs[k]) ? kv(specs.map(([k, l]) => [l, esc(j.specs[k] || '')])) : '')}
     ${sec('Scope, adders & materials', all.length ? ITEM_GROUPS.map(([g]) => itemsT(g)).join('') + `<div class="sheet-total">Scope subtotal ${money2(subtotal(j.items))}${num(s.taxRate) ? ` · tax ${money2(taxOf(j.items))}` : ''} · total ${money2(totalOf(j.items))}</div>` : '<p class="small muted">No line items.</p>')}
     ${sec('Change orders', j.fin.changeOrders.length ? `<table><tbody>${j.fin.changeOrders.map(co => `<tr><td>${esc(co.number)} · ${esc(co.desc)}</td><td>${co.status}${co.approvedBy ? ' · ' + esc(co.approvedBy) : ''}</td><td class="right">${money2(co.price)}</td>${money_ ? `<td class="right">cost ${money2(co.cost)}</td>` : ''}</tr>`).join('')}</tbody></table>` : '')}
@@ -4514,7 +4535,7 @@ const isSales = () => cloud.on && cloud.role === 'sales';
 
 // ── Documentos (deals y proyectos) ──
 const DOC_MAX = 25 * 1024 * 1024;
-const docFolder = (kind, rec) => kind === 'lead' ? `leads/${rec.id}` : `jobs/${rec.id}/docs`;
+const docFolder = (kind, rec) => cpath(kind === 'lead' ? `leads/${rec.id}` : `jobs/${rec.id}/docs`);
 const canDelDoc = () => !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'sales', 'sales_manager'].includes(cloud.role);
 // Documentos que se piden en cada deal según su pipeline (división).
 const DEAL_DOC_LABEL = { utility: 'Utility bill', solar_design: 'Solar design', engineering: 'Engineering documents', manualj: 'Manual J', proposal: 'Proposal', roof_report: 'Roof report', permit: 'Permit documentation', contract: 'Contract' };
@@ -4591,7 +4612,7 @@ function inviteModal(t) {
   t = t || {}; const roles = Object.entries(ROLE_LABEL).filter(([k]) => k !== 'owner' || cloud.role === 'owner');
   const m = modal({ title: t.id ? `App access for ${esc(t.name)}` : 'Invite a user', body: `<div class="form">
     <label class="f">Name<input class="inp" id="ivName" value="${esc(t.name || '')}" required></label>
-    <label class="f">Email (their login)<input class="inp" id="ivEmail" type="email" value="${esc(t.email || '')}" placeholder="name@nexispower.com" required></label>
+    <label class="f">Email (their login)<input class="inp" id="ivEmail" type="email" value="${esc(t.email || '')}" placeholder="name@company.com" required></label>
     <label class="f">Role<select class="inp" id="ivRole">${roles.map(([k, v]) => `<option value="${k}" ${k === (t.role && ROLE_LABEL[t.role] ? t.role : /sales|rep/i.test(t.role || '') ? 'sales' : 'tech') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <label class="f" id="ivTradeBox">Trade<select class="inp" id="ivTrade">${TRADES.map(([k, l]) => `<option value="${k}" ${(t.trade || (t.division === 'hvac' ? 'hvac_elec' : t.division === 'roofing' ? 'roofer' : 'solar_elec')) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <div id="ivPerms" class="f"><span>What they can use</span>${FIELD_PERMS.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" checked><span>${l}</span></label>`).join('')}</div>
@@ -5188,7 +5209,7 @@ function briefSignals() {
 }
 // Borradores sin IA (plantillas cortas).
 function briefTemplate(s) {
-  const co = db.settings.company || 'Nexis Power', es = s.lang === 'es', n = s.firstName || (es ? 'hola' : 'there');
+  const co = db.settings.company || 'our team', es = s.lang === 'es', n = s.firstName || (es ? 'hola' : 'there');
   if (s.type === 'overdue_invoice') return es ? `Hola ${n}, le recordamos que tiene un saldo pendiente con ${co}. Si ya lo pagó, gracias y por favor ignore este mensaje. ¿Le ayudamos con algo? — ${co}` : `Hi ${n}, a friendly reminder that there’s an open balance on your ${co} invoice. If you’ve already paid, thank you — please ignore this. Anything we can help with? — ${co}`;
   if (s.type === 'new_lead_not_contacted') return es ? `Hola ${n}, gracias por contactar a ${co}. ¿Cuándo es un buen momento para llamarle y ver su proyecto? — ${co}` : `Hi ${n}, thanks for reaching out to ${co}! When is a good time for a quick call about your project? — ${co}`;
   return es ? `Hola ${n}, le escribimos de ${co} para dar seguimiento a su proyecto. ¿Tiene alguna pregunta o le parece bien que hablemos esta semana? — ${co}` : `Hi ${n}, just checking in from ${co} about your project. Any questions, or would a quick call this week work? — ${co}`;
@@ -5285,7 +5306,7 @@ function suggestRebates(j) {
 }
 function rebateRow({ j, r }, opts = {}) {
   const P = rebateProgram(r), lim = rebateLimit(r), d = rebateDays(r), late = rebateLate(r), pct = lim ? Math.min(100, Math.round(d / lim * 100)) : 0, fu = (r.followUps || [])[0];
-  return `<tr class="${late ? 'prow-late' : ''}"><td><div class="b">${esc(P.name)}</div><div class="small muted">${r.payee === 'nexis' ? 'Paid to Nexis' : 'Paid to the customer'}${r.ref ? ' · #' + esc(r.ref) : ''}</div></td>
+  return `<tr class="${late ? 'prow-late' : ''}"><td><div class="b">${esc(P.name)}</div><div class="small muted">${r.payee === 'nexis' ? 'Paid to us' : 'Paid to the customer'}${r.ref ? ' · #' + esc(r.ref) : ''}</div></td>
     ${opts.noProject ? '' : `<td>${`<a href="#/job/${j.id}">${esc(j.number || '')}</a> · ${esc(cust(j.customerId).name)}`}</td>`}
     <td class="right">${canMoney() || r.payee === 'customer' ? `<b>${money(num(r.amount))}</b>${r.status === 'paid' && num(r.received) && num(r.received) !== num(r.amount) ? `<div class="small muted">received ${money(num(r.received))}</div>` : ''}` : '—'}</td>
     <td style="min-width:150px">${rebateWaiting(r) && lim ? `<div class="small ${late ? 'down b' : ''}">${d} of ~${lim} days${late ? ' · late' : ''}</div><div class="progress"><div style="width:${pct}%;background:${late ? 'var(--bad)' : pct > 75 ? 'var(--warn)' : 'var(--ok)'}"></div></div>` : r.status === 'paid' ? `<span class="small up">${r.paidAt ? 'Paid ' + shortDay(r.paidAt) : 'Paid'}${r.appliedAt && r.paidAt ? ` · ${Math.round((parseLocal(r.paidAt) - parseLocal(r.appliedAt)) / DAY)} days` : ''}</span>` : '<span class="small muted">—</span>'}</td>
@@ -5300,7 +5321,7 @@ ROUTES.rebates = () => {
   const paid = all.filter(x => x.r.status === 'paid' && (!x.r.paidAt || daysSince(x.r.paidAt) <= 60)), late = wait.filter(x => rebateLate(x.r)), yr = String(new Date().getFullYear());
   const owedUs = wait.filter(x => x.r.payee === 'nexis'), ta = rebateTurnaround();
   return head('Rebates & incentives', 'Mass Save, HEAT Loan, SMART, ConnectedSolutions and more — from application to payment', `<button class="btn" data-act="rebatePrograms">Programs</button>`) + `
-  <div class="grid g4 mb">${kpi('To apply', todo.length)}${kpi('Waiting on programs', wait.length, late.length ? `<span class="down">${late.length} late</span>` : 'all within time')}${canMoney() ? kpi('Owed to Nexis', money(sumBy(owedUs, x => num(x.r.amount))), `${owedUs.length} rebate${owedUs.length === 1 ? '' : 's'}`) : ''}${canMoney() ? kpi(`Received in ${yr}`, money(sumBy(all.filter(x => x.r.status === 'paid' && x.r.payee === 'nexis' && String(x.r.paidAt || '').startsWith(yr)), x => num(x.r.received || x.r.amount)))) : kpi('Customers’ incentives in progress', wait.filter(x => x.r.payee === 'customer').length)}</div>
+  <div class="grid g4 mb">${kpi('To apply', todo.length)}${kpi('Waiting on programs', wait.length, late.length ? `<span class="down">${late.length} late</span>` : 'all within time')}${canMoney() ? kpi('Owed to us', money(sumBy(owedUs, x => num(x.r.amount))), `${owedUs.length} rebate${owedUs.length === 1 ? '' : 's'}`) : ''}${canMoney() ? kpi(`Received in ${yr}`, money(sumBy(all.filter(x => x.r.status === 'paid' && x.r.payee === 'nexis' && String(x.r.paidAt || '').startsWith(yr)), x => num(x.r.received || x.r.amount)))) : kpi('Customers’ incentives in progress', wait.filter(x => x.r.payee === 'customer').length)}</div>
   <div class="card mb"><div class="card-h"><h3>⚑ To apply <span class="muted small">${todo.length}</span></h3></div>${rebTable(todo, 'Nothing to apply for.')}</div>
   <div class="card mb"><div class="card-h"><h3>⏳ Waiting on the program <span class="muted small">${wait.length}</span></h3><span class="small muted">Applied or approved, not paid yet · sorted by how late</span></div>${rebTable(wait, 'Nothing waiting.')}</div>
   <div class="grid g2"><div class="card"><div class="card-h"><h3>✓ Paid (last 60 days) <span class="muted small">${paid.length}</span></h3></div>${rebTable(paid, 'None yet.')}</div>
@@ -5315,7 +5336,7 @@ function rebateModal(j, r) {
   const isNew = !r; r = r || { status: 'todo', payee: 'customer' };
   form({ title: isNew ? 'New rebate / incentive' : 'Edit rebate', fields: [
     { k: 'program', label: 'Program', type: 'select', options: rebatePrograms().map(p => [p.key, p.name]), value: r.program || rebatePrograms()[0].key, full: true },
-    { k: 'payee', label: 'Paid to', type: 'select', options: [['nexis', 'Nexis (assigned to us)'], ['customer', 'The customer']], value: r.payee },
+    { k: 'payee', label: 'Paid to', type: 'select', options: [['nexis', 'Us (assigned to the company)'], ['customer', 'The customer']], value: r.payee },
     { k: 'amount', label: 'Expected amount ($)', type: 'number', value: r.amount || '' },
     { k: 'status', label: 'Status', type: 'select', options: Object.entries(REBATE_ST).map(([k, v]) => [k, v[0]]), value: r.status },
     { k: 'ref', label: 'Application / reference #', value: r.ref || '' },
@@ -5339,7 +5360,7 @@ Object.assign(ACT, {
   rebateFollow: el => { const { j, r } = findReb(el); if (!r) return; form({ title: `Follow up · ${esc(rebateProgram(r).name)}`, saveLabel: 'Log follow-up', fields: [{ k: 'text', label: 'What happened', type: 'textarea', full: true, required: true }, { k: 'next', label: 'Next follow-up', type: 'date', value: ymd(addDays(new Date(), 7)) }, { k: 'ref', label: 'Application / reference #', value: r.ref || '' }], onSave(v) { r.followUps = [{ ts: iso(new Date()), by: (tech(cloud.techId) || {}).name || me(), text: v.text }, ...(r.followUps || [])].slice(0, 100); r.nextFollowUp = v.next; if (v.ref) r.ref = v.ref; hist(j, `${rebateProgram(r).name} follow-up: ${v.text}`); const t = (db.tasks || []).find(x => x.id === r.fuTaskId && !x.done); if (t) { t.done = true; t.doneAt = iso(new Date()); } } }); },
   rebatePrograms: () => {
     const list = rebatePrograms();
-    modal({ title: 'Rebate programs', wide: true, body: `<p class="small muted">Day limit = how long the program usually takes from application to payment (0 = no tracking). Default amount is pre-filled on new rebates.</p><div class="table-wrap"><table><thead><tr><th>Program</th><th>Service</th><th>Paid to</th><th class="right">Days</th><th class="right">Default $</th></tr></thead><tbody>${list.map((p, i) => `<tr><td><input class="inp sm" style="max-width:none;width:100%" data-rp="${i}" data-f="name" value="${esc(p.name)}"></td><td><select class="inp sm" data-rp="${i}" data-f="division">${[['any', 'Any'], ...divOptions()].map(([k, v]) => `<option value="${k}" ${p.division === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td><td><select class="inp sm" data-rp="${i}" data-f="payee"><option value="nexis" ${p.payee === 'nexis' ? 'selected' : ''}>Nexis</option><option value="customer" ${p.payee === 'customer' ? 'selected' : ''}>Customer</option></select></td><td class="right"><input class="inp sm" style="width:70px" type="number" data-rp="${i}" data-f="days" value="${num(p.days)}"></td><td class="right"><input class="inp sm" style="width:90px" type="number" data-rp="${i}" data-f="amount" value="${num(p.amount) || ''}"></td></tr>`).join('')}</tbody></table></div><button class="btn sm mt" id="rpAdd">＋ Program</button>`,
+    modal({ title: 'Rebate programs', wide: true, body: `<p class="small muted">Day limit = how long the program usually takes from application to payment (0 = no tracking). Default amount is pre-filled on new rebates.</p><div class="table-wrap"><table><thead><tr><th>Program</th><th>Service</th><th>Paid to</th><th class="right">Days</th><th class="right">Default $</th></tr></thead><tbody>${list.map((p, i) => `<tr><td><input class="inp sm" style="max-width:none;width:100%" data-rp="${i}" data-f="name" value="${esc(p.name)}"></td><td><select class="inp sm" data-rp="${i}" data-f="division">${[['any', 'Any'], ...divOptions()].map(([k, v]) => `<option value="${k}" ${p.division === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td><td><select class="inp sm" data-rp="${i}" data-f="payee"><option value="nexis" ${p.payee === 'nexis' ? 'selected' : ''}>Us</option><option value="customer" ${p.payee === 'customer' ? 'selected' : ''}>Customer</option></select></td><td class="right"><input class="inp sm" style="width:70px" type="number" data-rp="${i}" data-f="days" value="${num(p.days)}"></td><td class="right"><input class="inp sm" style="width:90px" type="number" data-rp="${i}" data-f="amount" value="${num(p.amount) || ''}"></td></tr>`).join('')}</tbody></table></div><button class="btn sm mt" id="rpAdd">＋ Program</button>`,
       foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="rpSave">Save</button>`,
       onMount(bg, close) {
         const draft = JSON.parse(JSON.stringify(list));
@@ -5809,7 +5830,7 @@ ROUTES.mydocs = () => {
   `<div class="cd-req">${c.map(x => `<div class="card cd-reqcard ${x.ok ? '' : 'need'}"><div class="card-b"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="b">${CF[x.folder].icon} ${CF[x.folder].label}</div><div class="small muted">${esc(CD_HINT[x.folder] || '')}</div></div><span class="pill ${x.st[1]}">${x.st[1] === 'ok' ? '✓ ' : x.st[1] === 'bad' ? '⚠ ' : ''}${esc(x.st[0])}</span></div>
     ${x.docs.map(d => docRow(d, false)).join('')}
     <button class="btn ${x.ok ? '' : 'primary'} big mt" data-act="cdUpload" data-f="${x.folder}" data-t="${t.id}">⬆ ${x.docs.length ? 'Upload another' : 'Upload'} ${CF[x.folder].label.toLowerCase()}</button></div></div>`).join('') || '<div class="card"><div class="empty">No documents are required for your role.</div></div>'}</div>
-  <p class="small muted">Files go straight to Nexis Power’s company folders. Only you and the office can see them.</p>`;
+  <p class="small muted">Files go straight to ${esc(db.settings.company || 'the company')}’s folders. Only you and the office can see them.</p>`;
 };
 function cdUploadModal(folder, techId) {
   const admin = canCompDocs() && !techId;
@@ -5817,7 +5838,7 @@ function cdUploadModal(folder, techId) {
     title: 'Upload document',
     fields: [
       { k: 'folder', label: 'Folder', type: 'select', options: COMP_FOLDERS.map(([k, l]) => [k, l]), value: folder || 'licenses' },
-      ...(admin ? [{ k: 'techId', label: 'Belongs to', type: 'select', options: [['', 'The company (Nexis Power)'], ...fieldPeople().map(t => [t.id, t.name])], value: '' }] : []),
+      ...(admin ? [{ k: 'techId', label: 'Belongs to', type: 'select', options: [['', `The company (${db.settings.company || 'company'})`], ...fieldPeople().map(t => [t.id, t.name])], value: '' }] : []),
       { k: 'title', label: 'Document', full: true, required: true, ph: 'e.g. MA Driver’s license, HIC registration, GL certificate' },
       { k: 'number', label: 'Number (license / policy / plate)' }, { k: 'expires', label: 'Expiration date', type: 'date' },
       { type: 'html', html: `<label class="f full">File (PDF or photo, up to 25 MB)<input type="file" id="cdFile" accept=".pdf,.jpg,.jpeg,.png,.heic" capture="environment"></label>` },
@@ -5829,7 +5850,7 @@ function cdUploadModal(folder, techId) {
       if (file.size > DOC_MAX) { toast('File larger than 25 MB'); return false; }
       if (['licenses', 'insurance', 'contractor_licenses', 'contractor_insurance'].includes(v.folder) && !v.expires) { toast('Add the expiration date'); return false; }
       const btn = $('[data-save]', bg); if (btn.disabled) return false; btn.disabled = true; btn.textContent = 'Uploading…';
-      const owner = admin ? v.techId : techId, id = uid(), safe = file.name.replace(/[^\w.\-]+/g, '_').slice(-80), path = `company/${v.folder}/${owner || 'company'}/${id}-${safe}`;
+      const owner = admin ? v.techId : techId, id = uid(), safe = file.name.replace(/[^\w.\-]+/g, '_').slice(-80), path = cpath(`company/${v.folder}/${owner || 'company'}/${id}-${safe}`);
       (async () => {
         if (cloud.on) { const { error } = await cloud.sb.storage.from('opsboss-photos').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false }); if (error) { toast('Upload failed: ' + error.message + ' — try again'); btn.disabled = false; btn.textContent = 'Upload'; return; } }
         compDocs().unshift({ id, folder: v.folder, techId: owner || '', title: v.title, number: v.number, expires: v.expires, name: file.name, path: cloud.on ? path : '', size: file.size, type: file.type || '', status: canCompDocs() && admin ? 'approved' : 'pending', by: me(), byName: (tech(cloud.techId) || {}).name || '', ts: iso(new Date()) });
@@ -6099,7 +6120,7 @@ const PR_INC = {
   hvac: ['Load-based system design for your home', 'Line sets, line-hide covers, condensate drains and wiring', 'Outdoor pads/stands and electrical connection', 'Permits, start-up and system commissioning', 'Mass Save rebate paperwork handled for you'],
 };
 const PR_STEPS = { solar: ['Site survey', 'We confirm roof, electrical and shading.'], roofing: ['Measure & materials', 'We confirm measurements and order your roof.'], hvac: ['Home visit', 'We confirm placement of every unit with you.'] };
-const PR = () => { const o = db.settings.pricing || {}, r = {}; for (const k of Object.keys(PR_DEF)) r[k] = typeof PR_DEF[k] === 'object' && !Array.isArray(PR_DEF[k]) ? { ...PR_DEF[k], ...(o[k] || {}) } : (o[k] ?? PR_DEF[k]); return r; };
+const PR = () => { const o = db.settings.pricing || {}, r = {}, D = coSwap(PR_DEF); for (const k of Object.keys(D)) r[k] = typeof D[k] === 'object' && !Array.isArray(D[k]) ? { ...D[k], ...(o[k] || {}) } : (o[k] ?? D[k]); return r; };
 const prAdders = d => { const o = ((db.settings.pricing || {}).adders || {})[d] || {}; return PR_ADD[d].map(a => { const x = [...a]; if (o[a[0]] != null && o[a[0]] !== '') x[3] = num(o[a[0]]); return x; }); };
 const canPricing = () => !cloud.on || ['owner', 'admin', 'finance'].includes(cloud.role);
 const kw = w => (w / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -6199,15 +6220,15 @@ function qbPub(q, c) {
   for (const s of c.sv) {
     if (s.div === 'solar') pub.services.push({ div: 'solar', short: 'Solar', title: `${kw(s.W)} kW solar energy system`, headline: `${num(q.solar.panels)} × ${q.solar.panelModel || P.solar.panelModel} with ${P.solar.inverter}`, price: s.price,
       specs: [['System size', `${kw(s.W)} kW DC`], ['Solar panels', `${num(q.solar.panels)} panels`], ['Inverters', P.solar.inverter.replace(' microinverters', '')], ...(num(q.solar.batteries) ? [['Battery backup', `${num(q.solar.batteries)} × ${P.solar.battery}`]] : []), ['Est. production', `${Math.round(s.prod).toLocaleString('en-US')} kWh/yr`], ...(s.offset ? [['Covers your usage', `${Math.round(s.offset * 100)}%`]] : [])],
-      included: [...PR_INC.solar, ...((q.solar.adders || {}).smart ? ['SMART 3.0 incentive enrollment'] : []), ...((q.solar.adders || {}).align ? ['Align Solar Protection Plan'] : [])], warranty: P.solar.warranty,
+      included: [...coSwap(PR_INC).solar, ...((q.solar.adders || {}).smart ? ['SMART 3.0 incentive enrollment'] : []), ...((q.solar.adders || {}).align ? ['Align Solar Protection Plan'] : [])], warranty: P.solar.warranty,
       lines: [[`Solar system (${kw(s.W)} kW)`, s.base], ...s.adders.map(a => [a.name, a.amt])],
       savings: [['Est. first-year savings', money(s.y1)], ['Est. 25-year savings', money(s.y25)], ...(s.y1 ? [['Est. payback', `${(Math.max(0, s.price) / s.y1).toFixed(1)} years`]] : [])] });
     if (s.div === 'roofing') pub.services.push({ div: 'roofing', short: 'Roof', title: 'Full roof replacement', headline: s.mat[0], price: s.price,
       specs: [['Roof area', `${s.sq} squares`], ['Material ordered', `${s.adj} squares`], ['Shingles', s.mat[0].replace(/ shingles$/, '')], ['Scope', 'Full tear-off & replace']],
-      included: PR_INC.roofing, warranty: P.roofing.warranty, lines: [['Roof replacement', s.base], ...s.adders.map(a => [a.name, a.amt])] });
+      included: coSwap(PR_INC).roofing, warranty: P.roofing.warranty, lines: [['Roof replacement', s.base], ...s.adders.map(a => [a.name, a.amt])] });
     if (s.div === 'hvac') pub.services.push({ div: 'hvac', short: 'Heat pumps', title: `${q.hvac.brand} heat pump system`, headline: `${s.heads} indoor unit${s.heads === 1 ? '' : 's'} · ${s.conds} outdoor unit${s.conds === 1 ? '' : 's'} · ${s.tons.toFixed(1)} tons`, price: s.price,
       specs: [...s.rows.map(r => [r.room || HV_TYPE[r.type], `${(r.unit.btu / 1000).toFixed(0)}K BTU ${HV_TYPE[r.type].toLowerCase()}`]), ...s.out.map((o, i) => [`Outdoor unit ${s.out.length > 1 ? i + 1 : ''}`.trim(), `${o.unit.m}${o.unit.hyper ? ' · cold-climate' : ''}`])],
-      included: [...PR_INC.hvac, ...s.adders.map(a => a.name)], warranty: P.hvac.warranty, lines: s.items.map((it, i) => [i ? it.name : 'Heat pump system — equipment & installation', it.price]),
+      included: [...coSwap(PR_INC).hvac, ...s.adders.map(a => a.name)], warranty: P.hvac.warranty, lines: s.items.map((it, i) => [i ? it.name : 'Heat pump system — equipment & installation', it.price]),
       rebate: s.rebate ? { label: `Mass Save heat pump rebate (${q.hvac.scope === 'partial' ? 'partial' : 'whole'}-home)`, amount: s.rebate } : null });
   }
   const apr = num(db.settings.apr), term = num(db.settings.term), net = c.net;
@@ -6362,7 +6383,7 @@ const PR_FIELDS = [
 ];
 function qbPricing() {
   const P = PR(), get = p => p.split('.').reduce((o, k) => o == null ? o : o[k], P);
-  return `<div class="auth-msg mb">Prices come from the Nexis Command Center. Changes apply to new and edited proposals; saved proposals keep their price.</div>
+  return `<div class="auth-msg mb">${cloud.company && !cloud.company.home ? 'Set your own prices here.' : 'Prices come from the Nexis Command Center.'} Changes apply to new and edited proposals; saved proposals keep their price.</div>
   <div class="grid g2">${PR_FIELDS.map(([t, fs]) => `<div class="card mb"><div class="card-h"><h3>${t}</h3></div><div class="card-b qb-grid">${fs.map(([p, l, ty]) => `<label class="f ${ty === 'text' ? 'full' : ''}">${l}<input class="inp" data-act-input="prSet" data-p="${p}" ${ty === 'text' ? '' : ty === 'color' ? 'type="color"' : 'type="number" step="any"'} value="${esc(get(p))}"></label>`).join('')}</div></div>`).join('')}
   <div class="card mb"><div class="card-h"><h3>Roofing materials</h3><button class="btn sm" data-act="prMat">＋ Material</button></div><div class="card-b">${P.roofing.materials.map((m, i) => `<div class="qb-row"><input class="inp" data-act-input="prMatSet" data-i="${i}" data-f="0" value="${esc(m[0])}"><label class="small">$/sq<input class="inp sm" type="number" data-act-input="prMatSet" data-i="${i}" data-f="1" value="${m[1]}"></label><label class="small">floor<input class="inp sm" type="number" data-act-input="prMatSet" data-i="${i}" data-f="2" value="${m[2]}"></label>${i ? `<button class="btn ghost sm danger" data-act="prMatDel" data-i="${i}">✕</button>` : ''}</div>`).join('')}</div></div>
   ${['solar', 'roofing', 'hvac'].map(d => `<div class="card mb"><div class="card-h"><h3>${DIV[d].name} adders</h3></div><div class="card-b">${prAdders(d).filter(a => a[2] !== 'var').map(([k, n, u, p]) => `<div class="qb-l"><span>${esc(n)} <span class="small muted">${u === 'w' ? '$/W' : u === 'fix' ? 'flat $' : u === 'sq' ? '$/sq' : u === 'ft' ? '$/ft' : '$ each'}</span></span><input class="inp sm" style="width:100px;text-align:right" type="number" step="any" data-act-input="prAdd" data-d="${d}" data-k="${k}" value="${p}"></div>`).join('')}</div></div>`).join('')}</div>`;
@@ -6434,7 +6455,7 @@ You agree to sign this Agreement electronically, and your electronic signature h
 const agrTerms = () => { const c = (db.settings.pricing || {}).contract || {}; return { hic: c.hic || '', title: c.title || 'Home Improvement Agreement', text: c.terms || AGR_DEFAULT }; };
 function agrBuild(pub, e) {
   const s = db.settings, t = agrTerms(), bal = Math.max(0, num(pub.total) - num(pub.deposit));
-  const vals = { company: s.company || 'Nexis Power', email: s.email || '', phone: s.phone || '', address: s.address || '', hic: t.hic || '__________', number: e ? e.number : '', total: money2(pub.total), deposit: money2(pub.deposit), balance: money2(bal),
+  const vals = { company: s.company || 'Contractor', email: s.email || '', phone: s.phone || '', address: s.address || '', hic: t.hic || '__________', number: e ? e.number : '', total: money2(pub.total), deposit: money2(pub.deposit), balance: money2(bal),
     warranties: (pub.services || []).map(x => x.warranty ? `${x.short}: ${x.warranty}` : '').filter(Boolean).join(' ') || 'Workmanship and manufacturer warranties as stated in the Proposal.' };
   const fill = x => x.replace(/\{(\w+)\}/g, (m, k) => vals[k] ?? m);
   const sections = fill(t.text).split(/^## /m).map(x => x.trim()).filter(Boolean).map(x => { const i = x.indexOf('\n'); return i < 0 ? [x, ''] : [x.slice(0, i).trim(), x.slice(i + 1).trim()]; });
@@ -6597,7 +6618,7 @@ document.addEventListener('change', async e => {
   if (f.size > 15e6) { toast('Photo is too large (max 15 MB)'); return; }
   const btn = inp.closest('label'); if (btn) btn.firstChild.textContent = 'Uploading…';
   try {
-    const blob = await phResize(f), path = `proposal/${k.replace(/[^\w.-]/g, '_')}-${Date.now()}.jpg`;
+    const blob = await phResize(f), path = cpath(`proposal/${k.replace(/[^\w.-]/g, '_')}-${Date.now()}.jpg`);
     const { error } = await cloud.sb.storage.from('opsboss-brand').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
     if (error) throw error;
     const { data } = cloud.sb.storage.from('opsboss-brand').getPublicUrl(path);
@@ -6764,15 +6785,96 @@ document.addEventListener('change', async e => {
   const inp = e.target.closest && e.target.closest('[data-up]'); if (!inp || !inp.files || !inp.files[0]) return;
   const path = inp.dataset.up, f = inp.files[0]; inp.value = '';
   if (!cloud.on) { toast('Sign in to upload images'); return; }
+  if (!/^image\//.test(f.type)) { toast('Choose an image file (PNG or JPG)'); return; }
   if (f.size > 15e6) { toast('Image is too large (max 15 MB)'); return; }
   const btn = inp.closest('label'); if (btn) btn.firstChild.textContent = 'Uploading…';
   try {
     const png = f.type === 'image/png' && /logo/.test(path), blob = png ? f : await phResize(f), ext = png ? 'png' : 'jpg';
-    const key = `proposal/${path.replace(/[^\w.-]/g, '_')}-${Date.now()}.${ext}`;
+    const key = cpath(`proposal/${path.replace(/[^\w.-]/g, '_')}-${Date.now()}.${ext}`);
     const { error } = await cloud.sb.storage.from('opsboss-brand').upload(key, blob, { contentType: png ? 'image/png' : 'image/jpeg', upsert: false }); if (error) throw error;
     const url = cloud.sb.storage.from('opsboss-brand').getPublicUrl(key).data.publicUrl;
+    if (path === 'company.logo') { db.settings.logo = url; const ps = prStore(); ps.brand = { ...(ps.brand || {}), logo: url }; runLog('settings', `Company logo updated (${me()})`); save(); render(); toast('Logo uploaded ✓'); return; }
     const fake = { dataset: { p: path }, value: url, tagName: 'INPUT' }; INPUT.propSet(fake); toast('Image uploaded');
   } catch (err) { toast('Upload failed: ' + (err.message || err)); if (btn) btn.firstChild.textContent = '⇧ Upload'; }
+});
+
+/* ───────────── Empresas (multi-empresa) ───────────── */
+// Llaves de Stripe y HubSpot de esta empresa: se guardan en el servidor y nunca se vuelven a mostrar (solo los últimos 4 caracteres).
+async function keysLoad() {
+  const box = $('#keysBox'); if (!box) return;
+  const { data: k, error } = await cloud.sb.rpc('opsboss_keys_status');
+  if (!$('#keysBox')) return;
+  if (error || !k) { box.innerHTML = `<div class="auth-msg bad">${esc(error ? error.message : 'Keys are not available yet')}</div>`; return; }
+  const hint = v => v ? `<span class="pill ok">saved ${esc(v)}</span>` : '<span class="pill">not set</span>';
+  const row = (kind, field, label, ph, v) => `<div class="list-item" style="flex-wrap:wrap"><div style="flex:1;min-width:180px"><div class="b small">${label} ${hint(v)}</div><input class="inp mt" type="password" autocomplete="off" id="key_${kind}_${field}" placeholder="${v ? 'Paste a new value to replace it' : ph}"></div><div class="row"><button class="btn sm primary" data-act="keySave" data-kind="${kind}" data-field="${field}">Save</button>${v ? `<button class="btn sm ghost danger" data-act="keyDel" data-kind="${kind}" data-field="${field}">Remove</button>` : ''}</div></div>`;
+  const wh = `${CFG.url}/functions/v1/opsboss-stripe-webhook?c=${k.company}`;
+  box.innerHTML = `<p class="small muted" style="margin-top:0">Each company connects its own accounts. Keys are write-only: they’re stored on the server and never shown again.${k.home ? ' If a key is not set here, the keys saved in Supabase secrets are used.' : ''}</p>
+    <div class="b mt">Stripe (online payments)</div>
+    ${row('stripe', 'secretKey', 'Secret key', 'sk_live_… or rk_live_…', k.stripe && k.stripe.secretKey)}
+    ${row('stripe', 'webhookSecret', 'Webhook signing secret', 'whsec_…', k.stripe && k.stripe.webhookSecret)}
+    <label class="f mt">Webhook URL — in Stripe → Developers → Webhooks, add this endpoint with the events <code>checkout.session.completed</code> and <code>checkout.session.async_payment_succeeded</code><input class="inp" readonly onclick="this.select()" value="${esc(wh)}"></label>
+    <div class="b mt">HubSpot (import deals)</div>
+    ${row('hubspot', 'token', 'Private app token', 'pat-…', k.hubspot && k.hubspot.token)}
+    <p class="small muted">HighLevel, QuickBooks and Google Calendar are connected in their own cards on this page.</p>`;
+}
+async function keyWrite(kind, field, value) {
+  const { error } = await cloud.sb.rpc('opsboss_keys_save', { p_kind: kind, p_field: field, p_value: value });
+  if (error) { toast(error.message); return false; }
+  runLog('settings', `${kind} ${field} ${value ? 'saved' : 'removed'} (${me()})`); keysLoad(); return true;
+}
+Object.assign(ACT, {
+  keySave: async el => { const i = $(`#key_${el.dataset.kind}_${el.dataset.field}`), v = (i && i.value || '').trim(); if (!v) { toast('Paste the key first'); return; } if (await keyWrite(el.dataset.kind, el.dataset.field, v)) toast('Key saved ✓'); },
+  keyDel: el => confirmDlg('Remove this key? The integration stops working until a new key is saved.', async () => { if (await keyWrite(el.dataset.kind, el.dataset.field, '')) toast('Key removed'); }),
+  coLogoDel: () => confirmDlg('Remove the company logo?', () => { const ps = prStore(); if (ps.brand && ps.brand.logo === db.settings.logo) ps.brand.logo = ''; db.settings.logo = ''; }),
+});
+
+// Panel del super-admin de Tasquill: crear empresas, reenviar la invitación al dueño, suspender.
+ROUTES.companies = () => head('Companies', 'Each company has its own data, team, settings, pipelines, workflows and integrations') + `
+  <div class="card mb"><div class="card-h"><h3>New company</h3></div><div class="card-b">
+    <form class="form" id="coForm" style="grid-template-columns:1fr 1fr 1fr"><label class="f">Company name<input class="inp" name="company" required minlength="2" maxlength="120" placeholder="Acme Roofing"></label><label class="f">Owner name<input class="inp" name="name" maxlength="120" placeholder="Jane Smith"></label><label class="f">Owner email<input class="inp" type="email" name="email" required placeholder="owner@company.com"></label>
+    <div class="full row"><button class="btn primary" type="submit">Create company & email the owner</button></div></form>
+    <p class="small muted">The owner gets an email to create a password. They start with an editable template: Solar, HVAC and Roofing pipelines, basic workflows, a starter price book and a generic contract — no data from other companies. They add their logo, team, integrations and settings themselves.</p>
+  </div></div>
+  <div class="card"><div class="card-h"><h3>Companies</h3></div><div class="card-b" id="coList"><span class="muted small">Loading…</span></div></div>`;
+ROUTES['companies:after'] = async () => {
+  const f = $('#coForm');
+  if (f) f.onsubmit = async ev => {
+    ev.preventDefault(); const b = f.querySelector('button'); b.disabled = true; b.textContent = 'Creating…';
+    try {
+      const out = await emailRaw('company', { company: f.company.value.trim(), name: f.name.value.trim(), email: f.email.value.trim().toLowerCase(), base: appBase() });
+      runLog('settings', `Company created: ${f.company.value.trim()} (${me()})`);
+      coInviteResult(out, f.email.value.trim()); f.reset(); ROUTES['companies:after']();
+    } catch (e) { toast(e.message || String(e)); } finally { b.disabled = false; b.textContent = 'Create company & email the owner'; }
+  };
+  const box = $('#coList'); if (!box) return;
+  const { data, error } = await cloud.sb.rpc('opsboss_admin_companies');
+  if (!$('#coList')) return;
+  if (error) { box.innerHTML = `<div class="auth-msg bad">${esc(error.message)}</div>`; return; }
+  box.innerHTML = (data || []).map(c => `<div class="list-item" style="flex-wrap:wrap;align-items:flex-start"><div style="flex:1;min-width:220px"><div class="b">${esc(c.name)} ${c.home ? '<span class="pill brand">Main</span>' : ''} <span class="pill ${c.status === 'active' ? 'ok' : 'bad'}">${esc(c.status)}</span></div>
+    <div class="small muted">${c.users} user${c.users === 1 ? '' : 's'} · ${num(c.records).toLocaleString()} records · since ${esc(String(c.createdAt || '').slice(0, 10))}</div>
+    ${(c.owners || []).length ? `<div class="small">Owner: ${c.owners.map(o => esc(o.name ? `${o.name} (${o.email})` : o.email)).join(', ')}</div>` : ''}
+    ${(c.pending || []).map(p => `<div class="small">Invited: ${esc(p.email)} · ${esc(ROLE_LABEL[p.role] || p.role)}${p.expires && new Date(p.expires) < new Date() ? ' · <span class="down">link expired</span>' : ''} ${p.role === 'owner' ? `<button class="btn sm" data-act="coReinvite" data-id="${c.id}" data-email="${esc(p.email)}">Resend invite</button>` : ''}</div>`).join('')}</div>
+    ${c.home ? '' : `<button class="btn sm ${c.status === 'active' ? 'ghost danger' : ''}" data-act="coStatus" data-id="${c.id}" data-s="${c.status === 'active' ? 'suspended' : 'active'}" data-name="${esc(c.name)}">${c.status === 'active' ? 'Suspend' : 'Reactivate'}</button>`}</div>`).join('') || '<div class="empty">No companies yet</div>';
+};
+// Igual que emailCall, pero devuelve el link aunque el email no se haya podido enviar.
+async function emailRaw(action, payload = {}) {
+  const { data: { session } } = await cloud.sb.auth.getSession();
+  const r = await fetch(`${CFG.url}/functions/v1/opsboss-email`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.key, Authorization: `Bearer ${session ? session.access_token : ''}` }, body: JSON.stringify({ action, ...payload }) });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(out.message || { bad_email: 'Check the email address', unauthorized: 'Only a Tasquill super-admin can do this' }[out.error] || out.error || 'Request failed');
+  return out;
+}
+const appBase = () => location.origin + location.pathname.replace(/[^/]*$/, '');
+function coInviteResult(out, email) {
+  if (out && out.ok) { toast(`Invitation emailed to ${email} ✓`); return; }
+  modal({ title: 'Send this link to the owner', body: `<p>${out && out.error === 'not_configured' ? 'Email isn’t set up, so send this link yourself (text or email).' : 'The email could not be sent' + (out && out.message ? ': ' + esc(out.message) : '') + '. Send this link yourself.'}</p><input class="inp" readonly onclick="this.select()" value="${esc((out && out.link) || '')}"><p class="small muted">Personal link for ${esc(email)} — works once and expires in 14 days.</p>`, foot: '<button class="btn primary" data-dismiss>Done</button>' });
+}
+Object.assign(ACT, {
+  coReinvite: async el => { try { const out = await emailRaw('reinvite', { companyId: el.dataset.id, email: el.dataset.email, base: appBase() }); coInviteResult(out, el.dataset.email); ROUTES['companies:after'](); } catch (e) { toast(e.message || String(e)); } },
+  coStatus: el => confirmDlg(el.dataset.s === 'suspended' ? `Suspend <b>${esc(el.dataset.name)}</b>? Its users can’t sign in and its customer portal links stop working until you reactivate it. No data is deleted.` : `Reactivate <b>${esc(el.dataset.name)}</b>?`, async () => {
+    const { error } = await cloud.sb.rpc('opsboss_admin_set_status', { p_company: el.dataset.id, p_status: el.dataset.s });
+    toast(error ? error.message : el.dataset.s === 'suspended' ? 'Company suspended' : 'Company reactivated'); ROUTES['companies:after']();
+  }),
 });
 
 boot();
