@@ -193,7 +193,7 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   // Invitation is emailed directly (opsboss-email "invite"); fallback shows the link when email isn't set up
   ({ p, errs } = await session(b, 'owner'));
   let ivBody = null, ivMode = 'ok';
-  await p.route('**/functions/v1/opsboss-email', r => { ivBody = JSON.parse(r.request().postData() || '{}'); r.fulfill({ contentType: 'application/json', body: JSON.stringify(ivMode === 'ok' ? { ok: true, id: 'e1', link: 'https://ops.lumiobuilders.com/?invite=' + 'a'.repeat(64), to: ivBody.email } : { ok: false, error: 'not_configured', link: 'https://ops.lumiobuilders.com/?invite=' + 'b'.repeat(64) }) }); });
+  await p.route('**/functions/v1/opsboss-email', r => { ivBody = JSON.parse(r.request().postData() || '{}'); r.fulfill({ contentType: 'application/json', body: JSON.stringify(ivMode === 'ok' ? { ok: true, id: 'e1', link: 'https://tasquill.com/?invite=' + 'a'.repeat(64), to: ivBody.email } : { ok: false, error: 'not_configured', link: 'https://tasquill.com/?invite=' + 'b'.repeat(64) }) }); });
   await p.evaluate(() => location.hash = '#/team'); await p.waitForTimeout(500);
   await p.click('[data-act=inviteUser]'); await p.waitForTimeout(200);
   await p.fill('#ivName', 'Rita Roofer'); await p.fill('#ivEmail', 'Rita@Example.com'); await p.selectOption('#ivRole', 'sub'); await p.selectOption('#ivTrade', 'roofer');

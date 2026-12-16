@@ -1,6 +1,6 @@
 // Tasquill — envía la propuesta (estimado) al cliente por email, con la marca de la empresa y el link para firmar.
 // Proveedor: Resend (https://resend.com). Secretos en Supabase → Edge Functions → Secrets:
-//   RESEND_API_KEY (obligatorio) · EMAIL_FROM (opcional, p. ej. "Nexis Power <proposals@lumiobuilders.com>").
+//   RESEND_API_KEY (obligatorio) · EMAIL_FROM (opcional, p. ej. "Nexis Power <team@tasquill.com>").
 // El dominio del remitente debe estar verificado en Resend.
 // Acciones: status (¿está configurado?) · send (envía y devuelve el link del portal) ·
 //   invite (owner/admin: crea la invitación y le manda al usuario el email con su link para crear la contraseña).
@@ -22,7 +22,7 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 const num = (v: unknown) => { const n = parseFloat(String(v)); return isFinite(n) ? n : 0; };
 const money = (v: unknown) => (num(v) < 0 ? '-$' : '$') + Math.abs(Math.round(num(v))).toLocaleString('en-US');
 // Direcciones de la app permitidas en los links de invitación (evita links hacia otro sitio).
-const APP_BASES = ['https://tasquill.com/', 'https://ops.lumiobuilders.com/', 'https://josueleto77.github.io/opsboss/'];
+const APP_BASES = ['https://tasquill.com/', 'https://josueleto77.github.io/opsboss/'];
 const ROLE_NAMES: Record<string, string> = { owner: 'CEO / Owner', admin: 'Admin', ops_manager: 'Operations manager', sales_manager: 'Sales manager', sales: 'Sales rep', ops: 'Operations', scheduler: 'Scheduler', purchasing: 'Material organizer', finance: 'Accounting', marketing: 'Marketing', office: 'Office', tech: 'Field technician', sub: 'Contractor' };
 const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]{2,}$/;
 
@@ -41,7 +41,7 @@ async function caller(auth: string) {
   const r = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: SB_ANON, Authorization: auth } });
   return r.ok ? await r.json() : null;
 }
-const fromAddr = (s: Record<string, unknown>) => FROM_ENV || String(s?.emailFrom || '') || `${s?.company || 'Nexis Power'} <proposals@lumiobuilders.com>`;
+const fromAddr = (s: Record<string, unknown>) => FROM_ENV || String(s?.emailFrom || '') || `${s?.company || 'Nexis Power'} <team@tasquill.com>`;
 
 function inviteHtml(o: { company: string; first: string; role: string; link: string; by: string; color: string; logo: string }) {
   const { company, first, role, link, by, color, logo } = o;
