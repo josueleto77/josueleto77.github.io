@@ -46,7 +46,7 @@ async function whoami(auth: string | null) {
   if (!auth?.startsWith('Bearer ')) return null;
   const r = await fetch(`${SB_URL}/rest/v1/rpc/opsboss_my_access`, { method: 'POST', headers: { apikey: SB_ANON, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
   const a = r.ok ? await r.json() : null;
-  return a?.role && a?.company?.id ? { role: a.role as string, co: a.company.id as string } : null;
+  return a?.role && a?.company?.id ? { role: a.role as string, co: a.company.id as string, aiQuota: (a.billing?.aiQuota ?? null) as number | null } : null;
 }
 function emailFromJwt(auth: string) {
   try { const p = JSON.parse(atob(auth.split(' ')[1].split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return String(p.email || '').toLowerCase(); } catch { return ''; }
@@ -177,6 +177,13 @@ Deno.serve(async (req) => {
   const since = new Date(Date.now() - 3600_000).toISOString();
   const recent = await rows(co, 'runs', `&data->>by=eq.${encodeURIComponent(email)}&data->>system=eq.Claude&data->>ts=gte.${since}`);
   if (recent.length >= 40) return json({ error: 'rate_limited', message: 'AI limit reached for this hour. Try again later.' }, 429);
+  // Límite mensual según el plan (Starter 50, Pro 200, Business 600; Enterprise e interno sin límite).
+  if (me.aiQuota != null) {
+    const month = new Date(); month.setUTCDate(1); month.setUTCHours(0, 0, 0, 0);
+    const c = await fetch(`${SB_URL}/rest/v1/opsboss_records?company_id=eq.${co}&coll=eq.runs&data->>system=eq.Claude&data->>ts=gte.${month.toISOString()}&select=id`, { headers: { ...H, Prefer: 'count=exact', Range: '0-0' } });
+    const used = Number((c.headers.get('content-range') || '').split('/')[1] || 0);
+    if (used >= me.aiQuota) return json({ error: 'quota', message: `Your plan includes ${me.aiQuota} AI requests a month and they’re used up. Upgrade in Settings → Plan & billing for more.` }, 429);
+  }
 
   let body: Rec = {};
   try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400); }
