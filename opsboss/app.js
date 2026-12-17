@@ -556,17 +556,19 @@ function liTarget(ctx) {
   if (k === 'job') return db.jobs.find(j => j.id === id).items;
   if (k === 'inv') return db.invoices.find(i => i.id === id).items;
 }
-function bookPicker(division, onPick, group) {
+function bookPicker(division, onPick, group, curItems) {
   const inDiv = db.pricebook.filter(p => !division || p.division === division), grouped = group ? inDiv.filter(p => itemGroup({ name: p.name, pbId: p.id, unit: p.unit }) === group) : inDiv;
   const list = grouped.length ? grouped : inDiv; // si no hay artículos de ese grupo, muestra todo el servicio
   modal({
     title: 'Add from price book', wide: true,
-    body: `<input class="inp" id="pbq" placeholder="Search items…"><div class="table-wrap mt"><table><thead><tr><th>Item</th><th>Division</th><th>Unit</th><th class="right">Price</th><th></th></tr></thead><tbody id="pbl"></tbody></table></div>`,
+    body: `<input class="inp" id="pbq" placeholder="Search items…" aria-label="Search the price book"><div class="table-wrap mt"><table><thead><tr><th>Item</th><th>Category</th><th>Unit</th><th class="right">Price</th><th></th></tr></thead><tbody id="pbl"></tbody></table></div>${(db.settings.discounts || []).length ? `<h3 class="mt" style="font-size:14px">Discounts</h3><div class="row">${db.settings.discounts.map(d => `<button class="btn sm" data-disc="${d.id}">${esc(d.name)} · ${d.type === 'pct' ? num(d.value) + '%' : money2(d.value)}</button>`).join('')}</div>` : ''}`,
     onMount(bg, close) {
-      const draw = q => { $('#pbl', bg).innerHTML = list.filter(p => p.name.toLowerCase().includes(q.toLowerCase())).map(p => `<tr><td>${esc(p.name)}</td><td>${divPill(p.division)}</td><td>${esc(p.unit)}</td><td class="right">${money2(p.price)}</td><td class="right"><button class="btn sm primary" data-pb="${p.id}">Add</button></td></tr>`).join(''); };
+      const catName = p => { const c = (db.settings.pbCats || []).find(x => x.id === (p.catId || '')); return c ? esc(c.name) : divPill(p.division); };
+      const draw = q => { $('#pbl', bg).innerHTML = list.filter(p => [p.name, p.description].join(' ').toLowerCase().includes(q.toLowerCase())).map(p => `<tr><td>${esc(p.name)}${p.description ? `<div class="small muted">${esc(p.description)}</div>` : ''}</td><td>${catName(p)}</td><td>${esc(p.unit)}</td><td class="right">${money2(p.price)}</td><td class="right"><button class="btn sm primary" data-pb="${p.id}">Add</button></td></tr>`).join(''); };
       draw('');
       $('#pbq', bg).oninput = e => draw(e.target.value);
-      bg.addEventListener('click', e => { const b = e.target.closest('[data-pb]'); if (!b) return; const p = db.pricebook.find(x => x.id === b.dataset.pb); onPick({ id: uid(), name: p.name, qty: 1, price: p.price, cost: p.cost, unit: p.unit || '', pbId: p.id, cat: p.category || '' }); toast('Added: ' + p.name); save(); render(); });
+      bg.addEventListener('click', e => { const dc = e.target.closest('[data-disc]'); if (dc) { const d = db.settings.discounts.find(x => x.id === dc.dataset.disc), base = curItems ? subtotal(curItems.filter(i => num(i.price) > 0)) : 0, amt = d.type === 'pct' ? Math.round(base * num(d.value)) / 100 : num(d.value); if (d.type === 'pct' && !base) { toast('Add items first: the discount is a percent of the subtotal'); return; } onPick({ id: uid(), name: `Discount: ${d.name}${d.type === 'pct' ? ` (${num(d.value)}%)` : ''}`, qty: 1, price: -amt, cost: 0, unit: '', discId: d.id }); toast('Discount added'); save(); render(); return; }
+        const b = e.target.closest('[data-pb]'); if (!b) return; const p = db.pricebook.find(x => x.id === b.dataset.pb); onPick({ id: uid(), name: p.name, qty: 1, price: p.price, cost: p.cost, unit: p.unit || '', pbId: p.id, cat: p.category || '' }); toast('Added: ' + p.name); save(); render(); });
     },
   });
 }
@@ -1725,13 +1727,6 @@ ROUTES.pricebook = () => {
   ${list.map(p => `<tr class="click" data-act="editPb" data-id="${p.id}"><td class="b">${esc(p.name)}</td><td>${divPill(p.division)}</td><td>${esc(p.unit)}</td><td class="right">${money2(p.cost)}</td><td class="right b">${money2(p.price)}</td><td class="right ${p.price && (p.price - p.cost) / p.price < 0.3 ? 'down' : 'up'}">${p.price ? pct((p.price - p.cost) / p.price) : '—'}</td><td class="right muted">Edit</td></tr>`).join('')}
   </tbody></table></div></div>`;
 };
-function pbModal(p) {
-  const isNew = !p; p = p || { division: state.div !== 'all' ? state.div : 'hvac', unit: 'each', price: 0, cost: 0 };
-  form({ title: isNew ? 'New item' : 'Edit item', fields: [{ k: 'name', label: 'Name', value: p.name, required: true, full: true }, { k: 'division', label: 'Division', type: 'select', options: divOptions(), value: p.division }, { k: 'unit', label: 'Unit', value: p.unit }, { k: 'cost', label: 'Cost ($)', type: 'number', step: '0.01', value: p.cost }, { k: 'price', label: 'Price ($)', type: 'number', step: '0.01', value: p.price }],
-    extraFoot: isNew ? '' : '<button class="btn danger" id="pbDel" style="margin-right:auto">Delete</button>',
-    onSave(v) { if (isNew) db.pricebook.unshift({ id: uid(), ...v }); else Object.assign(p, v); } });
-  if (!isNew) $('#pbDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this item?', () => { db.pricebook = db.pricebook.filter(x => x.id !== p.id); }); };
-}
 
 /* ───────────── EQUIPO ───────────── */
 ROUTES.team = () => {
@@ -2095,7 +2090,7 @@ const ACT = {
   delEquip: el => { const c = byId('customers', el.dataset.id); c.equipment = c.equipment.filter(x => x.id !== el.dataset.eq); save(); render(); },
   liAdd: el => { liTarget(el.dataset.ctx).push({ id: uid(), name: 'New item', qty: 1, price: 0, cost: 0 }); save(); render(); },
   liDel: el => { liTarget(el.dataset.ctx).splice(+el.dataset.i, 1); save(); render(); },
-  liBook: el => { const [k, id] = el.dataset.ctx.split(':'); const rec = byId({ est: 'estimates', job: 'jobs', inv: 'invoices' }[k], id); bookPicker(rec.division, it => liTarget(el.dataset.ctx).push(it)); },
+  liBook: el => { const [k, id] = el.dataset.ctx.split(':'); const rec = byId({ est: 'estimates', job: 'jobs', inv: 'invoices' }[k], id); bookPicker(rec.division, it => liTarget(el.dataset.ctx).push(it), undefined, liTarget(el.dataset.ctx)); },
   optTab: el => { state.tabs['opt' + el.dataset.id] = +el.dataset.k; render(); },
   addOpt: el => { const e = byId('estimates', el.dataset.id); const k = state.tabs['opt' + e.id] ?? 0; const names = ['Good', 'Better', 'Best']; e.options.push({ id: uid(), name: names[e.options.length] || 'Option', items: e.options[k].items.map(x => ({ ...x, id: uid() })) }); state.tabs['opt' + e.id] = e.options.length - 1; save(); render(); },
   delOpt: el => { const e = byId('estimates', el.dataset.id); e.options.splice(+el.dataset.k, 1); state.tabs['opt' + e.id] = 0; save(); render(); },
@@ -3034,16 +3029,17 @@ function renderBell() {
 // Wrappers de pantallas existentes
 const _mywork = ROUTES.mywork;
 ROUTES.mywork = () => { const html = _mywork(), al = alertsAll().filter(a => !a.acked && a.sev !== 'info'); const card = al.length ? `<div class="card mb"><div class="card-h"><h3>🔔 Needs attention <span class="muted small">${al.length}</span></h3><a class="btn sm" href="#/alerts">All alerts</a></div><div class="card-b">${al.slice(0, 5).map(a => `<div class="list-item"><span class="pill ${a.sev}">${esc(a.kind)}</span><div style="flex:1;min-width:0"><a href="${a.href}" class="small b">${esc(a.title)}</a><div class="small muted">${esc(a.text || '')}${a.level > 1 ? ' · escalated to ' + LVL[a.level] : ''}</div></div></div>`).join('')}</div></div>` : ''; const i = html.indexOf('<div class="grid g2">'); return i > 0 ? html.slice(0, i) + card + html.slice(i) : html + card; };
-const _schedule = ROUTES.schedule;
-ROUTES.schedule = () => {
-  const html = _schedule(), cf = calConflicts(), ws = state.week, we = addDays(ws, 7);
+function schedExtras() {
+  const cf = calConflicts(), ws = state.week, we = addDays(ws, 7);
   const ap = (db.appts || []).filter(a => a.start && new Date(a.start) >= ws && new Date(a.start) < we).sort((a, b) => new Date(a.start) - new Date(b.start));
   const changes = db.jobs.flatMap(j => (j.history || []).filter(h => /^Rescheduled/.test(h.text) && daysSince(h.ts) <= 14).map(h => ({ j, h }))).sort((a, b) => b.h.ts.localeCompare(a.h.ts));
   const extra = `${cf.length ? `<div class="card mb" style="border-color:var(--bad)"><div class="card-h"><h3>⚠ Conflicts (${cf.length})</h3></div><div class="card-b">${cf.map(c => `<div class="list-item small"><span class="pill bad">Conflict</span><div style="flex:1"><b>${esc(c.title)}</b> · ${esc(c.text)}</div></div>`).join('')}</div></div>` : ''}
   <div class="grid g2 mb"><div class="card"><div class="card-h"><h3>📅 Visits & appointments this week (${ap.length})</h3></div><div class="card-b">${ap.map(a => `<div class="list-item small"><span class="pill ${a.status === 'cancelled' ? '' : a.status === 'booked' ? 'info' : 'ok'}">${esc(a.status)}</span><div style="flex:1"><b>${fDay(a.start)} ${fTime(a.start)}</b> · ${esc(a.title)}${a.assignedTo ? ' · ' + esc(a.assignedTo) : ''}${a.reschedules ? ` · <span class="down">rescheduled ×${a.reschedules}</span>` : ''}</div><a href="#/customer/${a.customerId}">${esc(cust(a.customerId).name)}</a></div>`).join('') || '<span class="muted small">No visits booked from HighLevel calendars this week.</span>'}</div></div>
   <div class="card"><div class="card-h"><h3>Schedule changes (14 days)</h3></div><div class="card-b">${changes.slice(0, 8).map(({ j, h }) => `<div class="list-item small"><div style="flex:1"><a href="#/job/${j.id}">${j.number}</a> · ${esc(h.text)}</div><span class="muted">${esc(h.by || '')} · ${ago(h.ts)}</span></div>`).join('') || '<span class="muted small">No reschedules.</span>'}</div></div></div>`;
-  const i = html.indexOf('<div class="card mb"><div class="card-h"><h3>Unscheduled'); return i > 0 ? html.slice(0, i) + extra + html.slice(i) : html + extra;
-};
+  return extra;
+}
+const _schedule = ROUTES.schedule;
+ROUTES.schedule = () => { const html = _schedule(), extra = schedExtras(), i = html.indexOf('<div class="card mb"><div class="card-h"><h3>Unscheduled'); return i > 0 ? html.slice(0, i) + extra + html.slice(i) : html + extra; };
 const _schedAfter = ROUTES['schedule:after'];
 ROUTES['schedule:after'] = () => { _schedAfter(); gcalOverlay(); const ids = new Set(calConflicts().flatMap(c => c.jobs)); $$('[data-job]').forEach(el => { if (ids.has(el.dataset.job)) { el.style.outline = '2px solid var(--bad)'; el.title = '⚠ Conflict · ' + el.title; } }); };
 const _customer = ROUTES.customer;
@@ -4287,7 +4283,9 @@ const shortDay = d => d ? new Date(d + 'T12:00').toLocaleDateString('en-US', d.s
 function pvFilter(list) {
   const f = PV(), q = f.q.trim().toLowerCase(), qd = q.replace(/\D/g, '');
   return list.filter(l => {
-    if (q) { const c = cust(l.customerId); const hay = [l.title, c.name, c.email, c.address, c.city].join(' ').toLowerCase(); if (!hay.includes(q) && !(qd.length >= 4 && String(c.phone || '').replace(/\D/g, '').includes(qd))) return false; }
+    if (q && f.qf === 'job') { const j = leadJob(l); if (!j || String(j.number).toLowerCase() !== q && String(j.number).toLowerCase().replace(/^[a-z]+-/, '') !== q.replace(/^[a-z]+-/, '')) return false; }
+    else if (q && f.qf === 'addr') { const c = cust(l.customerId); if (![c.address, c.city, c.zip].join(' ').toLowerCase().includes(q)) return false; }
+    else if (q) { const c = cust(l.customerId); const hay = [l.title, c.name, c.email, c.address, c.city].join(' ').toLowerCase(); if (!hay.includes(q) && !(qd.length >= 4 && String(c.phone || '').replace(/\D/g, '').includes(qd))) return false; }
     if (f.owner && (f.owner === '__none' ? leadOwnerName(l) : leadOwnerName(l) !== f.owner)) return false;
     if (f.src && srcEN(l.source) !== f.src) return false;
     if (f.age && (CLOSED.includes(l.stage) || daysIn(l) < +f.age)) return false;
@@ -4305,9 +4303,11 @@ function pvCard(l, P) {
     <div class="kc-name"><a href="#/deal/${l.id}" data-act="dealOpen" data-id="${l.id}">${esc(l.title || c.name)}</a></div>
     <div class="kc-row"><span>Amount:</span> <b>${money(l.value)}</b></div>
     ${close ? `<div class="kc-row"><span>${l.f && l.f.installDate ? 'Install date' : 'Close date'}:</span> ${shortDay(close)}</div>` : ''}
-    <div class="kc-row kc-assoc" title="Contact">👤 ${esc(c.name)}</div>
+    <div class="kc-row kc-assoc" title="Contact">${ico('team')} ${esc(c.name)}</div>
     ${n ? `<div class="kc-next ${n.late ? 'late' : ''}" title="${esc(n.text)}">${n.late ? '⚠' : '☐'} ${esc(n.text)}${n.due ? ' · ' + shortDay(n.due) : ''}</div>` : ''}
-    <div class="kc-foot">${on ? `<span class="avatar xs" title="Owner: ${esc(on)}">${initials(on)}</span>` : '<span class="avatar xs none" title="No owner">?</span>'}${P.division ? '' : divPill(l.division)}${closed ? '' : `<span class="age ${ac}" title="${d} days in this stage (limit ${stageLimit(l)})">${d}d in stage</span>`}</div>
+    ${(() => { const j = closed ? leadJob(l) : null; return j ? `<div class="kc-row"><span>Job:</span> <a href="#/job/${j.id}" onclick="event.stopPropagation()">${esc(j.number)}</a></div>` : ''; })()}
+    <div class="kc-foot">${on ? `<span class="kc-own"><span class="avatar xs" title="Assigned to ${esc(on)}">${initials(on)}</span>${esc(on.split(' ')[0])}</span>` : '<span class="kc-own muted"><span class="avatar xs none" aria-hidden="true">?</span>Unassigned</span>'}${P.division ? '' : divPill(l.division)}${closed ? '' : `<span class="age ${ac}" title="${d} days in this stage (limit ${stageLimit(l)})">${d}d in stage</span>`}</div>
+    <div class="kc-stagebar"><select class="kc-stage-sel" data-act-input="pvStageSel" data-id="${l.id}" aria-label="Stage for ${esc(l.title || c.name)}">${P.stages.map(([k, v]) => `<option value="${k}" ${l.stage === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}${P.stages.some(x => x[0] === l.stage) ? '' : `<option selected>${esc(leadStageName(l))}</option>`}</select><span class="small muted">Status updated ${ago(l.stageAt || l.createdAt)} ago</span></div>
   </div>`;
 }
 function moveLeadStage(l, to) {
@@ -4340,23 +4340,23 @@ function pvHeader(pk, P, all, leads) {
   const open = leads.filter(l => !CLOSED.includes(l.stage)), stale = open.filter(l => ageCls(l) === 'bad').length, lateN = open.filter(l => { const n = nextStep(l); return n && n.late; }).length;
   const pipes = Object.entries(PIPELINES).map(([k, v]) => [k, v.name, db.leads.filter(l => k === 'marketing' || !v.division ? divOK(l) : true).filter(l => leadPipe(l) === k && !CLOSED.includes(l.stage)).length]);
   return `<div class="hs-head">
-    <div class="hs-row1"><h1 class="hs-title">Deals <span class="muted">·</span> ${esc(P.name)}</h1>
-      <div class="row" style="gap:8px"><div class="hs-menu"><button class="hs-icon" data-act="hsMenu" data-m="more" title="More">⋮</button>${state.hsMenu === 'more' ? `<div class="hs-dd">${canEditSettings() ? '<a href="#/pipelinesEdit">Edit pipelines & stages</a>' : ''}<button data-act="pvExport">Export these deals (CSV)</button>${['owner', 'admin'].includes(cloud.role) || !cloud.on ? '<a href="#/settings">Import from HubSpot…</a>' : ''}</div>` : ''}</div>
-      <div class="hs-menu"><button class="btn primary hs-add" data-act="hsMenu" data-m="add">Add deals ▾</button>${state.hsMenu === 'add' ? `<div class="hs-dd right"><button data-act="newLead" data-pipe="${pk}">Create deal</button>${['owner', 'admin'].includes(cloud.role) || !cloud.on ? '<a href="#/settings">Import from HubSpot</a>' : ''}</div>` : ''}</div></div></div>
-    <div class="hs-tabs"><button class="hs-tab ${!active ? 'on' : ''}" data-act="pvClear">▦ All deals</button>${views.map(v => `<span class="hs-tab ${cur === v ? 'on' : ''}"><button data-act="pvApplyView" data-name="${esc(v.name)}">${esc(v.name)}</button><button class="x" data-act="pvDelView" data-name="${esc(v.name)}" title="Delete view">×</button></span>`).join('')}<button class="hs-tab add" data-act="pvSaveView" title="Save the current filters as a view">＋</button></div>
+    <div class="hs-row1"><h1 class="hs-title">Pipeline <span class="muted">·</span> ${esc(P.name)}</h1>
+      <div class="row" style="gap:8px"><div class="hs-menu"><button class="hs-icon" data-act="hsMenu" data-m="more" title="More" aria-label="More">${ico('more')}</button>${state.hsMenu === 'more' ? `<div class="hs-dd">${canEditSettings() ? '<a href="#/pipelinesEdit">Edit pipelines & stages</a>' : ''}<button data-act="pvExport">Export these deals (CSV)</button>${['owner', 'admin'].includes(cloud.role) || !cloud.on ? '<a href="#/settings">Import from HubSpot…</a>' : ''}</div>` : ''}</div>
+      <div class="hs-menu">${canEditSettings() ? `<a class="btn" href="#/pipelinesEdit">${ico('edit')} Edit stages</a>` : ''}<button class="btn primary hs-add" data-act="hsMenu" data-m="add" aria-haspopup="menu">${ico('plus')} New deal</button>${state.hsMenu === 'add' ? `<div class="hs-dd right"><button data-act="newLead" data-pipe="${pk}">Create deal</button>${['owner', 'admin'].includes(cloud.role) || !cloud.on ? '<a href="#/settings">Import from HubSpot</a>' : ''}</div>` : ''}</div></div></div>
+    <div class="hs-tabs"><button class="hs-tab ${!active ? 'on' : ''}" data-act="pvClear">All deals</button>${views.map(v => `<span class="hs-tab ${cur === v ? 'on' : ''}"><button data-act="pvApplyView" data-name="${esc(v.name)}">${esc(v.name)}</button><button class="x" data-act="pvDelView" data-name="${esc(v.name)}" title="Delete view">×</button></span>`).join('')}<button class="hs-tab add" data-act="pvSaveView" title="Save the current filters as a view">＋</button></div>
     <div class="hs-row3">
-      <input class="inp hs-search" id="pvQ" placeholder="Search ( / )" value="${esc(f.q)}">
-      <button class="hs-btn ${f.filters ? 'on' : ''}" data-act="pvToggle" data-k="filters">⏷ Filter${PV_KEYS.filter(k => k !== 'q' && f[k]).length ? ` (${PV_KEYS.filter(k => k !== 'q' && f[k]).length})` : ''}</button>
+      <select class="hs-btn hs-qf" data-act-input="pvQf" aria-label="Search in">${[['name', 'Customer name'], ['job', 'Job # (exact)'], ['addr', 'Address']].map(([k, v]) => `<option value="${k}" ${(f.qf || 'name') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><input class="inp hs-search" id="pvQ" placeholder="${{ job: 'Job number, e.g. J-1042', addr: 'Street, town or ZIP' }[f.qf] || 'Search ( / )'}" value="${esc(f.q)}" aria-label="Search deals">
+      <button class="hs-btn ${f.filters ? 'on' : ''}" data-act="pvToggle" data-k="filters">${ico('filter')} Filter${PV_KEYS.filter(k => k !== 'q' && f[k]).length ? ` (${PV_KEYS.filter(k => k !== 'q' && f[k]).length})` : ''}</button>
       <select class="hs-btn" data-act-input="pvSortSel" title="Sort by">${PV_SORTS.map(([k, t, d]) => `<option value="${k}|${d}" ${f.sort === k && f.dir === d ? 'selected' : ''}>⇅ Sort by: ${t}</option>`).join('')}${PV_SORTS.some(([k, , d]) => f.sort === k && f.dir === d) ? '' : `<option selected>⇅ Sort by: ${esc((PV_SORTS.find(x => x[0] === f.sort) || [, f.sort])[1])} (${f.dir > 0 ? '↑' : '↓'})</option>`}</select>
       <div class="hs-right">
         <select class="hs-btn hs-pipe" data-act-input="pvPipe" title="Pipeline">${pipes.map(([k, n, c]) => `<option value="${k}" ${k === pk ? 'selected' : ''}>${esc(n)} (${c})</option>`).join('')}</select>
-        <div class="hs-seg"><button data-act="pvView" data-v="board" class="${f.view === 'board' ? 'on' : ''}" title="Board view">▥</button><button data-act="pvView" data-v="table" class="${f.view === 'table' ? 'on' : ''}" title="Table view">☰</button></div>
-        ${canEditSettings() ? '<a class="hs-icon" href="#/pipelinesEdit" title="Pipeline settings">⚙</a>' : ''}
+        <div class="hs-seg"><button data-act="pvView" data-v="board" class="${f.view === 'board' ? 'on' : ''}" title="Board view" aria-label="Board view">${ico('pipeline')}</button><button data-act="pvView" data-v="table" class="${f.view === 'table' ? 'on' : ''}" title="Table view" aria-label="Table view">${ico('menu')}</button></div>
+        ${canEditSettings() ? `<a class="hs-icon" href="#/pipelinesEdit" title="Pipeline settings" aria-label="Pipeline settings">${ico('settings')}</a>` : ''}
         <button class="hs-icon" data-act="pvToggle" data-k="filters" title="${f.filters ? 'Hide' : 'Show'} filters">${f.filters ? '⌃' : '⌄'}</button>
       </div>
     </div>
     ${f.filters ? `<div class="hs-row4">
-      ${pillSel('owner', 'Deal owner', [...owners.map(o => [o, o]), ['__none', 'Unassigned']])}
+      ${pillSel('owner', 'Assigned to', [...owners.map(o => [o, o]), ['__none', 'Unassigned']])}
       ${pillSel('created', 'Create date', dates)}
       ${pillSel('activity', 'Last activity date', [...dates, ['none30', 'No activity 30+ days'], ['none90', 'No activity 90+ days']])}
       ${pillSel('close', 'Close date', [['overdue', 'Past due'], ['month', 'This month'], ['next30', 'Next 30 days'], ['none', 'No date']])}
@@ -4422,7 +4422,7 @@ ROUTES.pipeline = () => {
     const list = (k === '__other' ? odd : leads.filter(l => l.stage === k)).sort(pvSorter(P)), cap = f.more[k] || 40, tot = list.reduce((s, l) => s + num(l.value), 0);
     const late = list.filter(l => { const n = nextStep(l); return n && n.late; }).length;
     const pr = k === '__other' ? null : prob(k);
-    return `<div class="kcol" data-stage="${k}"><div class="kcol-h"><span class="kl" title="${esc(label)}">${esc(label)}</span><span class="cnt">${list.length}</span>${late ? `<span class="late-n" title="Overdue next steps">⚠ ${late}</span>` : ''}</div><div class="kcol-b">${list.slice(0, cap).map(l => pvCard(l, P)).join('') || '<div class="kempty">No deals</div>'}${list.length > cap ? `<button class="btn sm ghost" data-act="pvMore" data-k="${k}">Load ${Math.min(100, list.length - cap)} more of ${list.length - cap}</button>` : ''}</div><div class="kcol-f"><div><span>Total</span><b>${money(tot)}</b></div>${pr !== null ? `<div><span>Weighted (${Math.round(pr * 100)}%)</span><b>${money(tot * pr)}</b></div>` : ''}</div></div>`;
+    return `<div class="kcol" data-stage="${k}"><div class="kcol-h"><span class="kl" title="${esc(label)}">${esc(label)}</span><span class="cnt">${list.length}</span><span class="ktot" title="Total amount">${money(tot)}</span>${late ? `<span class="late-n" title="Overdue next steps">⚠ ${late}</span>` : ''}</div><div class="kcol-b">${list.slice(0, cap).map(l => pvCard(l, P)).join('') || '<div class="kempty">No deals here</div>'}${list.length > cap ? `<button class="btn sm ghost" data-act="pvMore" data-k="${k}">Load ${Math.min(100, list.length - cap)} more of ${list.length - cap}</button>` : ''}</div><div class="kcol-f"><div><span>Total</span><b>${money(tot)}</b></div>${pr !== null ? `<div><span>Weighted (${Math.round(pr * 100)}%)</span><b>${money(tot * pr)}</b></div>` : ''}</div></div>`;
   }).map((h, i) => (colHtml[colsDef[i][0]] = h)).join('');
   // Tablero al estilo HubSpot: todas las etapas abiertas en una fila con desplazamiento lateral.
   const body = f.view === 'table' ? pvTable(pk, P, leads) : `<div class="kanban hs" id="hsBoard">${cols}</div>`;
@@ -4431,7 +4431,7 @@ ROUTES.pipeline = () => {
 ROUTES['pipeline:after'] = () => {
   $$('[data-lead]').forEach(el => {
     el.addEventListener('dragstart', e => e.dataTransfer.setData('text/plain', el.dataset.lead));
-    el.addEventListener('click', e => { if (e.target.closest('[data-act="dealOpen"]')) return; PV().open = el.dataset.lead; render(); });
+    el.addEventListener('click', e => { if (e.target.closest('[data-act="dealOpen"],select,.kc-stagebar,a')) return; PV().open = el.dataset.lead; render(); });
   });
   $$('[data-lead-row]').forEach(tr => tr.addEventListener('click', e => { if (e.target.closest('select,input,button,a')) return; PV().open = tr.dataset.leadRow; render(); }));
   $$('[data-stage]').forEach(col => {
@@ -7240,7 +7240,7 @@ function homeMain() {
 }
 { const _homeV3 = ROUTES.home; ROUTES.home = () => {
   if (['tech', 'sub'].includes(myRole())) return _homeV3();
-  let todo = ''; try { const html = todayView(), i = html.indexOf('<div class="card mb"><div class="td-bar">'); todo = i > 0 ? `<h2 class="hm-h2">To do</h2>` + html.slice(i) : ''; } catch (e) { todo = ''; }
+  let todo = ''; try { const html = todayView(), i = html.indexOf('<div class="card mb"><div class="td-bar">'); const g = html.indexOf('<div class="grid g4 mb">'), kp = canMoney() && g >= 0 && g < i ? `<div class="td-kpis" role="group" aria-label="Filter the to-do list">${html.slice(g + 23, i).replace(/<\/div>\s*$/, '')}</div>` : ''; todo = i > 0 ? `<h2 class="hm-h2">To do</h2>` + kp + html.slice(i) : ''; } catch (e) { todo = ''; }
   let brief = ''; try { brief = briefCard(); } catch (e) { brief = ''; }
   return homeMain() + todo + (brief ? `<div class="mt">${brief}</div>` : '');
 }; }
@@ -7412,7 +7412,7 @@ function jobItemsTable(j, editable) {
   const j = db.jobs.find(x => x.id === id); if (!j) return _jobV3(id);
   projInit(j);
   const tab = state.tabs.proj || 'overview';
-  if (tab !== 'overview') { const html = _jobV3(id), i = html.indexOf('<div class="tabs'); return jobHeader(j) + projTabs(j, tab) + (i > 0 ? html.slice(html.indexOf('</div>', i) + 6) : ''); }
+  if (tab !== 'overview') { const html = _jobV3(id), i = html.indexOf('<div class="tabs'); return jobHeader(j) + projProgress(j, true) + `<div class="row mb jd-links"><a class="btn sm" href="#/sheet/${j.id}">${ico('file')} Project sheet</a><a class="btn sm" href="#/wo/${j.id}">${ico('checkSquare')} Work order</a></div>` + projTabs(j, tab) + (i > 0 ? html.slice(html.indexOf('</div>', i) + 6) : ''); }
   // Overview: new two-column layout, then the existing project tools (stages, checklist, photos, permits).
   const old = _jobV3(id), gi = old.indexOf('<div class="grid g-2-1">'), tpl = document.createElement('template'); tpl.innerHTML = gi > 0 ? old.slice(gi) : '';
   tpl.content.querySelectorAll('.card').forEach(cd => { const h = cd.querySelector('.card-h h3'); if (h && /^(Job line items|Notes|Customer & location)$/.test(h.textContent.trim())) cd.remove(); });
@@ -7444,6 +7444,338 @@ Object.assign(ACT, {
       }; } }); },
 });
 ROUTES['job:after'] = (prev => id => { const d = $('.jd-more'); if (d) d.ontoggle = () => { try { localStorage.setItem('tasquill.jdMore', d.open ? '1' : '0'); } catch (e) { /* ignore */ } }; return prev && prev(id); })(ROUTES['job:after']);
+
+/* ═════════════ Tasquill redesign · 3a: Schedule ═════════════ */
+const SCH_H0 = 7, SCH_H1 = 18, SCH_PX = 52;
+const SCH = () => { state.sch = state.sch || { view: 'week', color: 'emp', tray: true, bulk: false, sel: [], day: ymd(new Date()), hide: {} }; return state.sch; };
+const DIV_COLOR = { solar: '#f59e0b', roofing: '#b45309', hvac: '#0ea5e9' };
+const schColor = j => SCH().color === 'type' ? (DIV_COLOR[j.division] || '#6d4ae8') : ((tech((j.techIds || [])[0]) || {}).color || '#8a94a0');
+const hourLbl = h => `${((h + 11) % 12) + 1} ${h < 12 ? 'AM' : 'PM'}`;
+const fH = d => { const x = new Date(d); return x.getHours() + x.getMinutes() / 60; };
+function schLayout(list) {
+  // side-by-side lanes for overlapping blocks
+  const items = list.map(j => { const s = Math.max(SCH_H0, Math.min(SCH_H1 - 0.5, fH(j.start))), e = Math.max(s + 0.42, Math.min(SCH_H1, fH(j.start) + num(j.duration || 1))); return { j, s, e }; }).sort((a, b) => a.s - b.s);
+  // group blocks that overlap; each group splits the column width only among its own lanes
+  let grp = [], lanes = [], maxEnd = -1;
+  const flush = () => { grp.forEach(it => { it.n = Math.max(1, lanes.length); }); grp = []; lanes = []; };
+  items.forEach(it => { if (it.s >= maxEnd - 1e-6) flush(); let k = lanes.findIndex(end => end <= it.s + 1e-6); if (k < 0) { k = lanes.length; lanes.push(0); } lanes[k] = it.e; it.lane = k; grp.push(it); maxEnd = Math.max(maxEnd, it.e); });
+  flush();
+  return items;
+}
+function schBlock(it, from) {
+  const j = it.j, c = cust(j.customerId), col = schColor(j), S = SCH(), sel = S.sel.includes(j.id), crew = (j.techIds || []).map(id => (tech(id) || {}).name).filter(Boolean);
+  const long = num(j.duration) > SCH_H1 - SCH_H0;
+  return `<div class="sch-job ${j.status === 'completed' ? 'done' : ''} ${sel ? 'sel' : ''}" draggable="${S.bulk ? 'false' : 'true'}" data-job="${j.id}" data-from="${from || ''}" ${S.bulk ? '' : `data-go="#/job/${j.id}"`} tabindex="0" role="button" aria-label="${esc(`${fT(j.start)} ${j.title} — ${c.name}${crew.length ? ', ' + crew.join(', ') : ', unassigned'}`)}"
+    style="top:${(it.s - SCH_H0) * SCH_PX}px;height:${(it.e - it.s) * SCH_PX - 2}px;left:calc(${it.lane / it.n * 100}% + 2px);width:calc(${100 / it.n}% - 4px);--c:${col}" title="${esc(j.title)} — ${esc(c.name)}">
+    ${S.bulk ? `<input type="checkbox" data-bsel="${j.id}" ${sel ? 'checked' : ''} aria-label="Select ${esc(j.number)}">` : ''}<b>${fT(j.start)}${long ? ` · ${num(j.duration)} h` : ''}</b><span class="t">${esc(j.title || j.number)}</span><span class="c">${esc(c.name)}${crew.length && SCH().view !== 'day' ? ' · ' + esc(crew.join(', ')) : ''}</span></div>`;
+}
+function schCol(dayDate, jobs, drop, from) {
+  const today = sameDay(dayDate, new Date()), we = [0, 6].includes(dayDate.getDay()), now = new Date(), nh = fH(now);
+  return `<div class="sch-col ${today ? 'today' : ''} ${we ? 'weekend' : ''}" data-sdrop="${drop}" aria-label="${esc(fDay(dayDate))}">${schLayout(jobs).map(it => schBlock(it, from)).join('')}${today && nh >= SCH_H0 && nh <= SCH_H1 ? `<div class="sch-now" style="top:${(nh - SCH_H0) * SCH_PX}px" aria-hidden="true"></div>` : ''}</div>`;
+}
+const schVisible = j => { const H = SCH().hide, ids = j.techIds || []; return !ids.length || ids.some(id => !H[id]); };
+const schTechs = () => db.techs.filter(t => (state.div === 'all' || !t.division || t.division === state.div) && t.active !== false);
+function schRange() { const S = SCH(); if (S.view === 'week') { const a = state.week, b = addDays(a, 6); return a.getMonth() === b.getMonth() ? `${a.toLocaleDateString('en-US', { month: 'long' })} ${a.getDate()} – ${b.getDate()}, ${b.getFullYear()}` : `${a.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${b.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`; } return parseLocal(S.day).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }); }
+ROUTES.schedule = () => {
+  const S = SCH(), techs = schTechs(), jobs = db.jobs.filter(divOK).filter(j => j.status !== 'cancelled');
+  const unsched = jobs.filter(j => j.status === 'unscheduled' || !j.start), timed = jobs.filter(j => j.start && schVisible(j));
+  const hours = [...Array(SCH_H1 - SCH_H0)].map((_, i) => `<div class="sch-hr" style="height:${SCH_PX}px"><span>${hourLbl(SCH_H0 + i)}</span></div>`).join('');
+  let grid = '';
+  if (S.view === 'week') {
+    const days = [...Array(7)].map((_, i) => addDays(state.week, i));
+    grid = `<div class="board sch-grid" style="--px:${SCH_PX}px;--cols:7"><div class="sch-head"><div class="sch-gut"></div>${days.map(d => `<div class="sch-dh ${sameDay(d, new Date()) ? 'today' : ''} ${[0, 6].includes(d.getDay()) ? 'weekend' : ''}"><span class="dow">${d.toLocaleDateString('en-US', { weekday: 'short' })}</span><span class="dnum">${d.getDate()}</span></div>`).join('')}</div>
+      <div class="sch-body"><div class="sch-gut">${hours}</div>${days.map(d => schCol(d, timed.filter(j => sameDay(j.start, d)), 'day|' + ymd(d), '')).join('')}</div></div>`;
+  } else if (S.view === 'day') {
+    const d = parseLocal(S.day), cols = [...techs.filter(t => !S.hide[t.id]).map(t => [t.id, t.name, t]), ['', 'Unassigned', null]];
+    grid = `<div class="board sch-grid" style="--px:${SCH_PX}px;--cols:${cols.length}"><div class="sch-head"><div class="sch-gut"></div>${cols.map(([id, n, t]) => `<div class="sch-dh tech">${t ? avatar(t) : ''}<span class="b">${esc(n)}</span></div>`).join('')}</div>
+      <div class="sch-body"><div class="sch-gut">${hours}</div>${cols.map(([id]) => schCol(d, timed.filter(j => sameDay(j.start, d) && (id ? (j.techIds || []).includes(id) : !(j.techIds || []).length)), 'tech|' + id + '|' + S.day, id)).join('')}</div></div>`;
+  } else {
+    const d = parseLocal(S.day), stops = techs.filter(t => !S.hide[t.id]).map(t => [t, timed.filter(j => sameDay(j.start, d) && (j.techIds || []).includes(t.id)).sort((a, b) => new Date(a.start) - new Date(b.start))]).filter(x => x[1].length);
+    const focus = (S.mapJob && db.jobs.find(j => j.id === S.mapJob)) || (stops[0] && stops[0][1][0]), fa = focus ? addrOf(cust(focus.customerId)) : '';
+    grid = `<div class="sch-map"><div class="sch-stops">${stops.map(([t, list]) => `<div class="sch-stop-t"><div class="row" style="justify-content:space-between">${avatar(t)}<b style="flex:1">${esc(t.name)}</b><a class="btn sm" href="${routeUrl(list)}" target="_blank" rel="noopener">${ico('route')} Route</a></div>${list.map((j, i) => `<button class="sch-stop ${focus && focus.id === j.id ? 'on' : ''}" data-act="schMapJob" data-id="${j.id}"><span class="n">${i + 1}</span><span><b>${fT(j.start)} · ${esc(cust(j.customerId).name)}</b><span class="small muted">${esc(addrOf(cust(j.customerId)) || 'No address')}</span></span></button>`).join('')}</div>`).join('') || '<div class="empty small">No scheduled stops on this day.</div>'}</div>
+      <div class="sch-mapf">${fa ? `<iframe title="Map: ${esc(fa)}" src="https://www.google.com/maps?q=${encodeURIComponent(fa)}&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>` : '<div class="empty">Pick a day with scheduled stops to see the map.</div>'}</div></div>`;
+  }
+  const legend = techs.map(t => `<button class="sch-leg ${S.hide[t.id] ? 'off' : ''}" data-act="schHide" data-id="${t.id}" aria-pressed="${!S.hide[t.id]}" title="Show or hide ${esc(t.name)}"><span class="dot" style="background:${t.color || '#8a94a0'}"></span>${esc(t.name)}</button>`).join('');
+  const typeLegend = Object.entries(DIV).map(([k, v]) => `<span class="sch-leg static"><span class="dot" style="background:${DIV_COLOR[k]}"></span>${v.name}</span>`).join('');
+  const trayOpen = S.tray && unsched.length;
+  return `<div class="page-head"><div><h1>Schedule</h1></div><div class="row"><button class="btn" data-act="schOpt">${ico('route')} Optimize by drive time</button><button class="btn primary" data-act="newJob">${ico('plus')} New job</button></div></div>
+  <div class="sch-bar">
+    <button class="btn ${trayOpen ? 'on' : ''}" data-act="schTray" aria-expanded="${!!trayOpen}">Unscheduled jobs ${unsched.length ? `<span class="red-badge">${unsched.length}</span>` : ''}</button>
+    <button class="btn" data-act="wk" data-n="0">Today</button>
+    <button class="icon-btn" data-act="wk" data-n="-7" aria-label="Previous">${ico('chevL')}</button><button class="icon-btn" data-act="wk" data-n="7" aria-label="Next">${ico('chev')}</button>
+    <h2 class="sch-title">${schRange()}</h2>
+    <span style="flex:1"></span>
+    <div class="seg" role="group" aria-label="View">${[['day', 'Day'], ['week', 'Week'], ['map', 'Map']].map(([k, v]) => `<button data-act="schView" data-v="${k}" class="${S.view === k ? 'on' : ''}" aria-pressed="${S.view === k}">${v}</button>`).join('')}</div>
+    <label class="small muted sch-colorby">Color by <select data-act-input="schColor"><option value="emp" ${S.color === 'emp' ? 'selected' : ''}>Employee</option><option value="type" ${S.color === 'type' ? 'selected' : ''}>Job type</option></select></label>
+    <button class="btn ${S.bulk ? 'on' : ''}" data-act="schBulk" aria-pressed="${S.bulk}">Bulk actions</button>
+  </div>
+  ${S.bulk ? `<div class="sch-bulk card mb"><b>${S.sel.length} selected</b><span class="small muted">Tick jobs on the calendar or in the tray.</span><span style="flex:1"></span><select id="bkTech" aria-label="Assign to"><option value="">Assign to…</option>${techs.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select><input type="date" id="bkDate" aria-label="Move to date"><button class="btn sm" data-act="schBulkApply" ${S.sel.length ? '' : 'disabled'}>Apply</button><button class="btn sm" data-act="schBulkUn" ${S.sel.length ? '' : 'disabled'}>Unschedule</button><button class="btn sm ghost" data-act="schBulk">Done</button></div>` : ''}
+  ${trayOpen ? `<div class="card mb sch-tray-card"><div class="card-h"><h3>Unscheduled jobs <span class="muted small">${unsched.length}</span></h3><span class="small muted">Drag onto the calendar to schedule. Drop a job here to unschedule it.</span></div><div class="card-b"><div class="tray" data-sdrop="unscheduled">${unsched.map(j => `<div class="jchip ${j.division}" draggable="${S.bulk ? 'false' : 'true'}" data-job="${j.id}" ${S.bulk ? '' : `data-go="#/job/${j.id}"`} tabindex="0">${S.bulk ? `<input type="checkbox" data-bsel="${j.id}" ${S.sel.includes(j.id) ? 'checked' : ''} aria-label="Select ${esc(j.number)}"> ` : ''}<b>${esc(j.title)}</b>${esc(cust(j.customerId).name)} · ${num(j.duration)}h</div>`).join('')}</div></div></div>` : ''}
+  <div class="sch-legend">${S.color === 'type' ? typeLegend : legend}</div>
+  ${grid}
+  <div class="mt">${schedExtras()}</div>`;
+};
+function schDrop(j, target, y, from) {
+  if (target === 'unscheduled') { if (j.start) hist(j, `Unscheduled (was ${fDay(j.start)} ${fTime(j.start)})`); j.start = null; j.status = 'unscheduled'; log(`${j.number} unscheduled`); toast(`${j.number} unscheduled`); return; }
+  const parts = target.split('|'), day = parts[0] === 'day' ? parts[1] : parts[2];
+  let mins = SCH_H0 * 60 + Math.round((Math.max(0, y) / SCH_PX * 60) / 15) * 15; mins = Math.min(mins, (SCH_H1 - 0.5) * 60);
+  const oldStart = j.start; j.start = iso(parseLocal(day, `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`));
+  if (parts[0] === 'tech') { const tid = parts[1]; j.techIds = j.techIds || []; if (!tid) j.techIds = []; else if (!j.techIds.includes(tid)) { if (from && j.techIds.includes(from)) j.techIds = j.techIds.map(x => x === from ? tid : x); else if (j.techIds.length) j.techIds[0] = tid; else j.techIds = [tid]; } }
+  projInit(j);
+  if (oldStart && oldStart !== j.start) { hist(j, `Rescheduled from ${fDay(oldStart)} ${fTime(oldStart)} to ${fDay(j.start)} ${fTime(j.start)}`); j.reschedules = (j.reschedules || 0) + 1; } else if (!oldStart) hist(j, `Scheduled for ${fDay(j.start)} ${fTime(j.start)}`);
+  if (j.status === 'unscheduled') j.status = 'scheduled';
+  const who = (j.techIds || []).map(id => (tech(id) || {}).name).filter(Boolean).join(', ');
+  log(`${j.number} scheduled ${fDay(j.start)} ${fTime(j.start)}${who ? ' · ' + who : ''}`); toast(`Scheduled: ${fDay(j.start)} ${fTime(j.start)}${who ? ' · ' + who : ''}`);
+}
+async function schGcal() {
+  if (!cloud.on || !$('.sch-grid')) return;
+  const S = SCH(), ws = S.view === 'week' ? state.week : sod(parseLocal(S.day)), we = addDays(ws, S.view === 'week' ? 7 : 1), key = 'v2' + ymd(ws) + S.view;
+  try { if (gcalBusy.key !== key || Date.now() - (gcalBusy.at || 0) > 120000) { const r = await gcalCall('busy', { from: iso(ws), to: iso(we) }); gcalBusy = { key, at: Date.now(), data: r.busy || {} }; } } catch (e) { return; }
+  const fmt = d => new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  $$('.sch-col').forEach(col => {
+    const p = col.dataset.sdrop.split('|'), day = p[0] === 'day' ? p[1] : p[2], tids = p[0] === 'tech' ? [p[1]] : Object.keys(gcalBusy.data);
+    tids.filter(Boolean).forEach(tid => (gcalBusy.data[tid] || []).filter(b => ymd(new Date(b.start)) === day).forEach(b => {
+      const s = Math.max(SCH_H0, fH(b.start)), e = Math.min(SCH_H1, Math.max(s + 0.4, fH(b.end))); if (s >= SCH_H1) return;
+      col.insertAdjacentHTML('beforeend', `<div class="gbusy sch-gb" style="top:${(s - SCH_H0) * SCH_PX}px;height:${(e - s) * SCH_PX - 2}px" title="Busy in Google Calendar">Google busy ${fmt(b.start)}–${fmt(b.end)}${p[0] === 'day' ? ' · ' + esc((tech(tid) || {}).name || '') : ''}</div>`);
+    }));
+  });
+}
+ROUTES['schedule:after'] = () => {
+  const S = SCH();
+  $$('[draggable="true"][data-job]').forEach(el => el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', el.dataset.job + '|' + (el.dataset.from || '')); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); }));
+  $$('[data-sdrop]').forEach(cell => {
+    cell.addEventListener('dragover', e => { e.preventDefault(); cell.classList.add('over'); });
+    cell.addEventListener('dragleave', () => cell.classList.remove('over'));
+    cell.addEventListener('drop', e => { e.preventDefault(); cell.classList.remove('over'); const [jid, from] = e.dataTransfer.getData('text/plain').split('|'), j = db.jobs.find(x => x.id === jid); if (!j) return; const r = cell.getBoundingClientRect(); schDrop(j, cell.dataset.sdrop, e.clientY - r.top - 8, from); save(); render(); });
+  });
+  $$('[data-bsel]').forEach(cb => cb.addEventListener('click', e => { e.stopPropagation(); const id = cb.dataset.bsel; S.sel = cb.checked ? [...new Set([...S.sel, id])] : S.sel.filter(x => x !== id); render(); }));
+  const ids = new Set(calConflicts().flatMap(c => c.jobs)); $$('.sch-job,[data-job]').forEach(el => { if (ids.has(el.dataset.job)) { el.classList.add('conflict'); el.title = 'Conflict · ' + el.title; } });
+  const now = $('.sch-col.today .sch-now'), body = $('.sch-body'); if (now && body && !S.scrolled) { S.scrolled = true; }
+  schGcal();
+};
+Object.assign(INPUT, { schColor: el => { SCH().color = el.value; render(); } });
+Object.assign(ACT, {
+  wk: el => { const n = +el.dataset.n, S = SCH(); if (S.view !== 'week') { S.day = n === 0 ? ymd(new Date()) : ymd(addDays(parseLocal(S.day), Math.sign(n))); state.week = weekStart(parseLocal(S.day)); } else state.week = n === 0 ? weekStart(new Date()) : addDays(state.week, n); if (n === 0) S.day = ymd(new Date()); render(); },
+  schView: el => { const S = SCH(); S.view = el.dataset.v; if (S.view !== 'week' && !sameDay(parseLocal(S.day), new Date()) && !(parseLocal(S.day) >= state.week && parseLocal(S.day) < addDays(state.week, 7))) S.day = ymd(sameDay(state.week, weekStart(new Date())) ? new Date() : state.week); if (S.view === 'week') state.week = weekStart(parseLocal(S.day)); render(); },
+  schTray: () => { const S = SCH(); S.tray = !S.tray; render(); },
+  schHide: el => { const S = SCH(); S.hide[el.dataset.id] = !S.hide[el.dataset.id]; render(); },
+  schBulk: () => { const S = SCH(); S.bulk = !S.bulk; S.sel = []; render(); },
+  schMapJob: el => { SCH().mapJob = el.dataset.id; render(); },
+  schBulkApply: () => { const S = SCH(), tid = $('#bkTech').value, d = $('#bkDate').value; if (!tid && !d) { toast('Choose a person or a date'); return; }
+    S.sel.forEach(id => { const j = byId('jobs', id); if (!j) return; projInit(j);
+      if (d) { const old = j.start; j.start = iso(parseLocal(d, j.start ? hm(j.start) : '08:00')); if (j.status === 'unscheduled') j.status = 'scheduled'; hist(j, old ? `Rescheduled from ${fDay(old)} to ${fDay(j.start)} (bulk)` : `Scheduled for ${fDay(j.start)} (bulk)`); }
+      if (tid) { j.techIds = [tid]; hist(j, `Assigned to ${tech(tid).name} (bulk)`); } });
+    log(`Bulk schedule change: ${S.sel.length} jobs`); toast(`${S.sel.length} jobs updated`); S.sel = []; save(); render(); },
+  schBulkUn: () => { const S = SCH(); confirmDlg(`Unschedule ${S.sel.length} job${S.sel.length > 1 ? 's' : ''}? They go back to the Unscheduled tray.`, () => { S.sel.forEach(id => { const j = byId('jobs', id); if (j && j.start) { projInit(j); hist(j, `Unscheduled (bulk; was ${fDay(j.start)})`); j.start = null; j.status = 'unscheduled'; } }); log(`Bulk unschedule: ${S.sel.length} jobs`); S.sel = []; }); },
+  schOpt: () => schOptimizeModal(),
+});
+// ── Optimize by drive time: reorders each person's stops for a day. Uses ZIP codes (and town) to estimate distance; no live traffic. ──
+const zipN = c => { const z = parseInt(String((c && c.zip) || '').replace(/\D/g, '').slice(0, 5), 10); return isFinite(z) ? z : null; };
+function schOptPlan(day) {
+  const d = parseLocal(day), plan = [];
+  schTechs().forEach(t => {
+    const list = db.jobs.filter(j => j.start && j.status === 'scheduled' && (j.techIds || []).includes(t.id) && sameDay(j.start, d)).sort((a, b) => new Date(a.start) - new Date(b.start));
+    if (list.length < 2) return;
+    const dist = (a, b) => { const za = zipN(cust(a.customerId)), zb = zipN(cust(b.customerId)); if (za == null || zb == null) return 50; const ca = String(cust(a.customerId).city || '').toLowerCase(), cb = String(cust(b.customerId).city || '').toLowerCase(); return ca && ca === cb ? 0 : Math.abs(za - zb); };
+    const home = zipN({ zip: db.settings.zip || '' }), left = [...list], order = [];
+    let cur = home != null ? left.reduce((best, j) => Math.abs((zipN(cust(j.customerId)) ?? home) - home) < Math.abs((zipN(cust(best.customerId)) ?? home) - home) ? j : best, left[0]) : left[0];
+    while (left.length) { order.push(cur); left.splice(left.indexOf(cur), 1); if (!left.length) break; cur = left.reduce((best, j) => dist(order[order.length - 1], j) < dist(order[order.length - 1], best) ? j : best, left[0]); }
+    let at = new Date(list[0].start); const times = order.map(j => { const s = new Date(at); at = new Date(at.getTime() + (num(j.duration) + 0.5) * 36e5); at.setMinutes(Math.ceil(at.getMinutes() / 15) * 15, 0, 0); return [j, s]; });
+    const same = order.every((j, i) => j.id === list[i].id);
+    plan.push({ t, before: list, times, same });
+  });
+  return plan;
+}
+function schOptimizeModal() {
+  const S = SCH(); let day = S.view === 'week' ? ymd(sameDay(state.week, weekStart(new Date())) ? new Date() : state.week) : S.day;
+  modal({ title: 'Optimize by drive time', wide: true, body: `<p class="small muted">Reorders each person’s scheduled stops for the day so they drive less, keeping the first start time and leaving 30 minutes between stops. Distance is estimated from ZIP codes and towns, not live traffic, so check the result before you apply it. Customers are not notified.</p><label class="f" style="max-width:220px">Day<input type="date" class="inp" id="soDay" value="${day}"></label><div id="soBox" class="mt"></div>`,
+    foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="soGo">Apply new order</button>',
+    onMount(bg, close) {
+      let plan = [];
+      const draw = () => { plan = schOptPlan(day); const ch = plan.filter(p => !p.same); $('#soGo', bg).disabled = !ch.length;
+        $('#soBox', bg).innerHTML = plan.length ? plan.map(p => `<div class="card mb"><div class="card-h"><h3>${esc(p.t.name)}</h3>${p.same ? '<span class="chip won">Already in the best order</span>' : '<span class="chip new">New order</span>'}</div><div class="card-b"><ol class="so-list">${p.times.map(([j, s]) => `<li><b>${fT(s)}</b> · ${esc(cust(j.customerId).name)} <span class="small muted">${esc(cust(j.customerId).city || '')} ${esc(cust(j.customerId).zip || '')}${fT(s) !== fT(j.start) ? ` · was ${fT(j.start)}` : ''}</span></li>`).join('')}</ol></div></div>`).join('') : '<div class="empty small">Nobody has two or more scheduled stops on this day.</div>'; };
+      $('#soDay', bg).onchange = e => { day = e.target.value; draw(); }; draw();
+      $('#soGo', bg).onclick = () => { let n = 0; plan.filter(p => !p.same).forEach(p => p.times.forEach(([j, s]) => { if (new Date(j.start).getTime() !== s.getTime()) { projInit(j); hist(j, `Rescheduled from ${fTime(j.start)} to ${fTime(s)} (route optimized)`); j.start = iso(s); n++; } })); log(`Route optimized for ${fDay(parseLocal(day))}: ${n} stops moved`); save(); close(); render(); toast(`${n} stops re-timed`); };
+    } });
+}
+
+Object.assign(INPUT, {
+  pvQf: el => { PV().qf = el.value; render(); const q = $('#pvQ'); if (q) q.focus(); },
+  pvStageSel: el => { const l = db.leads.find(x => x.id === el.dataset.id); if (l && moveLeadStage(l, el.value)) toast('Moved to ' + leadStageName(l)); render(); },
+});
+/* ═════════════ Tasquill redesign · 3b: Customers, Price book ═════════════ */
+const CU = () => (state.cu = state.cu || { tab: 'all', q: '', page: 0, per: 50, sel: [], filters: false, src: '', tag: '', city: '', bal: '' });
+const cuViews = () => { try { return JSON.parse(localStorage.getItem('tasquill.cuViews') || '[]'); } catch (e) { return []; } };
+const serviceArea = () => String(db.settings.serviceArea || '').split(/[,;\n]/).map(s => s.trim().toLowerCase()).filter(Boolean);
+const inServiceArea = c => { const a = serviceArea(); if (!a.length) return true; const z = String(c.zip || '').trim().toLowerCase(), city = String(c.city || '').trim().toLowerCase(); return a.some(x => (z && (z === x || (/^\d{3}$/.test(x) && z.startsWith(x)))) || (city && city === x)); };
+function cuList() {
+  const f = CU(), q = f.q.trim().toLowerCase(), qd = q.replace(/\D/g, '');
+  const bal = new Map(); if (f.bal) db.invoices.forEach(i => { if (i.customerId && !['void', 'draft'].includes(i.status)) bal.set(i.customerId, (bal.get(i.customerId) || 0) + invBal(i)); });
+  return db.customers.filter(c => {
+    if (f.tab === 'dns' ? !c.dns : c.dns && f.tab === 'area') return false;
+    if (f.tab === 'area' && !inServiceArea(c)) return false;
+    if (q && ![c.name, c.company, c.email, c.address, c.city, c.zip, c.notes, (c.tags || []).join(' ')].join(' ').toLowerCase().includes(q) && !(qd.length >= 3 && String(c.phone || '').replace(/\D/g, '').includes(qd))) return false;
+    if (f.src && srcEN(c.source) !== f.src) return false;
+    if (f.tag && !(c.tags || []).includes(f.tag)) return false;
+    if (f.city && String(c.city || '').toLowerCase() !== f.city.toLowerCase()) return false;
+    if (f.bal === 'yes' && !(bal.get(c.id) > 0.009)) return false;
+    return true;
+  }).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+}
+ROUTES.customers = () => {
+  const f = CU(), all = cuList(), per = f.per || 50, pages = Math.max(1, Math.ceil(all.length / per)), page = Math.min(f.page, pages - 1), rows = all.slice(page * per, page * per + per);
+  const dupN = duplicateGroups().length, total = db.customers.length, dnsN = db.customers.filter(c => c.dns).length, areaN = db.customers.filter(c => !c.dns && inServiceArea(c)).length;
+  const srcs = [...new Set(db.customers.map(c => srcEN(c.source)).filter(Boolean))].sort(), tags = [...new Set(db.customers.flatMap(c => c.tags || []))].sort(), cities = [...new Set(db.customers.map(c => String(c.city || '').trim()).filter(Boolean))].sort();
+  const showImport = !total && !db.settings.custImportDone;
+  const allSel = rows.length && rows.every(c => f.sel.includes(c.id));
+  const views = cuViews();
+  const nFil = ['src', 'tag', 'city', 'bal'].filter(k => f[k]).length;
+  return `<div class="page-head"><div><h1>Customers <span class="muted" style="font-weight:500">${total.toLocaleString('en-US')}</span></h1></div><div class="row">${dupN ? `<a class="btn" href="#/duplicates">${dupN} possible duplicate${dupN > 1 ? 's' : ''}</a>` : ''}<button class="icon-btn" data-act="cuSettings" aria-label="Customer settings" title="Customer settings">${ico('settings')}</button></div></div>
+  ${showImport ? `<details class="card mb cu-import" open><summary class="card-h"><h3>Import your customer list</h3>${ico('chev')}</summary><div class="card-b"><p class="small muted">Bring your customers from another system so you can schedule and invoice them here.</p>
+    <div class="cu-src">${[['QuickBooks', 'In QuickBooks: Sales → Customers → Export to Excel, then save as CSV.', 'receipt'], ['Google Contacts', 'In contacts.google.com: Export → Google CSV.', 'google'], ['CSV file', 'Any spreadsheet with Name, Phone, Email and Address columns.', 'file']].map(([n, t, i]) => `<div class="cu-src-i">${ico(i)}<div><div class="b">${n}</div><div class="small muted">${t}</div></div></div>`).join('')}</div>
+    <div class="row mt"><button class="btn primary" data-act="cuImport">${ico('upload')} Import customers</button><button class="btn ghost" data-act="cuNoImport">I don’t have a customer list to import</button></div></div></details>` : ''}
+  <div class="tabs" role="tablist">${[['all', 'All', total], ['area', 'Service area', areaN], ['dns', 'Do not service', dnsN]].map(([k, v, n]) => `<button role="tab" aria-selected="${f.tab === k}" data-act="cuTab" data-v="${k}" class="${f.tab === k ? 'on' : ''}">${v} <span class="muted">${n}</span></button>`).join('')}</div>
+  <div class="card"><div class="toolbar ld-tools">
+    <label class="ld-search">${ico('search')}<input id="cuQ" type="search" placeholder="Search customers" value="${esc(f.q)}" aria-label="Search customers"></label>
+    <button class="btn sm ${f.filters || nFil ? 'on' : ''}" data-act="cuFilters" aria-expanded="${!!f.filters}">${ico('filter')} Filters${nFil ? ` (${nFil})` : ''}</button>
+    <select class="cu-view" data-act-input="cuView" aria-label="Filter view"><option value="">Filter view</option>${views.map((v, i) => `<option value="${i}">${esc(v.name)}</option>`).join('')}<option value="__save">＋ Save current view…</option>${views.length ? '<option value="__del">Delete a view…</option>' : ''}</select>
+    <span style="flex:1"></span>
+    <div class="new-wrap"><button class="btn sm" data-act="cuActions" aria-haspopup="menu" aria-expanded="${!!f.actions}">Actions ${ico('chev')}</button><div class="dropdown ${f.actions ? 'open' : ''}" role="menu"><button data-act="exportCsv" data-what="customers" role="menuitem">${ico('download')} Export all (CSV)</button><button data-act="cuTag" role="menuitem" ${f.sel.length ? '' : 'disabled'}>${ico('tag')} Tag selected (${f.sel.length})</button><button data-act="cuDns" role="menuitem" ${f.sel.length ? '' : 'disabled'}>${ico('shield')} ${f.tab === 'dns' ? 'Allow service again' : 'Mark do not service'} (${f.sel.length})</button>${canAdmin() ? `<button data-act="cuDel" role="menuitem" class="danger" ${f.sel.length ? '' : 'disabled'}>${ico('trash')} Delete selected (${f.sel.length})</button>` : ''}<button data-act="cuImport" role="menuitem">${ico('upload')} Import (CSV)</button></div></div>
+    <button class="btn primary sm" data-act="newCustomer">${ico('plus')} Create customer</button>
+  </div>
+  ${f.filters ? `<div class="toolbar cu-fil"><select data-act-input="cuF" data-k="src" aria-label="Lead source"><option value="">Lead source</option>${srcs.map(s => `<option ${f.src === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select><select data-act-input="cuF" data-k="tag" aria-label="Tag"><option value="">Tag</option>${tags.map(s => `<option ${f.tag === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select><select data-act-input="cuF" data-k="city" aria-label="City"><option value="">City</option>${cities.slice(0, 300).map(s => `<option ${f.city === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select><select data-act-input="cuF" data-k="bal" aria-label="Balance"><option value="">Any balance</option><option value="yes" ${f.bal === 'yes' ? 'selected' : ''}>Owes money</option></select>${nFil ? `<button class="btn sm ghost" data-act="cuClear">${ico('x')} Clear</button>` : ''}</div>` : ''}
+  <div class="table-wrap"><table class="cu-table"><thead><tr><th style="width:36px"><input type="checkbox" data-act-input="cuSelAll" ${allSel ? 'checked' : ''} aria-label="Select all on this page"></th><th>Customer name</th><th>Company</th><th>Address</th><th>Mobile phone</th><th>Email</th><th>Lead source</th><th>Notes</th><th>Tags</th></tr></thead><tbody>
+  ${rows.map(c => `<tr class="click" data-go="#/customer/${c.id}" tabindex="0"><td><input type="checkbox" data-act-input="cuSel" data-id="${c.id}" ${f.sel.includes(c.id) ? 'checked' : ''} aria-label="Select ${esc(c.name)}"></td><td><span class="b">${esc(c.name)}</span>${c.dns ? ' <span class="chip lost">Do not service</span>' : ''}</td><td>${esc(c.company || '')}</td><td class="cu-addr">${esc([c.address, c.city, c.zip].filter(Boolean).join(', '))}</td><td style="white-space:nowrap">${esc(c.phone || '')}</td><td>${esc(c.email || '')}</td><td>${esc(srcEN(c.source))}</td><td class="cu-notes" title="${esc(c.notes || '')}">${esc(String(c.notes || '').slice(0, 60))}</td><td>${(c.tags || []).slice(0, 3).map(t => `<span class="chip">${esc(t)}</span>`).join(' ')}</td></tr>`).join('') || `<tr><td colspan="9"><div class="empty">${total ? 'No customers match.' : 'No customers yet.'}</div></td></tr>`}
+  </tbody></table></div>
+  <div class="pager"><span class="small muted">${all.length ? `${page * per + 1}–${Math.min(all.length, page * per + per)} of ${all.length.toLocaleString('en-US')}` : '0'}</span><label class="small muted">Rows per page <select data-act-input="cuPer">${[25, 50, 100, 200].map(n => `<option ${per === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="icon-btn" data-act="cuPage" data-v="${page - 1}" ${page ? '' : 'disabled'} aria-label="Previous page">${ico('chevL')}</button><button class="icon-btn" data-act="cuPage" data-v="${page + 1}" ${page < pages - 1 ? '' : 'disabled'} aria-label="Next page">${ico('chev')}</button></div></div>`;
+};
+ROUTES['customers:after'] = () => searchBind('#cuQ', v => { CU().q = v; CU().page = 0; });
+Object.assign(INPUT, {
+  cuF: el => { CU()[el.dataset.k] = el.value; CU().page = 0; render(); },
+  cuPer: el => { CU().per = num(el.value); CU().page = 0; render(); },
+  cuSel: el => { const f = CU(); f.sel = el.checked ? [...new Set([...f.sel, el.dataset.id])] : f.sel.filter(x => x !== el.dataset.id); render(); },
+  cuSelAll: el => { const f = CU(), ids = $$('[data-act-input="cuSel"]').map(x => x.dataset.id); f.sel = el.checked ? [...new Set([...f.sel, ...ids])] : f.sel.filter(x => !ids.includes(x)); render(); },
+  cuView: el => { const f = CU(), v = el.value, list = cuViews(), keys = ['tab', 'q', 'src', 'tag', 'city', 'bal'];
+    if (v === '__save') { const name = (prompt('Name for this view') || '').trim(); if (name) { const o = {}; keys.forEach(k => o[k] = f[k]); try { localStorage.setItem('tasquill.cuViews', JSON.stringify([...list.filter(x => x.name !== name), { name, f: o }])); } catch (e) { /* ignore */ } toast('View saved'); } }
+    else if (v === '__del') { const name = (prompt('Name of the view to delete: ' + list.map(x => x.name).join(', ')) || '').trim(); try { localStorage.setItem('tasquill.cuViews', JSON.stringify(list.filter(x => x.name !== name))); } catch (e) { /* ignore */ } }
+    else if (list[+v]) { Object.assign(f, list[+v].f, { page: 0, filters: true }); }
+    render(); },
+});
+Object.assign(ACT, {
+  cuTab: el => { Object.assign(CU(), { tab: el.dataset.v, page: 0, sel: [] }); render(); },
+  cuPage: el => { CU().page = Math.max(0, num(el.dataset.v)); render(); },
+  cuFilters: () => { CU().filters = !CU().filters; render(); },
+  cuClear: () => { Object.assign(CU(), { src: '', tag: '', city: '', bal: '', page: 0 }); render(); },
+  cuActions: () => { CU().actions = !CU().actions; render(); },
+  cuImport: () => { CU().actions = false; csvImportModal('customers'); },
+  cuNoImport: () => { db.settings.custImportDone = true; save(); render(); },
+  cuSettings: () => form({ title: 'Customer settings', fields: [{ k: 'serviceArea', label: 'Service area: ZIP codes, 3-digit ZIP prefixes or towns, separated by commas', type: 'textarea', full: true, value: db.settings.serviceArea || '' }], onSave(v) { db.settings.serviceArea = v.serviceArea; toast('Service area saved'); } }),
+  cuTag: () => { const f = CU(); f.actions = false; const t = (prompt(`Tag to add to ${f.sel.length} customer${f.sel.length > 1 ? 's' : ''}`) || '').trim(); if (!t) return render(); f.sel.forEach(id => { const c = byId('customers', id); if (c) { c.tags = c.tags || []; if (!c.tags.includes(t)) c.tags.push(t); } }); log(`Tag “${t}” added to ${f.sel.length} customers`); f.sel = []; save(); render(); toast('Tag added'); },
+  cuDns: () => { const f = CU(), on = f.tab !== 'dns'; f.actions = false; f.sel.forEach(id => { const c = byId('customers', id); if (c) { c.dns = on; c.log = [{ ts: iso(new Date()), by: me(), kind: 'note', text: on ? 'Marked do not service' : 'Service allowed again' }, ...(c.log || [])]; } }); log(`${f.sel.length} customers ${on ? 'marked do not service' : 'allowed again'}`); f.sel = []; save(); render(); },
+  cuDel: () => { const f = CU(); f.actions = false; const linked = id => db.jobs.some(x => x.customerId === id) || db.invoices.some(x => x.customerId === id) || db.estimates.some(x => x.customerId === id) || db.leads.some(x => x.customerId === id);
+    const ok = f.sel.filter(id => !linked(id)), keep = f.sel.length - ok.length;
+    if (!ok.length) { toast('These customers have leads, jobs, estimates or invoices, so they can’t be deleted.'); render(); return; }
+    confirmDlg(`Delete ${ok.length} customer${ok.length > 1 ? 's' : ''}? This can’t be undone.${keep ? ` ${keep} with leads, jobs, estimates or invoices will be kept.` : ''}`, () => { db.customers = db.customers.filter(c => !ok.includes(c.id)); log(`${ok.length} customers deleted by ${me()}`); f.sel = []; }); },
+});
+
+// ── Price book: services, materials, pricing forms, estimate templates, discounts ──
+const PB_DEFAULT_CATS = [['Solar PV', 'sun'], ['Battery storage', 'battery'], ['EV chargers', 'plug'], ['Electrical', 'bolt'], ['Roofing', 'roof']];
+const PB_ICONS = ['sun', 'battery', 'plug', 'bolt', 'roof', 'settings', 'briefcase', 'tag', 'shield', 'truck', 'book'];
+function pbCats() {
+  const s = db.settings;
+  if (!Array.isArray(s.pbCats)) { s.pbCats = PB_DEFAULT_CATS.map(([name, icon]) => ({ id: uid(), name, icon })); if (db.pricebook.some(p => p.division === 'hvac')) s.pbCats.push({ id: uid(), name: 'HVAC', icon: 'settings' }); }
+  return s.pbCats;
+}
+const pbGuessCat = p => { const n = String(p.name || '').toLowerCase(), C = pbCats(), by = name => (C.find(c => c.name === name) || {}).id;
+  if (/batter|powerwall|storage/.test(n)) return by('Battery storage'); if (/\bev\b|charger/.test(n)) return by('EV chargers'); if (/panel upgrade|mpu|electric|breaker|wiring|service upgrade|sub-?panel/.test(n)) return by('Electrical');
+  if (p.division === 'roofing' || /roof|shingle|gutter/.test(n)) return by('Roofing'); if (p.division === 'hvac') return by('HVAC') || ''; if (p.division === 'solar' || /solar|pv|module|inverter/.test(n)) return by('Solar PV'); return ''; };
+const pbKind = p => p.kind || (/install|labor|service|inspection|repair|maintenance|survey|design|permit|removal|tune|visit|hour/i.test(p.name || '') ? 'service' : 'material');
+const pbCatOf = p => p.catId || pbGuessCat(p) || '';
+const PBS = () => (state.pbs = state.pbs || { tab: 'services', q: '', cat: '' });
+ROUTES.pricebook = () => {
+  const S = PBS(), C = pbCats(), tabs = [['services', 'Services'], ['materials', 'Materials'], ['forms', 'Pricing forms'], ['templates', 'Estimate templates'], ['discounts', 'Discounts']];
+  const kind = S.tab === 'materials' ? 'material' : 'service', items = db.pricebook.filter(divOK).filter(p => pbKind(p) === kind);
+  let body = '';
+  if (['services', 'materials'].includes(S.tab)) {
+    const cat = S.cat && (S.cat === '__none' ? { id: '__none', name: 'Uncategorized', icon: 'tag' } : C.find(c => c.id === S.cat));
+    if (cat) {
+      const q = S.q.toLowerCase(), list = items.filter(p => (cat.id === '__none' ? !pbCatOf(p) : pbCatOf(p) === cat.id) && (!q || [p.name, p.description].join(' ').toLowerCase().includes(q)));
+      body = `<nav class="crumbs" aria-label="Breadcrumb"><a href="#/pricebook" data-act="pbCat" data-id="">${S.tab === 'materials' ? 'Materials' : 'Services'}</a> / <span>${esc(cat.name)}</span></nav>
+      <div class="card"><div class="toolbar ld-tools"><label class="ld-search">${ico('search')}<input id="pbQ" type="search" placeholder="Search ${esc(cat.name)}" value="${esc(S.q)}" aria-label="Search items"></label><span style="flex:1"></span><button class="btn primary sm" data-act="newPb">${ico('plus')} ${S.tab === 'materials' ? 'Material' : 'Service'}</button></div>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Description</th><th>Unit</th><th class="right">Cost</th><th class="right">Price</th><th class="right">Margin</th></tr></thead><tbody>${list.map(p => `<tr class="click" data-act="editPb" data-id="${p.id}" tabindex="0"><td class="b">${esc(p.name)}</td><td class="small muted cu-notes">${esc(p.description || '')}</td><td>${esc(p.unit || '')}</td><td class="right">${money2(p.cost)}</td><td class="right b">${money2(p.price)}</td><td class="right ${num(p.price) && (p.price - p.cost) / p.price < 0.3 ? 'down' : 'up'}">${num(p.price) ? pct((p.price - p.cost) / p.price) : '—'}</td></tr>`).join('') || `<tr><td colspan="6"><div class="empty">No ${S.tab} in this category yet.</div></td></tr>`}</tbody></table></div></div>`;
+    } else {
+      const q = S.q.toLowerCase(), cats = [...C, { id: '__none', name: 'Uncategorized', icon: 'tag' }].map(c => ({ c, n: items.filter(p => (c.id === '__none' ? !pbCatOf(p) : pbCatOf(p) === c.id)).length })).filter(x => (x.c.id !== '__none' || x.n) && (!q || x.c.name.toLowerCase().includes(q)));
+      body = `<div class="toolbar ld-tools pb-tools"><label class="ld-search">${ico('search')}<input id="pbQ" type="search" placeholder="Search categories" value="${esc(S.q)}" aria-label="Search categories"></label><span style="flex:1"></span>${canEditSettings() ? `<button class="btn sm" data-act="pbCatNew">${ico('plus')} Category</button>` : ''}<button class="btn primary sm" data-act="newPb">${ico('plus')} ${S.tab === 'materials' ? 'Material' : 'Service'}</button></div>
+      <div class="pb-cats">${cats.map(({ c, n }) => `<div class="card pb-cat"><button class="pb-cat-main" data-act="pbCat" data-id="${c.id}"><span class="pb-ic">${ico(c.icon || 'tag')}</span><span><span class="b">${esc(c.name)}</span><span class="small muted">${n} ${S.tab === 'materials' ? 'material' : 'service'}${n === 1 ? '' : 's'}</span></span></button>${c.id !== '__none' && canEditSettings() ? `<button class="icon-btn pb-menu" data-act="pbCatEdit" data-id="${c.id}" aria-label="Edit ${esc(c.name)}">${ico('more')}</button>` : ''}</div>`).join('') || '<div class="empty">No categories match.</div>'}</div>`;
+    }
+  } else if (S.tab === 'forms') {
+    body = `<div class="pb-cats">${[['quote', 'Proposal builder', 'Solar, battery, HVAC and roofing proposals priced from this price book, with options and financing.', 'sparkle'], ['tools', 'Calculators', 'System size, payback, loads and roof area calculators used while pricing.', 'chart']].filter(([r]) => routeAllowed(r)).map(([r, n, t, i]) => `<a class="card pb-cat pb-form" href="#/${r}"><span class="pb-ic">${ico(i)}</span><span><span class="b">${n}</span><span class="small muted">${t}</span></span></a>`).join('')}</div>`;
+  } else if (S.tab === 'templates') {
+    const T = db.settings.estTemplates || [];
+    body = `<div class="toolbar ld-tools pb-tools"><span class="small muted">Reusable estimates: pick price book items once, then start new estimates from them.</span><span style="flex:1"></span><button class="btn primary sm" data-act="tplNew">${ico('plus')} Template</button></div>
+      <div class="pb-cats">${T.map(t => `<div class="card pb-cat"><button class="pb-cat-main" data-act="tplEdit" data-id="${t.id}"><span class="pb-ic">${ico('file')}</span><span><span class="b">${esc(t.name)}</span><span class="small muted">${(t.items || []).length} items · ${money(totalOf(t.items || []))}${DIV[t.division] ? ' · ' + DIV[t.division].name : ''}</span></span></button><button class="btn sm" data-act="tplUse" data-id="${t.id}">Use</button></div>`).join('') || '<div class="card"><div class="empty">No estimate templates yet.</div></div>'}</div>`;
+  } else {
+    const D = db.settings.discounts || [];
+    body = `<div class="toolbar ld-tools pb-tools"><span class="small muted">Discounts can be added to estimates, jobs and invoices from “From price book”.</span><span style="flex:1"></span><button class="btn primary sm" data-act="discNew">${ico('plus')} Discount</button></div>
+      <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th class="right">Amount</th></tr></thead><tbody>${D.map(d => `<tr class="click" data-act="discEdit" data-id="${d.id}" tabindex="0"><td class="b">${esc(d.name)}</td><td>${d.type === 'pct' ? 'Percent of subtotal' : 'Fixed amount'}</td><td class="right">${d.type === 'pct' ? num(d.value) + '%' : money2(d.value)}</td></tr>`).join('') || '<tr><td colspan="3"><div class="empty">No discounts yet.</div></td></tr>'}</tbody></table></div></div>`;
+  }
+  return head('Price book', 'Services, materials and pricing your team uses on estimates and jobs') + `<div class="tabs" role="tablist">${tabs.map(([k, v]) => `<button role="tab" aria-selected="${S.tab === k}" data-act="pbTab" data-v="${k}" class="${S.tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>` + body;
+};
+ROUTES['pricebook:after'] = () => searchBind('#pbQ', v => { PBS().q = v; });
+function pbModal(p) {
+  const isNew = !p, S = PBS(); p = p || { division: state.div !== 'all' ? state.div : 'solar', unit: 'each', price: 0, cost: 0, kind: S.tab === 'materials' ? 'material' : 'service', catId: S.cat && S.cat !== '__none' ? S.cat : '' };
+  form({ title: isNew ? (p.kind === 'material' ? 'New material' : 'New service') : 'Edit item', fields: [{ k: 'name', label: 'Name', value: p.name, required: true, full: true }, { k: 'description', label: 'Description', type: 'textarea', value: p.description || '', full: true },
+    { k: 'kind', label: 'Type', type: 'select', options: [['service', 'Service'], ['material', 'Material']], value: pbKind(p) }, { k: 'catId', label: 'Category', type: 'select', options: [['', 'Uncategorized'], ...pbCats().map(c => [c.id, c.name])], value: pbCatOf(p) },
+    { k: 'division', label: 'Division', type: 'select', options: divOptions(), value: p.division }, { k: 'unit', label: 'Unit', value: p.unit },
+    { k: 'cost', label: 'Cost ($)', type: 'number', step: '0.01', value: p.cost }, { k: 'price', label: 'Price ($)', type: 'number', step: '0.01', value: p.price }],
+    extraFoot: isNew ? '' : '<button class="btn danger" id="pbDel" style="margin-right:auto">Delete</button>',
+    onSave(v) { v.cost = num(v.cost); v.price = num(v.price); if (isNew) db.pricebook.unshift({ id: uid(), ...v }); else Object.assign(p, v); } });
+  if (!isNew) $('#pbDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this item?', () => { db.pricebook = db.pricebook.filter(x => x.id !== p.id); }); };
+}
+function pbCatModal(c) {
+  const isNew = !c; c = c || { name: '', icon: 'tag' };
+  form({ title: isNew ? 'New category' : 'Edit category', fields: [{ k: 'name', label: 'Name', value: c.name, required: true, full: true }, { k: 'icon', label: 'Icon', type: 'select', options: PB_ICONS.map(i => [i, i]), value: c.icon }],
+    extraFoot: isNew ? '' : '<button class="btn danger" id="pcDel" style="margin-right:auto">Delete</button>',
+    onSave(v) { if (isNew) pbCats().push({ id: uid(), ...v }); else Object.assign(c, v); } });
+  if (!isNew) $('#pcDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg(`Delete the category “${esc(c.name)}”? Its items stay in the price book as uncategorized.`, () => { db.settings.pbCats = pbCats().filter(x => x.id !== c.id); db.pricebook.forEach(p => { if (p.catId === c.id) p.catId = ''; }); }); };
+}
+function tplModal(t) {
+  const isNew = !t; t = t || { id: uid(), name: '', division: state.div !== 'all' ? state.div : 'solar', items: [] };
+  const draft = JSON.parse(JSON.stringify(t));
+  modal({ title: isNew ? 'New estimate template' : 'Edit template', wide: true, body: `<div class="form"><label class="f">Name<input class="inp" id="tpN" value="${esc(draft.name)}"></label><label class="f">Division<select class="inp" id="tpD">${divOptions().map(([k, v]) => `<option value="${k}" ${draft.division === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div><div id="tpItems" class="mt"></div><div class="row mt"><button class="btn sm" id="tpAdd">${ico('book')} Add from price book</button></div>`,
+    foot: `${isNew ? '' : '<button class="btn danger" id="tpDel" style="margin-right:auto">Delete</button>'}<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="tpSave">Save</button>`,
+    onMount(bg, close) {
+      const draw = () => { $('#tpItems', bg).innerHTML = draft.items.length ? `<table><thead><tr><th>Item</th><th class="right">Qty</th><th class="right">Price</th><th></th></tr></thead><tbody>${draft.items.map((it, i) => `<tr><td>${esc(it.name)}</td><td class="right"><input class="inp" style="width:70px" type="number" step="any" data-tq="${i}" value="${it.qty}"></td><td class="right">${money2(it.price)}</td><td><button class="icon-btn" data-tx="${i}" aria-label="Remove">${ico('x')}</button></td></tr>`).join('')}</tbody></table>` : '<div class="small muted">No items yet.</div>'; };
+      draw();
+      bg.addEventListener('input', e => { const i = e.target.dataset.tq; if (i != null) draft.items[+i].qty = num(e.target.value); });
+      bg.addEventListener('click', e => { const x = e.target.closest('[data-tx]'); if (x) { draft.items.splice(+x.dataset.tx, 1); draw(); } });
+      $('#tpAdd', bg).onclick = () => bookPicker($('#tpD', bg).value, it => { draft.items.push(it); draw(); });
+      $('#tpSave', bg).onclick = () => { draft.name = $('#tpN', bg).value.trim(); draft.division = $('#tpD', bg).value; if (!draft.name) { toast('Name the template'); return; } const T = db.settings.estTemplates = db.settings.estTemplates || []; const i = T.findIndex(x => x.id === draft.id); if (i >= 0) T[i] = draft; else T.push(draft); save(); close(); render(); toast('Template saved'); };
+      if (!isNew) $('#tpDel', bg).onclick = () => { close(); confirmDlg(`Delete the template “${esc(t.name)}”?`, () => { db.settings.estTemplates = (db.settings.estTemplates || []).filter(x => x.id !== t.id); }); };
+    } });
+}
+function discModal(d) {
+  const isNew = !d; d = d || { name: '', type: 'pct', value: 10 };
+  form({ title: isNew ? 'New discount' : 'Edit discount', fields: [{ k: 'name', label: 'Name', value: d.name, required: true, full: true, ph: 'e.g. Veteran discount' }, { k: 'type', label: 'Type', type: 'select', options: [['pct', 'Percent of subtotal'], ['amt', 'Fixed amount ($)']], value: d.type }, { k: 'value', label: 'Amount', type: 'number', step: '0.01', value: d.value }],
+    extraFoot: isNew ? '' : '<button class="btn danger" id="dcDel" style="margin-right:auto">Delete</button>',
+    onSave(v) { v.value = num(v.value); const D = db.settings.discounts = db.settings.discounts || []; if (isNew) D.push({ id: uid(), ...v }); else Object.assign(d, v); } });
+  if (!isNew) $('#dcDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this discount?', () => { db.settings.discounts = (db.settings.discounts || []).filter(x => x.id !== d.id); }); };
+}
+Object.assign(ACT, {
+  pbTab: el => { Object.assign(PBS(), { tab: el.dataset.v, cat: '', q: '' }); render(); },
+  pbCat: el => { Object.assign(PBS(), { cat: el.dataset.id, q: '' }); render(); },
+  pbCatNew: () => pbCatModal(null),
+  pbCatEdit: el => pbCatModal(pbCats().find(c => c.id === el.dataset.id)),
+  newPb: () => pbModal(null),
+  editPb: el => pbModal(db.pricebook.find(p => p.id === el.dataset.id)),
+  tplNew: () => tplModal(null),
+  tplEdit: el => tplModal((db.settings.estTemplates || []).find(t => t.id === el.dataset.id)),
+  tplUse: el => { const t = (db.settings.estTemplates || []).find(x => x.id === el.dataset.id); if (!t) return;
+    form({ title: `New estimate from “${esc(t.name)}”`, fields: [{ k: 'customerId', label: 'Customer', type: 'select', options: custOptions(), required: true }, { k: 'title', label: 'Title', value: t.name, full: true, required: true }], saveLabel: 'Create estimate',
+      onSave(v) { const e = createEstimate({ customerId: v.customerId, division: t.division, title: v.title, items: JSON.parse(JSON.stringify(t.items || [])).map(i => ({ ...i, id: uid() })) }); setTimeout(() => location.hash = '#/estimate/' + e.id); } }); },
+  discNew: () => discModal(null),
+  discEdit: el => discModal((db.settings.discounts || []).find(d => d.id === el.dataset.id)),
+});
 
 hydrateIcons();
 boot();
