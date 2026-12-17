@@ -1553,7 +1553,7 @@ ROUTES.jobs = () => {
   const list = all.filter(j => f === 'all' ? true : f === 'open' ? !['completed', 'cancelled'].includes(j.status) : j.status === f).sort((a, b) => (a.start ? new Date(a.start) : 9e15) - (b.start ? new Date(b.start) : 9e15));
   return head('Projects', `${all.filter(j => !['completed', 'cancelled'].includes(j.status)).length} open projects`, `<button class="btn" data-act="exportCsv" data-what="jobs">⇩ CSV</button><button class="btn primary" data-act="newJob">＋ Job</button>`) + `
   <div class="card"><div class="toolbar">${[['open', 'Open'], ['all', 'All'], ...Object.entries(JOB_ST).map(([k, v]) => [k, v[0]])].map(([k, v]) => `<button class="btn sm ${f === k ? 'primary' : ''}" data-act="filt" data-f="job" data-v="${k}">${v} <span class="muted">${k === 'all' ? all.length : k === 'open' ? all.filter(j => !['completed', 'cancelled'].includes(j.status)).length : all.filter(j => j.status === k).length}</span></button>`).join('')}</div>
-  <div class="table-wrap"><table><thead><tr><th>#</th><th>Job</th><th>Customer</th><th>Scheduled</th><th>Crew</th><th>Progress</th><th class="right">Amount</th><th>Status</th></tr></thead><tbody>
+  <div class="table-wrap"><table class="jb-table"><thead><tr><th>#</th><th>Job</th><th>Customer</th><th>Scheduled</th><th>Crew</th><th>Progress</th><th class="right">Amount</th><th>Status</th></tr></thead><tbody>
   ${list.map(j => { const done = j.checklist.filter(c => c.done).length; return `<tr class="click" data-go="#/job/${j.id}"><td class="b">${j.number}</td><td><div class="b">${esc(j.title)}</div>${divPill(j.division)}</td><td>${custLink(j.customerId)}<div class="small muted">${esc(cust(j.customerId).city || '')}</div></td><td>${j.start ? fDay(j.start) + '<div class="small muted">' + fTime(j.start) + ' · ' + j.duration + 'h</div>' : '<span class="muted">—</span>'}</td><td><div class="row">${j.techIds.map(t => avatar(tech(t))).join('') || '<span class="muted small">Unassigned</span>'}</div></td><td style="min-width:110px"><div class="progress"><div style="width:${j.checklist.length ? done / j.checklist.length * 100 : 0}%"></div></div><div class="small muted">${done}/${j.checklist.length}</div></td><td class="right">${money(totalOf(j.items))}</td><td>${pill(JOB_ST, j.status)}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">No jobs</td></tr>'}
   </tbody></table></div></div>`;
 };
@@ -7238,11 +7238,33 @@ function homeMain() {
     <div class="card"><div class="card-h"><h3>Schedule · today</h3><a class="btn sm" href="#/schedule">Open schedule</a></div><div class="card-b home-list">${sched.map(x => `<a class="home-row" href="${x.href}"><div class="hm-time">${fT(x.ts)}</div><div style="min-width:0;flex:1"><div class="b home-main">${esc(x.t)}</div><div class="small muted home-sub">${x.s}</div></div>${x.st ? `<span class="pill ${x.st[1]}">${x.st[0]}</span>` : ''}</a>`).join('') || '<div class="small muted">Nothing on the calendar today.</div>'}</div></div>
   </div>`;
 }
+// Mobile Home (≤820px): 2×2 numbers, today's schedule, unread chats. Desktop keeps the full dashboard.
+function hmMobile() {
+  const today = new Date(), mine = j => divOK(j) && j.status !== 'cancelled';
+  const jobsToday = db.jobs.filter(j => mine(j) && j.start && sameDay(j.start, today));
+  const estOpen = (db.estimates || []).filter(e => ['sent', 'draft', 'open', 'waiting'].includes(e.status));
+  const invOpen = canMoney() ? (db.invoices || []).filter(i => i.status !== 'draft' && i.status !== 'void' && invBal(i) > 0.005) : null;
+  const newLeads = (db.leads || []).filter(l => leadCat(l) === 'new');
+  const tile = (l, v, href, sub) => `<a class="hm-tile" href="${href}"><span class="l">${l}</span><span class="v">${v}</span>${sub ? `<span class="s">${sub}</span>` : ''}</a>`;
+  const tiles = [tile('Jobs today', jobsToday.length, '#/schedule', jobsToday.filter(j => j.status === 'completed').length + ' done'),
+    tile('Estimates', estOpen.length, '#/estimates', 'open'),
+    invOpen ? tile('Invoices', invOpen.length, '#/invoices', money(invOpen.reduce((s, i) => s + invBal(i), 0)) + ' due') : tile('Customers', (db.customers || []).length, '#/customers', ''),
+    tile('New leads', newLeads.length, '#/leads', 'not contacted')].join('');
+  const sched = jobsToday.slice().sort((a, b) => new Date(a.start) - new Date(b.start)).slice(0, 6).map(j => `<a class="hm-mrow" href="#/job/${j.id}"><span class="hm-time">${fT(j.start)}</span><span class="mid"><b>${esc(cust(j.customerId).name || j.title || j.number)}</b><span class="small muted">${esc(j.title || '')}${(j.techIds || []).length ? ' · ' + j.techIds.map(id => (tech(id) || {}).name).filter(Boolean).map(esc).join(', ') : ' · Unassigned'}</span></span>${ico('chev')}</a>`).join('');
+  let chats = []; try { chats = chatAllowed() ? chatThreads().filter(t => t.unread).slice(0, 5) : []; } catch (e) { chats = []; }
+  const chatRow = t => { const m = t.last, href = t.cid ? '#/customer/' + t.cid : m.lead ? '#/deal/' + m.lead : '#/tasks'; return `<a class="hm-mrow" href="${href}"><span class="ch-av" aria-hidden="true">${esc(initials(t.name))}</span><span class="mid"><b>${esc(t.name)}</b><span class="small muted">${esc(String(m.text || '').slice(0, 80))}</span></span><span class="small muted">${m.ts ? ago(m.ts) : ''}</span></a>`; };
+  return `<section class="hm-mob" aria-label="Today at a glance"><div class="hm-tiles">${tiles}</div>
+    <div class="card mb"><div class="card-h"><h3>Today</h3><a class="btn sm" href="#/schedule">Schedule</a></div><div class="card-b hm-mlist">${sched || '<p class="small muted">Nothing on the schedule today.</p>'}</div></div>
+    ${chatAllowed() ? `<div class="card mb"><div class="card-h"><h3>Unread chats</h3><button class="btn sm" data-act="chatOpenM">Open chats</button></div><div class="card-b hm-mlist">${chats.map(chatRow).join('') || '<p class="small muted">You\'re all caught up.</p>'}</div></div>` : ''}</section>`;
+}
+ACT.chatOpenM = () => chatsToggle(true);
 { const _homeV3 = ROUTES.home; ROUTES.home = () => {
   if (['tech', 'sub'].includes(myRole())) return _homeV3();
   let todo = ''; try { const html = todayView(), i = html.indexOf('<div class="card mb"><div class="td-bar">'); const g = html.indexOf('<div class="grid g4 mb">'), kp = canMoney() && g >= 0 && g < i ? `<div class="td-kpis" role="group" aria-label="Filter the to-do list">${html.slice(g + 23, i).replace(/<\/div>\s*$/, '')}</div>` : ''; todo = i > 0 ? `<h2 class="hm-h2">To do</h2>` + kp + html.slice(i) : ''; } catch (e) { todo = ''; }
   let brief = ''; try { brief = briefCard(); } catch (e) { brief = ''; }
-  return homeMain() + todo + (brief ? `<div class="mt">${brief}</div>` : '');
+  const hm = homeMain(), k = hm.indexOf('<div class="grid g4 mb hm-cards">');
+  if (k < 0) return hm + todo + (brief ? `<div class="mt">${brief}</div>` : '');
+  return hm.slice(0, k) + hmMobile() + `<div class="hm-desk">${hm.slice(k)}${todo}${brief ? `<div class="mt">${brief}</div>` : ''}</div>`;
 }; }
 Object.assign(INPUT, { hmP: el => { state.filters.hmP = el.value; render(); } });
 Object.assign(ACT, {

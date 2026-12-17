@@ -135,6 +135,16 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   ok(await p.isVisible('#tabbar') && (await p.$$eval('#tabbar a, #tabbar button', a => a.map(x => x.textContent.trim()))).join(',') === 'Home,Schedule,Inbox,Jobs,More', 'mobile bottom bar Home, Schedule, Inbox, Jobs, More');
   ok(await p.isVisible('#fab') && !(await p.isVisible('#sidebar .create-btn').catch(() => false) && (await p.$eval('#sidebar', e => e.getBoundingClientRect().left)) >= 0), 'purple + button on mobile; menu hidden');
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on mobile');
+  ok(await p.isVisible('.hm-mob') && !(await p.isVisible('.hm-desk')) && (await p.$$eval('.hm-tile .l', e => e.map(x => x.textContent))).join(',') === 'Jobs today,Estimates,Invoices,New leads', 'mobile Home: 2×2 Jobs / Estimates / Invoices / New leads');
+  ok(/Today/.test(await text('.hm-mob')) && /Unread chats/.test(await text('.hm-mob')), 'mobile Home: Today and Unread chats');
+  const tw = await p.$eval('.hm-tile', e => e.getBoundingClientRect().width); ok(tw > 140 && tw < 200, 'tiles are two per row: ' + tw);
+  await p.click('[data-act=chatOpenM]'); await p.waitForTimeout(200); ok(await p.isVisible('#chats'), 'Open chats from mobile Home');
+  await p.click('[data-act=chatClose]').catch(() => {}); await p.waitForTimeout(150);
+  for (const [r, t] of [['#/leads', '.ld-table'], ['#/jobs', '.jb-table']]) {
+    await go(r); await p.waitForTimeout(250);
+    const lay = await p.evaluate(t => { const th = document.querySelector(t + ' thead'), tr = document.querySelector(t + ' tbody tr'); return { head: th && getComputedStyle(th).display, w: tr && tr.getBoundingClientRect().width, sw: document.documentElement.scrollWidth <= innerWidth + 1 }; }, t);
+    ok(lay.head === 'none' && lay.w <= 390 && lay.sw, `${r} is one column of cards on mobile`);
+  }
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   await b.close();
   console.log(process.exitCode ? 'REDESIGN CHECKS FAILED' : 'REDESIGN CHECKS PASSED');
