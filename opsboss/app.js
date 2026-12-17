@@ -523,7 +523,7 @@ const ROLE_DENY = {
   ops: ['accounting', 'commissions', 'audit'], purchasing: ['accounting', 'commissions', 'audit'],
   ops_manager: ['accounting', 'commissions', 'audit'],
 };
-const routeAllowed = r => { if (r === 'companies') return cloud.on && cloud.superadmin; if (r === 'mydocs') return !cloud.on || ['tech', 'sub'].includes(cloud.role); if (r === 'compdocs') return !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'finance'].includes(cloud.role); if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
+const routeAllowed = r => { if (r === 'companies' || r === 'platform') return cloud.on && (cloud.platform || cloud.superadmin); if (r === 'mydocs') return !cloud.on || ['tech', 'sub'].includes(cloud.role); if (r === 'compdocs') return !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'finance'].includes(cloud.role); if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
 function render() {
   leadTaskIdx = null;
   const [route, id] = (location.hash.slice(2).split('?')[0] || 'home').split('/');
@@ -2467,7 +2467,7 @@ async function enter(user) {
     if (error) { authScreen('setup', esc(error.message)); return; }
     if (!role) { authScreen('noaccess'); return; }
     cloud.role = role;
-    try { const { data: acc } = await cloud.sb.rpc('opsboss_my_access'); cloud.perms = (acc && acc.perms) || null; cloud.techId = (acc && acc.techId) || ''; cloud.company = (acc && acc.company) || null; cloud.billing = (acc && acc.billing) || null; cloud.superadmin = !!(acc && acc.superadmin); } catch (e) { cloud.perms = null; }
+    try { const { data: acc } = await cloud.sb.rpc('opsboss_my_access'); cloud.perms = (acc && acc.perms) || null; cloud.techId = (acc && acc.techId) || ''; cloud.company = (acc && acc.company) || null; cloud.billing = (acc && acc.billing) || null; cloud.superadmin = !!(acc && acc.superadmin); cloud.platform = !!(acc && (acc.platform || acc.superadmin)); cloud.acting = (acc && acc.acting) || null; } catch (e) { cloud.perms = null; }
     await ghlLoadConfig();
     const { d, count } = await cloudLoad();
     db = d; migrateComp(db);
@@ -7260,7 +7260,7 @@ function hmMobile() {
 ACT.chatOpenM = () => chatsToggle(true);
 { const _homeV3 = ROUTES.home; ROUTES.home = () => {
   if (['tech', 'sub'].includes(myRole())) return _homeV3();
-  let todo = ''; try { const html = todayView(), i = html.indexOf('<div class="card mb"><div class="td-bar">'); const g = html.indexOf('<div class="grid g4 mb">'), kp = canMoney() && g >= 0 && g < i ? `<div class="td-kpis" role="group" aria-label="Filter the to-do list">${html.slice(g + 23, i).replace(/<\/div>\s*$/, '')}</div>` : ''; todo = i > 0 ? `<h2 class="hm-h2">To do</h2>` + kp + html.slice(i) : ''; } catch (e) { todo = ''; }
+  let todo = ''; try { const html = todayView(), i = html.indexOf('<div class="card mb"><div class="td-bar">'); const g = html.indexOf('<div class="grid g4 mb">'), kp = canMoney() && g >= 0 && g < i ? `<div class="td-kpis" role="group" aria-label="Filter the to-do list">${html.slice(g + '<div class="grid g4 mb">'.length, i).replace(/<\/div>\s*$/, '')}</div>` : ''; todo = i > 0 ? `<h2 class="hm-h2">To do</h2>` + kp + html.slice(i) : ''; } catch (e) { todo = ''; }
   let brief = ''; try { brief = briefCard(); } catch (e) { brief = ''; }
   const hm = homeMain(), k = hm.indexOf('<div class="grid g4 mb hm-cards">');
   if (k < 0) return hm + todo + (brief ? `<div class="mt">${brief}</div>` : '');
@@ -7798,6 +7798,85 @@ Object.assign(ACT, {
   discNew: () => discModal(null),
   discEdit: el => discModal((db.settings.discounts || []).find(d => d.id === el.dataset.id)),
 });
+
+/* ═════════════ Platform admin: all companies, open as admin, delete (soft, 30-day purge), audit log ═════════════ */
+// The server decides who is a platform admin (public.platform_admins, filled only from the SQL editor).
+// This page only calls RPCs that refuse anyone else, so hiding it is a convenience, not the protection.
+const PLATFORM_MISSING = /platform_companies|function .* does not exist|PGRST202/i;
+ROUTES.platform = () => head('Platform', 'Every company on Tasquill. Only platform admins see this page.') + `
+  <div class="row mb pf-bar"><button class="btn primary" data-act="pfNew">${ico('plus')} New company</button><a class="btn" href="#/companies">${ico('dollar')} Plans & billing</a><span style="flex:1"></span>
+    <div class="seg" role="group" aria-label="Show">${[['active', 'Active'], ['deleted', 'Deleted']].map(([k, v]) => `<button data-act="pfShow" data-v="${k}" class="${(state.filters.pfShow || 'active') === k ? 'on' : ''}" aria-pressed="${(state.filters.pfShow || 'active') === k}">${v}</button>`).join('')}</div></div>
+  <div class="card mb"><div class="table-wrap" id="pfList"><p class="small muted" style="padding:16px">Loading…</p></div></div>
+  <div class="card"><div class="card-h"><h3>Audit log</h3><span class="small muted">Company created, opened as admin, changed, deleted</span></div><div class="card-b" id="pfAudit"><span class="small muted">Loading…</span></div></div>`;
+ROUTES['platform:after'] = async () => {
+  const box = $('#pfList'); if (!box || !cloud.sb) return;
+  const { data, error } = await cloud.sb.rpc('platform_companies');
+  if (!$('#pfList')) return;
+  if (error) { box.innerHTML = `<div class="auth-msg bad" style="margin:16px">${PLATFORM_MISSING.test(error.message || '') ? 'The platform permissions aren’t installed yet. Run <code>supabase/platform.sql</code> in the Supabase SQL editor.' : esc(error.message)}</div>`; return; }
+  cloud.pfList = data || [];
+  const show = state.filters.pfShow || 'active', rows = cloud.pfList.filter(c => show === 'deleted' ? c.deletedAt : !c.deletedAt);
+  const planName = c => c.home ? 'Internal' : ((typeof PLAN_LIST !== 'undefined' && (PLAN_LIST.find(p => p[0] === c.plan) || [])[1]) || (c.plan ? c.plan[0].toUpperCase() + c.plan.slice(1) : '—'));
+  const canPurge = c => c.purgeAfter && new Date(c.purgeAfter) <= new Date();
+  box.innerHTML = `<table class="pf-table"><thead><tr><th>Company</th><th>Plan</th><th class="right">Users</th><th>Created</th><th>${show === 'deleted' ? 'Deleted' : 'Status'}</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>${rows.map(c => `<tr>
+    <td><b>${esc(c.name)}</b>${c.home ? ' <span class="chip estimate">Main</span>' : ''}${(c.owners || []).length ? `<div class="small muted">${c.owners.map(o => esc(o.email)).join(', ')}</div>` : ''}</td>
+    <td>${esc(planName(c))}</td><td class="right">${num(c.users)}</td><td>${esc(String(c.createdAt || '').slice(0, 10))}</td>
+    <td>${c.deletedAt ? `${esc(String(c.deletedAt).slice(0, 10))}<div class="small muted">${canPurge(c) ? 'Can be removed for good' : 'Removable for good after ' + esc(String(c.purgeAfter).slice(0, 10))}</div>` : `<span class="chip ${c.status === 'active' ? 'won' : 'lost'}">${c.status === 'active' ? 'Active' : 'Suspended'}</span>`}</td>
+    <td class="right"><div class="row" style="justify-content:flex-end;gap:6px">${c.deletedAt
+      ? `<button class="btn sm" data-act="pfRestore" data-id="${c.id}">Restore</button>${canPurge(c) ? `<button class="btn sm ghost danger" data-act="pfPurge" data-id="${c.id}">Delete forever</button>` : ''}`
+      : `<button class="btn sm" data-act="pfOpen" data-id="${c.id}" ${cloud.acting && cloud.acting.id === c.id ? 'disabled' : ''}>${ico('eye')} Open as admin</button>${c.home ? '' : `<button class="btn sm ghost danger" data-act="pfDelete" data-id="${c.id}" aria-label="Delete ${esc(c.name)}">${ico('trash')} Delete</button>`}`}</div></td></tr>`).join('') || `<tr><td colspan="6" class="muted small" style="padding:16px">${show === 'deleted' ? 'No deleted companies.' : 'No companies yet.'}</td></tr>`}</tbody></table>`;
+  const au = $('#pfAudit'); if (!au) return;
+  const r2 = await cloud.sb.rpc('platform_audit', { p_company: null, p_limit: 50 });
+  if (!$('#pfAudit')) return;
+  const AL = { 'company.create': 'Created', 'company.update': 'Changed', 'company.delete': 'Deleted', 'company.restore': 'Restored', 'company.purge': 'Removed for good', 'company.open_as_admin': 'Opened as admin', 'company.exit_admin': 'Left admin view' };
+  au.innerHTML = r2.error ? `<span class="small muted">${esc(r2.error.message)}</span>` : ((r2.data || []).map(a => `<div class="hm-ev"><span class="hm-dot" aria-hidden="true"></span><div style="flex:1;min-width:0"><div class="small"><b>${esc(AL[a.action] || a.action)}</b> · ${esc(a.company_name || '')}${a.action === 'company.update' && a.details ? ' <span class="muted">(' + esc(Object.keys(a.details).join(', ')) + ')</span>' : ''}</div><div class="small muted">${esc(a.actor_email || 'system')} · ${ago(a.at)} ago</div></div></div>`).join('') || '<span class="small muted">Nothing yet.</span>');
+};
+function pfCo(id) { return (cloud.pfList || []).find(c => c.id === id); }
+function typedNameDlg({ title, intro, name, button, onYes }) {
+  modal({ title, body: `${intro}<label class="f mt">Type <b>${esc(name)}</b> to confirm<input class="inp" id="pfName" autocomplete="off" spellcheck="false"></label>`,
+    foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn danger-solid" id="pfYes" disabled>${button}</button>`,
+    onMount(bg, close) {
+      const inp = $('#pfName', bg), yes = $('#pfYes', bg), same = () => inp.value.trim().toLowerCase() === name.trim().toLowerCase();
+      inp.oninput = () => { yes.disabled = !same(); }; inp.focus();
+      yes.onclick = async () => { if (!same()) return; yes.disabled = true; try { await onYes(inp.value.trim()); close(); } catch (e) { toast(e.message || String(e)); yes.disabled = false; } };
+    } });
+}
+async function pfRpc(fn, args) { const { data, error } = await cloud.sb.rpc(fn, args); if (error) throw new Error(error.message); return data; }
+Object.assign(ACT, {
+  pfShow: el => { state.filters.pfShow = el.dataset.v; render(); },
+  pfNew: () => modal({ title: 'New company', body: `<form class="form" id="pfForm" style="grid-template-columns:1fr"><label class="f">Company name<input class="inp" name="company" required minlength="2" maxlength="120" placeholder="Acme Roofing"></label><label class="f">Owner name<input class="inp" name="name" maxlength="120"></label><label class="f">Owner email<input class="inp" name="email" type="email" required></label></form><p class="small muted">The owner gets an email to set a password and starts with the editable template. No data from other companies.</p>`,
+    foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="pfCreate">Create company</button>',
+    onMount(bg, close) { const f = $('#pfForm', bg), b = $('#pfCreate', bg); b.onclick = async () => {
+      if (!f.reportValidity()) return; b.disabled = true; b.textContent = 'Creating…';
+      try { const out = await emailRaw('company', { company: f.company.value.trim(), name: f.name.value.trim(), email: f.email.value.trim().toLowerCase(), base: appBase() }); close(); coInviteResult(out, f.email.value.trim()); ROUTES['platform:after'](); }
+      catch (e) { toast(e.message || String(e)); b.disabled = false; b.textContent = 'Create company'; }
+    }; } }),
+  pfOpen: async el => {
+    const c = pfCo(el.dataset.id); if (!c) return; el.disabled = true;
+    try { await pfRpc('platform_open_company', { p_company: c.id }); location.hash = '#/home'; location.reload(); }
+    catch (e) { toast(e.message); el.disabled = false; }
+  },
+  pfExit: async el => {
+    if (el) el.disabled = true;
+    try { await pfRpc('platform_exit_company'); location.hash = '#/platform'; location.reload(); }
+    catch (e) { toast(e.message); if (el) el.disabled = false; }
+  },
+  pfDelete: el => { const c = pfCo(el.dataset.id); if (!c) return; typedNameDlg({ title: `Delete ${esc(c.name)}`,
+    intro: `<p>Its ${num(c.users)} user${c.users === 1 ? '' : 's'} lose access right away and its customer portal and payment links stop working. The data is kept for 30 days: you can restore the company until then. After 30 days a platform admin can remove it for good.</p>`,
+    name: c.name, button: 'Delete company', onYes: async typed => { await pfRpc('platform_delete_company', { p_company: c.id, p_confirm_name: typed }); toast(`${c.name} deleted · restorable for 30 days`); ROUTES['platform:after'](); } }); },
+  pfRestore: el => { const c = pfCo(el.dataset.id); if (!c) return; confirmDlg(`Restore <b>${esc(c.name)}</b>? Its users get their access back.`, async () => { try { await pfRpc('platform_restore_company', { p_company: c.id }); toast(`${c.name} restored`); } catch (e) { toast(e.message); } ROUTES['platform:after'](); }); },
+  pfPurge: el => { const c = pfCo(el.dataset.id); if (!c) return; typedNameDlg({ title: `Delete ${esc(c.name)} forever`,
+    intro: `<p class="down"><b>This can’t be undone.</b> Every record, user, invitation and saved key of this company is removed. Files in storage stay until you clean them up.</p>`,
+    name: c.name, button: 'Delete forever', onYes: async typed => { await pfRpc('platform_purge_company', { p_company: c.id, p_confirm_name: typed }); toast(`${c.name} removed`); ROUTES['platform:after'](); } }); },
+});
+// Fixed banner while a platform admin is inside another company.
+function platformBanner() {
+  let b = $('#pfBanner');
+  if (!cloud.on || !cloud.acting) { if (b) b.remove(); document.body.classList.remove('pf-acting'); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'pfBanner'; b.className = 'pf-banner'; b.setAttribute('role', 'status'); document.body.prepend(b); }
+  b.innerHTML = `${ico('shield')}<span>Viewing <b>${esc(cloud.acting.name)}</b> as platform admin</span><button class="btn sm" data-act="pfExit">Exit</button>`;
+  document.body.classList.add('pf-acting');
+}
+{ const _rpb = render; render = function () { const r = _rpb.apply(this, arguments); try { platformBanner(); } catch (e) { /* ignore */ } return r; }; }
 
 hydrateIcons();
 boot();

@@ -1064,3 +1064,16 @@ nav.tabbar{flex-direction:row;gap:0;overflow:visible;flex:none}
   .table-wrap:has(.ld-table),.table-wrap:has(.jb-table){overflow:visible}
   .ld-tabs,.tabs{overflow-x:auto;scrollbar-width:none;flex-wrap:nowrap}
 }
+/* ===== Platform admin ===== */
+.pf-banner{position:fixed;top:0;left:0;right:0;height:40px;z-index:60;display:flex;align-items:center;justify-content:center;gap:10px;padding:8px 16px;background:#1B2430;color:#fff;font-size:13.5px}
+.pf-banner svg{width:16px;height:16px;flex:none}
+.pf-banner .btn{background:#fff;color:#1B2430;border-color:#fff;min-height:32px}
+.pf-table td{vertical-align:middle}
+.pf-bar{gap:8px;flex-wrap:wrap}
+.btn.danger-solid{background:var(--bad,#C2412D);border-color:var(--bad,#C2412D);color:#fff}
+.btn.danger-solid:disabled{opacity:.45}
+@media (max-width:820px){.pf-banner{font-size:12.5px;padding:6px 12px}}
+body.pf-acting{padding-top:40px}
+body.pf-acting .sidebar,body.pf-acting .chats{top:40px;height:calc(100vh - 40px);height:calc(100dvh - 40px)}
+body.pf-acting .topbar{top:40px}
+.pf-table td:nth-child(4){white-space:nowrap}
