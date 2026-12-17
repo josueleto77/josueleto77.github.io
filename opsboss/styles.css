@@ -707,3 +707,14 @@ tr.prow-late td{background:var(--bad-soft)}
 .ld-doc-f{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ld-doc.ok .ld-doc-f{color:var(--ok);font-weight:600}
 @media (max-width:560px){.ld-doc{grid-template-columns:1fr auto}.ld-doc-f{grid-column:1/-1}}
+/* Planes */
+.plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.plan-opt{border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:4px}
+.plan-opt.cur{border-color:var(--brand);background:var(--brand-soft)}
+.plan-opt .pr{font-size:22px;font-weight:700}
+.plan-opt .btn{margin-top:auto}
+.auth-msg.warn{background:var(--warn-soft);color:var(--warn)}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:none;padding:5px 10px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--text)}
+.seg button.on{background:var(--brand);color:#fff}
+.auth-msg.info{background:var(--info-soft);color:var(--info)}

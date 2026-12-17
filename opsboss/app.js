@@ -354,7 +354,7 @@ const permErr = e => e && (e.code === '42501' || /row-level security|permission 
 // El servidor rechazó cambios que este rol no puede hacer: se avisa y se recarga la versión del servidor.
 async function rejectedRows(list) {
   const names = { jobs: 'projects', customers: 'customers', settings: 'settings', pos: 'purchase orders', bills: 'vendor bills', ledger: 'accounting', comp: 'rates & commissions', permits: 'permits', techs: 'team', pricebook: 'price book', invoices: 'invoices', estimates: 'estimates', leads: 'leads' };
-  toast(`Not saved — your role (${ROLE_LABEL[cloud.role] || cloud.role}) can’t change ${[...new Set(list.map(u => names[u.coll] || u.coll))].join(', ')}`);
+  toast(cloud.billing && cloud.billing.writable === false ? 'Not saved — your Tasquill account is read-only until a plan is active (Settings → Plan & billing).' : `Not saved — your role (${ROLE_LABEL[cloud.role] || cloud.role}) can’t change ${[...new Set(list.map(u => names[u.coll] || u.coll))].join(', ')}`);
   for (const u of list) {
     const { data } = await cloud.sb.from(TABLE).select('coll,id,data').eq('coll', u.coll).eq('id', u.id).maybeSingle();
     if (u.coll === 'settings') continue;
@@ -530,6 +530,7 @@ function render() {
   applyPipelines(); renderNav(); renderBell();
   const fn = !routeAllowed(route || 'home') ? () => head('Not available', '') + `<div class="card"><div class="empty">This page isn’t available for your role (${esc(ROLE_LABEL[cloud.role] || cloud.role)}). Ask an admin if you need access.</div></div>` : (ROUTES[route] || ROUTES.dashboard);
   $('#view').innerHTML = fn(id) || '';
+  billingBanner();
   const after = ROUTES[route + ':after']; after && after(id);
 }
 window.addEventListener('hashchange', () => { $('#sidebar').classList.remove('open'); render(); window.scrollTo(0, 0); });
@@ -1774,7 +1775,7 @@ ROUTES['job:after'] = async id => {
 };
 const canEditSettings = () => !cloud.on || ['owner', 'admin', 'finance'].includes(cloud.role);
 ROUTES['settings:after'] = async () => {
-  hubspotStatus(); gcalStatus(); keysLoad();
+  hubspotStatus(); gcalStatus(); keysLoad(); planReturn();
   { const q = new URLSearchParams(location.hash.split('?')[1] || ''); if (q.get('gcal')) { const okc = q.get('gcal') === 'connected'; toast(okc ? 'Google Calendar connected ✓ — copying your projects' : 'Google Calendar: ' + q.get('gcal')); history.replaceState(null, '', location.pathname + location.search + '#/settings'); if (okc) { gcalState = null; gcalSoon(500); setTimeout(() => gcalStatus(true), 6000); } } }
   if (!canEditSettings()) { $$('#view [data-act-input]').forEach(el => { if (el.dataset.actInput !== 'memberRole') el.disabled = true; }); const h = $('#view .page-head'); if (h && !$('#roNote')) h.insertAdjacentHTML('afterend', `<div class="auth-msg mb" id="roNote">Settings are read-only for your role (${esc(ROLE_LABEL[cloud.role] || cloud.role)}). Owner, admin and finance can change them.</div>`); }
   const box = $('#acl'); if (!box) return;
@@ -1801,6 +1802,7 @@ ROUTES.settings = () => {
       <div class="qb-ph full"><div class="th">${/^https:\/\//.test(s.logo || '') ? `<img src="${esc(s.logo)}" alt="">` : '<span>No logo</span>'}</div><div class="bd"><b>Logo</b><span class="small muted">Shown in the customer portal, proposals and emails. PNG with a transparent background works best.</span><div class="row">${canAdmin() || !cloud.on ? upBtn('company.logo') : ''}${s.logo && canAdmin() ? '<button class="btn sm ghost" data-act="coLogoDel">Remove</button>' : ''}</div></div></div>
       ${f('company', 'Business name')}${f('license', 'Licenses')}${f('phone', 'Phone')}${f('email', 'Email', 'email')}${f('website', 'Website')}<label class="f">Brand color<input class="inp" type="color" data-act-input="setting" data-k="brandColor" value="${esc(/^#[0-9a-f]{6}$/i.test(s.brandColor || '') ? s.brandColor : '#4f46e5')}"></label><div class="full">${f('address', 'Address')}</div><label class="f full">Terms on documents<textarea class="inp" data-act-input="setting" data-k="terms">${esc(s.terms)}</textarea></label></div></div>
     <div>
+      ${planCard()}
       <div class="card mb"><div class="card-h"><h3>Customer portal & online payments</h3></div><div class="card-b">
         <label class="check"><input type="checkbox" data-act-input="settingBool" data-k="paymentsEnabled" ${s.paymentsEnabled ? 'checked' : ''}><span><b>Accept card / ACH payments (Stripe)</b> in the portal</span></label>
         <p class="small muted">Needs your Stripe keys (below, in <b>Integration keys</b>). When off, customers can still view, sign and approve; they just won’t see the Pay button.</p>
@@ -2227,8 +2229,8 @@ const ACT = {
   mergeKeep: el => { const ids = el.dataset.all.split(','), keep = byId('customers', el.dataset.keep); confirmDlg(`Merge ${ids.length - 1} record(s) into <b>${esc(keep.name)}</b>? Projects, estimates, invoices, tasks and notes move to this customer.`, () => { mergeCustomers(el.dataset.keep, ids); toast('Customers merged'); }); },
   addProperty: el => { const c = byId('customers', el.dataset.id); form({ title: 'Add property', fields: [{ k: 'label', label: 'Label', ph: 'e.g. Rental on Elm St' }, { k: 'address', label: 'Address', required: true, full: true }, { k: 'city', label: 'City' }, { k: 'zip', label: 'ZIP' }, { k: 'access', label: 'Access info (gate code, lockbox)', full: true }], onSave(v) { (c.properties = c.properties || []).push({ id: uid(), ...v }); } }); },
   taskSend: el => { const t = byId('tasks', el.dataset.id); t.done = true; t.doneAt = iso(new Date()); log(`${t.channel === 'email' ? 'Email' : 'SMS'} sent to ${cust(t.customerId).name}`); save(); setTimeout(render, 300); location.href = el.getAttribute('href'); },
-  removeMember: el => confirmDlg('Remove this person’s access to Tasquill?', async () => { const { error } = await cloud.sb.from('opsboss_members').delete().eq('user_id', el.dataset.id); toast(error ? error.message : 'Access removed'); cloud.aclForce = true; render(); }),
-  removeInvite: async el => { const { error } = await cloud.sb.from('opsboss_invites').delete().eq('email', el.dataset.email); toast(error ? error.message : 'Invitation removed'); cloud.aclForce = true; ROUTES['settings:after'](); },
+  removeMember: el => confirmDlg('Remove this person’s access to Tasquill?', async () => { const { error } = await cloud.sb.from('opsboss_members').delete().eq('user_id', el.dataset.id); toast(error ? error.message : 'Access removed'); cloud.aclForce = true; render(); if (!error) billingAfterTeamChange(); }),
+  removeInvite: async el => { const { error } = await cloud.sb.from('opsboss_invites').delete().eq('email', el.dataset.email); toast(error ? error.message : 'Invitation removed'); cloud.aclForce = true; ROUTES['settings:after'](); if (!error) billingAfterTeamChange(); },
   signOut: async () => { if (cloud.on) { clearTimeout(cloud.timer); await sync(); } await cloud.sb.auth.signOut(); location.reload(); },
   exitDemo: () => { try { localStorage.removeItem('opsboss.mode'); } catch (e) { /* ignore */ } location.href = location.pathname; },
   resetDemo: () => confirmDlg('This replaces all data with demo data. Continue?', () => { db = seed(); toast('Demo data restored'); }),
@@ -2250,7 +2252,7 @@ const INPUT = {
   settingBool: el => { db.settings[el.dataset.k] = el.checked; if (el.dataset.k === 'outboundLive') { runLog('settings', `Automatic outbound messages ${el.checked ? 'ACTIVATED' : 'set to test mode'}`); save(); render(); toast(el.checked ? 'Automatic messages are live' : 'Test mode: automatic messages are not sent'); return; } save(); toast(el.checked ? 'Online payments enabled' : 'Online payments disabled'); },
   taskDone: el => { const t = byId('tasks', el.dataset.id); t.done = el.checked; t.doneAt = el.checked ? iso(new Date()) : null; save(); render(); },
   taskWho: el => { state.filters.taskWho = el.value; render(); },
-  memberRole: async el => { const { error } = await cloud.sb.from('opsboss_members').update({ role: el.value }).eq('user_id', el.dataset.id); toast(error ? error.message : 'Role updated'); cloud.aclForce = true; },
+  memberRole: async el => { const { error } = await cloud.sb.from('opsboss_members').update({ role: el.value }).eq('user_id', el.dataset.id); if (error && seatLimitModal(error.message)) { cloud.aclForce = true; ROUTES['settings:after'](); return; } toast(error ? error.message : 'Role updated'); cloud.aclForce = true; if (!error) billingAfterTeamChange(); },
   setting: el => { db.settings[el.dataset.k] = el.type === 'number' ? num(el.value) : el.value; save(); },
   calc: el => { const [g, k] = el.dataset.k.split('.'); state.tools[g][k] = num(el.value); const pos = el.dataset.k; render(); const n = $(`[data-k="${pos}"]`); if (n) { n.focus(); } },
   reqPhoto: async el => {
@@ -2344,12 +2346,12 @@ async function inviteLinkModal(email, role, name) {
   let url = out && out.link;
   if (!url) {
     const { data: token, error } = await cloud.sb.rpc('opsboss_invite_create', { p_email: email, p_role: role, p_name: name || null });
-    if (error) { toast(error.message); return; }
+    if (error) { if (!seatLimitModal(error.message)) toast(error.message); return; }
     url = base + '?invite=' + token;
   }
   const sent = !!(out && out.ok), co = db.settings.company || 'Tasquill', first = (name || '').split(' ')[0] || 'there';
   const msg = `Hi ${first}, you're invited to ${co}'s Tasquill. Open this link, choose a password and you're in: ${url}`;
-  cloud.aclForce = true; ROUTES['settings:after'] && $('#acl') && ROUTES['settings:after']();
+  cloud.aclForce = true; ROUTES['settings:after'] && $('#acl') && ROUTES['settings:after'](); billingAfterTeamChange();
   if (sent) toast(`Invitation emailed to ${email}`);
   const why = !sent ? (out && out.error === 'not_configured' || /set up/.test(err) ? 'Email sending isn’t set up yet (Resend), so the invitation wasn’t emailed.' : `The email couldn’t be sent${(out && out.message) || err ? ': ' + esc((out && out.message) || err) : ''}.`) : '';
   modal({ title: sent ? `Invitation sent to ${esc(name || email)}` : `Invite link for ${esc(name || email)}`, body: sent
@@ -2462,7 +2464,7 @@ async function enter(user) {
     if (error) { authScreen('setup', esc(error.message)); return; }
     if (!role) { authScreen('noaccess'); return; }
     cloud.role = role;
-    try { const { data: acc } = await cloud.sb.rpc('opsboss_my_access'); cloud.perms = (acc && acc.perms) || null; cloud.techId = (acc && acc.techId) || ''; cloud.company = (acc && acc.company) || null; cloud.superadmin = !!(acc && acc.superadmin); } catch (e) { cloud.perms = null; }
+    try { const { data: acc } = await cloud.sb.rpc('opsboss_my_access'); cloud.perms = (acc && acc.perms) || null; cloud.techId = (acc && acc.techId) || ''; cloud.company = (acc && acc.company) || null; cloud.billing = (acc && acc.billing) || null; cloud.superadmin = !!(acc && acc.superadmin); } catch (e) { cloud.perms = null; }
     await ghlLoadConfig();
     const { d, count } = await cloudLoad();
     db = d; migrateComp(db);
@@ -6828,6 +6830,94 @@ Object.assign(ACT, {
   coLogoDel: () => confirmDlg('Remove the company logo?', () => { const ps = prStore(); if (ps.brand && ps.brand.logo === db.settings.logo) ps.brand.logo = ''; db.settings.logo = ''; }),
 });
 
+/* ───────────── Planes y cobro ───────────── */
+// [clave, nombre, usuarios incluidos, $/mes, $/usuario extra/mes, consultas de IA/mes] — igual que la base de datos y opsboss-billing.
+const PLAN_LIST = [['starter', 'Starter', 3, 99, 25, 50], ['pro', 'Pro', 10, 249, 20, 200], ['business', 'Business', 25, 499, 15, 600]];
+const PLAN_STATUS = { trialing: ['Free trial', 'warn'], active: ['Active', 'ok'], past_due: ['Payment failed', 'bad'], canceled: ['Canceled', 'bad'], free: ['Billed by Tasquill', 'ok'] };
+const daysLeft = d => Math.max(0, Math.ceil((new Date(d) - Date.now()) / 864e5));
+const planMoney = n => '$' + Math.round(n).toLocaleString();
+function billingBanner() {
+  const b = cloud.billing, v = $('#view');
+  if (!cloud.on || !b || !cloud.company || cloud.company.home || !v || $('#billBanner')) return;
+  const adm = canAdmin(), own = cloud.role === 'owner';
+  let cls = '', msg = '', btn = 'Choose a plan';
+  if (b.writable === false) { cls = 'bad'; msg = `<b>Your Tasquill account is read-only.</b> Your data is safe — ${own ? 'choose a plan to keep working.' : 'ask the owner to choose a plan.'}`; }
+  else if (b.status === 'past_due' && adm) { cls = 'bad'; btn = 'Update payment'; msg = `<b>Payment failed.</b> Update the card${b.graceUntil ? ` within ${daysLeft(b.graceUntil)} day${daysLeft(b.graceUntil) === 1 ? '' : 's'}` : ''} or the account becomes read-only. No data is deleted.`; }
+  else if (b.status === 'canceled' && b.graceUntil && adm) { cls = 'bad'; msg = `<b>Your plan was canceled.</b> The account becomes read-only in ${daysLeft(b.graceUntil)} day${daysLeft(b.graceUntil) === 1 ? '' : 's'}.`; }
+  else if (b.status === 'trialing' && b.trialEndsAt && adm) { const d = daysLeft(b.trialEndsAt); cls = d <= 3 ? 'warn' : 'info'; msg = `<b>Free trial:</b> ${d} day${d === 1 ? '' : 's'} left · ${b.used} of ${b.included} users.`; }
+  if (!msg) return;
+  const link = adm && !/^#\/settings/.test(location.hash) ? `<a class="btn sm ${cls === 'bad' ? 'primary' : ''}" href="#/settings">${btn}</a>` : '';
+  v.insertAdjacentHTML('afterbegin', `<div class="auth-msg ${cls} mb row" id="billBanner" style="justify-content:space-between;gap:10px;flex-wrap:wrap"><span>${msg}</span>${link}</div>`);
+}
+function planCard() {
+  const b = cloud.billing;
+  if (!cloud.on || !b || !cloud.company || cloud.company.home || !canAdmin()) return '';
+  const own = cloud.role === 'owner', yr = cloud.planYear != null ? cloud.planYear : b.interval === 'year';
+  const st = PLAN_STATUS[b.status] || [b.status, ''];
+  const paying = b.hasSubscription && ['active', 'past_due'].includes(b.status);
+  const users = `<b>${b.used}</b> of ${b.included == null ? 'unlimited' : b.included} users${b.techs ? ` · ${b.techs} field tech${b.techs === 1 ? '' : 's'} (count as ½)` : ''}${b.subs ? ` · ${b.subs} subcontractor${b.subs === 1 ? '' : 's'} (free)` : ''}`;
+  const head_ = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><div class="b">${esc(b.plan === 'trial' ? 'All features during your trial (up to 10 users)' : b.planName || b.plan)}${b.plan !== 'trial' && b.plan !== 'enterprise' && b.status !== 'free' ? ` · ${b.interval === 'year' ? 'annual' : 'monthly'}` : ''} <span class="pill ${st[1]}">${st[0]}</span></div>
+    <div class="small">${users}</div>
+    <div class="small muted">${b.status === 'trialing' && b.trialEndsAt ? `Trial ends ${esc(String(b.trialEndsAt).slice(0, 10))} (${daysLeft(b.trialEndsAt)} days). ` : ''}${b.graceUntil && b.status !== 'active' ? `Read-only after ${esc(String(b.graceUntil).slice(0, 10))}. ` : ''}AI assistant: ${b.aiQuota == null ? 'unlimited' : b.aiQuota + ' requests / month'}.</div></div>
+    ${b.hasSubscription && own ? '<button class="btn sm" data-act="planPortal">Manage billing</button>' : ''}</div>`;
+  if (b.plan === 'enterprise' || b.status === 'free') return `<div class="card mb" id="planCard"><div class="card-h"><h3>💳 Plan & billing</h3></div><div class="card-b">${head_}<p class="small muted mt">Your plan is managed by Tasquill. Contact us to change it.</p></div></div>`;
+  const opts = PLAN_LIST.map(([k, name, inc, base, extra, ai]) => {
+    const cur = k === b.plan && paying && (b.interval === 'year') === yr, ext = Math.max(0, b.used - inc), total = (base + ext * extra) * (yr ? 10 : 1);
+    return `<div class="plan-opt ${cur ? 'cur' : ''}"><div class="b">${name}</div><div class="pr">${planMoney(base * (yr ? 10 : 1))}<span class="small muted">/${yr ? 'year' : 'month'}</span></div>
+      <div class="small">${inc} users included</div><div class="small muted">+${planMoney(extra * (yr ? 10 : 1))}/${yr ? 'year' : 'month'} per extra user · ${ai} AI requests/month</div>
+      ${ext ? `<div class="small">With your ${b.used} users: <b>${planMoney(total)}</b>/${yr ? 'year' : 'month'}</div>` : ''}
+      ${cur ? '<button class="btn sm" disabled>Current plan</button>' : own ? `<button class="btn sm ${k === 'pro' ? 'primary' : ''}" data-act="planPick" data-plan="${k}" data-name="${name}">${paying ? 'Switch' : 'Choose'} ${name}</button>` : '<span class="small muted">Only an owner can change the plan</span>'}</div>`;
+  }).join('');
+  return `<div class="card mb" id="planCard"><div class="card-h"><h3>💳 Plan & billing</h3><div class="seg"><button class="${yr ? '' : 'on'}" data-act="planYear" data-y="0">Monthly</button><button class="${yr ? 'on' : ''}" data-act="planYear" data-y="1">Annual · 2 months free</button></div></div><div class="card-b">
+    ${head_}<div class="plan-grid mt">${opts}</div>
+    <p class="small muted mt">Field techs count as half a user; subcontractors and customers are free. Extra users are added to your bill automatically and prorated. Need more than 25 users? Ask us about Enterprise. If a payment fails you have 7 days to fix it before the account becomes read-only — data is never deleted.</p></div></div>`;
+}
+async function billingCall(action, payload = {}) {
+  const { data: { session } } = await cloud.sb.auth.getSession();
+  const r = await fetch(`${CFG.url}/functions/v1/opsboss-billing`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.key, Authorization: `Bearer ${session ? session.access_token : ''}` }, body: JSON.stringify({ action, ...payload }) });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok || out.error) throw new Error(out.message || { not_configured: 'Online billing isn’t set up yet. Contact Tasquill.', forbidden: 'Only an owner can do this' }[out.error] || out.error || 'Billing request failed');
+  return out;
+}
+async function refreshAccess() {
+  try { const { data: acc } = await cloud.sb.rpc('opsboss_my_access'); if (acc) { cloud.billing = acc.billing || null; cloud.company = acc.company || cloud.company; } } catch (e) { /* ignore */ }
+}
+async function billingAfterTeamChange() {
+  if (!cloud.on || !cloud.company || cloud.company.home) return;
+  await refreshAccess();
+  if (cloud.billing && cloud.billing.hasSubscription) billingCall('sync').catch(e => console.warn('billing sync', e));
+  const c = $('#planCard'); if (c) c.outerHTML = planCard();
+}
+function planReturn() {
+  const q = new URLSearchParams(location.hash.split('?')[1] || ''), r = q.get('billing'); if (!r) return;
+  history.replaceState(null, '', location.pathname + location.search + '#/settings');
+  if (r !== 'success') { toast('Checkout canceled — nothing was charged'); return; }
+  toast('Thanks! Your plan is being activated…');
+  let n = 0; const tick = async () => { await refreshAccess(); if (cloud.billing && cloud.billing.hasSubscription) { toast('Plan active ✓'); if (/^#\/settings/.test(location.hash)) render(); return; } if (++n < 6) setTimeout(tick, 2500); };
+  setTimeout(tick, 1500);
+}
+function seatLimitModal(msg) {
+  if (!/SEAT_LIMIT/.test(String(msg || ''))) return false;
+  const text = String(msg).replace(/^[\s\S]*SEAT_LIMIT:\s*/, '');
+  modal({ title: 'User limit reached', body: `<p>${esc(text)}</p><p class="small muted">Field techs count as half a user and subcontractors are free.</p>`,
+    foot: `<button class="btn" data-dismiss>Close</button>${cloud.role === 'owner' ? '<button class="btn primary" id="slPlans">See plans</button>' : ''}`,
+    onMount(bg, close) { const b = $('#slPlans', bg); if (b) b.onclick = () => { close(); if (!/^#\/settings/.test(location.hash)) location.hash = '#/settings'; setTimeout(() => { const c = $('#planCard'); if (c) c.scrollIntoView({ behavior: 'smooth' }); }, 200); }; } });
+  return true;
+}
+Object.assign(ACT, {
+  planYear: el => { cloud.planYear = el.dataset.y === '1'; const c = $('#planCard'); if (c) c.outerHTML = planCard(); },
+  planPick: el => {
+    const b = cloud.billing, yr = cloud.planYear != null ? cloud.planYear : b.interval === 'year', interval = yr ? 'year' : 'month';
+    const go = async () => {
+      el.disabled = true; const t = el.textContent; el.textContent = 'Opening…';
+      try { const out = await billingCall('checkout', { plan: el.dataset.plan, interval }); if (out.url) { location.href = out.url; return; } toast(`Plan changed to ${el.dataset.name} ✓`); await refreshAccess(); render(); }
+      catch (e) { toast(e.message); el.disabled = false; el.textContent = t; }
+    };
+    if (b.hasSubscription && ['active', 'past_due'].includes(b.status)) confirmDlg(`Switch to <b>${esc(el.dataset.name)}</b> (${yr ? 'annual' : 'monthly'})? The difference is prorated on your next invoice.`, go); else go();
+  },
+  planPortal: async el => { el.disabled = true; try { const out = await billingCall('portal'); location.href = out.url; } catch (e) { toast(e.message); el.disabled = false; } },
+});
+
 // Panel del super-admin de Tasquill: crear empresas, reenviar la invitación al dueño, suspender.
 ROUTES.companies = () => head('Companies', 'Each company has its own data, team, settings, pipelines, workflows and integrations') + `
   <div class="card mb"><div class="card-h"><h3>New company</h3></div><div class="card-b">
@@ -6850,11 +6940,16 @@ ROUTES['companies:after'] = async () => {
   const { data, error } = await cloud.sb.rpc('opsboss_admin_companies');
   if (!$('#coList')) return;
   if (error) { box.innerHTML = `<div class="auth-msg bad">${esc(error.message)}</div>`; return; }
-  box.innerHTML = (data || []).map(c => `<div class="list-item" style="flex-wrap:wrap;align-items:flex-start"><div style="flex:1;min-width:220px"><div class="b">${esc(c.name)} ${c.home ? '<span class="pill brand">Main</span>' : ''} <span class="pill ${c.status === 'active' ? 'ok' : 'bad'}">${esc(c.status)}</span></div>
-    <div class="small muted">${c.users} user${c.users === 1 ? '' : 's'} · ${num(c.records).toLocaleString()} records · since ${esc(String(c.createdAt || '').slice(0, 10))}</div>
+  cloud.coList = data || [];
+  const paying = cloud.coList.filter(c => !c.home && c.billing && c.billing.status === 'active' && num(c.billing.mrr) > 0), mrr = sumBy(paying, c => num(c.billing.mrr));
+  const trials = cloud.coList.filter(c => c.billing && c.billing.status === 'trialing').length, late = cloud.coList.filter(c => c.billing && ['past_due', 'canceled'].includes(c.billing.status)).length;
+  const kpis = `<div class="grid g4 mb">${kpi('Monthly recurring revenue', planMoney(mrr), `${paying.length} paying compan${paying.length === 1 ? 'y' : 'ies'}`)}${kpi('Annual run rate', planMoney(mrr * 12))}${kpi('On free trial', trials)}${kpi('Payment problems', late, late ? '<span class="down">past due or canceled</span>' : 'none')}</div>`;
+  const billLine = b => !b ? '' : `<div class="small"><span class="pill ${(PLAN_STATUS[b.status] || [])[1] || ''}">${esc(b.planName || b.plan)} · ${esc((PLAN_STATUS[b.status] || [b.status])[0])}</span> ${b.used} / ${b.included == null ? '∞' : b.included} users${num(b.mrr) ? ` · ${planMoney(b.mrr)}/mo` : ''}${b.status === 'trialing' && b.trialEndsAt ? ` · trial ends ${esc(String(b.trialEndsAt).slice(0, 10))}` : ''}${b.graceUntil && b.status !== 'active' ? ` · read-only after ${esc(String(b.graceUntil).slice(0, 10))}` : ''}${b.writable === false ? ' · <span class="down">read-only</span>' : ''}</div>`;
+  box.innerHTML = kpis + (data || []).map(c => `<div class="list-item" style="flex-wrap:wrap;align-items:flex-start"><div style="flex:1;min-width:220px"><div class="b">${esc(c.name)} ${c.home ? '<span class="pill brand">Main</span>' : ''} <span class="pill ${c.status === 'active' ? 'ok' : 'bad'}">${esc(c.status)}</span></div>
+    <div class="small muted">${c.users} user${c.users === 1 ? '' : 's'} · ${num(c.records).toLocaleString()} records · since ${esc(String(c.createdAt || '').slice(0, 10))}</div>${c.home ? '<div class="small">Internal plan · unlimited users · no charge</div>' : billLine(c.billing)}
     ${(c.owners || []).length ? `<div class="small">Owner: ${c.owners.map(o => esc(o.name ? `${o.name} (${o.email})` : o.email)).join(', ')}</div>` : ''}
     ${(c.pending || []).map(p => `<div class="small">Invited: ${esc(p.email)} · ${esc(ROLE_LABEL[p.role] || p.role)}${p.expires && new Date(p.expires) < new Date() ? ' · <span class="down">link expired</span>' : ''} ${p.role === 'owner' ? `<button class="btn sm" data-act="coReinvite" data-id="${c.id}" data-email="${esc(p.email)}">Resend invite</button>` : ''}</div>`).join('')}</div>
-    ${c.home ? '' : `<button class="btn sm ${c.status === 'active' ? 'ghost danger' : ''}" data-act="coStatus" data-id="${c.id}" data-s="${c.status === 'active' ? 'suspended' : 'active'}" data-name="${esc(c.name)}">${c.status === 'active' ? 'Suspend' : 'Reactivate'}</button>`}</div>`).join('') || '<div class="empty">No companies yet</div>';
+    ${c.home ? '' : `<button class="btn sm" data-act="coPlan" data-id="${c.id}">Plan</button>`}${c.home ? '' : `<button class="btn sm ${c.status === 'active' ? 'ghost danger' : ''}" data-act="coStatus" data-id="${c.id}" data-s="${c.status === 'active' ? 'suspended' : 'active'}" data-name="${esc(c.name)}">${c.status === 'active' ? 'Suspend' : 'Reactivate'}</button>`}</div>`).join('') || '<div class="empty">No companies yet</div>';
 };
 // Igual que emailCall, pero devuelve el link aunque el email no se haya podido enviar.
 async function emailRaw(action, payload = {}) {
@@ -6869,7 +6964,26 @@ function coInviteResult(out, email) {
   if (out && out.ok) { toast(`Invitation emailed to ${email} ✓`); return; }
   modal({ title: 'Send this link to the owner', body: `<p>${out && out.error === 'not_configured' ? 'Email isn’t set up, so send this link yourself (text or email).' : 'The email could not be sent' + (out && out.message ? ': ' + esc(out.message) : '') + '. Send this link yourself.'}</p><input class="inp" readonly onclick="this.select()" value="${esc((out && out.link) || '')}"><p class="small muted">Personal link for ${esc(email)} — works once and expires in 14 days.</p>`, foot: '<button class="btn primary" data-dismiss>Done</button>' });
 }
+function coPlanModal(c) {
+  const b = c.billing || {};
+  modal({ title: `Plan — ${esc(c.name)}`, body: `<div class="form" style="grid-template-columns:1fr 1fr">
+      <label class="f">Plan<select class="inp" id="cpPlan">${[['trial', 'Free trial'], ...PLAN_LIST.map(p => [p[0], p[1]]), ['enterprise', 'Enterprise']].map(([k, v]) => `<option value="${k}" ${b.plan === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="f">Billing<select class="inp" id="cpStatus">${Object.entries(PLAN_STATUS).map(([k, v]) => `<option value="${k}" ${b.status === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label>
+      <label class="f">User limit <span class="muted">(blank = plan default)</span><input class="inp" id="cpSeats" type="number" min="1" value="${b.plan === 'enterprise' && b.included != null ? esc(b.included) : ''}"></label>
+      <label class="f">AI requests / month <span class="muted">(blank = plan default)</span><input class="inp" id="cpAi" type="number" min="0"></label>
+      <label class="f">Trial: days from today <span class="muted">(blank = keep)</span><input class="inp" id="cpTrial" type="number" min="0" max="365"></label></div>
+      <p class="small muted mt">Use this for Enterprise deals, companies you bill outside Stripe (“Billed by Tasquill”) or to extend a trial. Companies paying by card change their own plan in Settings; this doesn’t change their Stripe subscription.</p>`,
+    foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="cpSave">Save</button>',
+    onMount(bg, close) { $('#cpSave', bg).onclick = async () => {
+      const v = id => { const x = $(id, bg).value.trim(); return x === '' ? null : parseInt(x, 10); };
+      const { error } = await cloud.sb.rpc('opsboss_admin_set_plan', { p_company: c.id, p_plan: $('#cpPlan', bg).value, p_billing: $('#cpStatus', bg).value, p_seat_limit: v('#cpSeats'), p_trial_days: v('#cpTrial'), p_ai_quota: v('#cpAi') });
+      if (error) { toast(error.message); return; }
+      runLog('settings', `Plan changed for ${c.name}: ${$('#cpPlan', bg).value} / ${$('#cpStatus', bg).value} (${me()})`);
+      close(); toast('Plan saved ✓'); ROUTES['companies:after']();
+    }; } });
+}
 Object.assign(ACT, {
+  coPlan: el => { const c = (cloud.coList || []).find(x => x.id === el.dataset.id); if (c) coPlanModal(c); },
   coReinvite: async el => { try { const out = await emailRaw('reinvite', { companyId: el.dataset.id, email: el.dataset.email, base: appBase() }); coInviteResult(out, el.dataset.email); ROUTES['companies:after'](); } catch (e) { toast(e.message || String(e)); } },
   coStatus: el => confirmDlg(el.dataset.s === 'suspended' ? `Suspend <b>${esc(el.dataset.name)}</b>? Its users can’t sign in and its customer portal links stop working until you reactivate it. No data is deleted.` : `Reactivate <b>${esc(el.dataset.name)}</b>?`, async () => {
     const { error } = await cloud.sb.rpc('opsboss_admin_set_status', { p_company: el.dataset.id, p_status: el.dataset.s });

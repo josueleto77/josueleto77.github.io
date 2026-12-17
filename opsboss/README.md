@@ -372,3 +372,25 @@ Prueba: `node opsboss/tests/proposal.js`.
 - En Tasquill, `#/agreement/<id>` muestra el contrato con la firma y se imprime a PDF.
 
 Pruebas: `node opsboss/tests/agreement.js`.
+
+## Planes de pago (Tasquill)
+Cada empresa nueva empieza con **14 días de prueba** (todas las funciones, hasta 10 usuarios). Después elige un plan en **Settings → 💳 Plan & billing**:
+
+| Plan | Usuarios incluidos | Precio | Usuario extra | IA / mes |
+|---|---|---|---|---|
+| Starter | 3 | $99/mes | $25 | 50 |
+| Pro | 10 | $249/mes | $20 | 200 |
+| Business | 25 | $499/mes | $15 | 600 |
+| Enterprise | a medida | a medida | — | sin límite |
+
+- Anual = 10 meses (2 gratis). Técnicos de campo cuentan como ½ usuario; subcontratistas y clientes del portal, gratis. Las invitaciones pendientes reservan su lugar.
+- Los usuarios extra se suman solos a la suscripción (prorrateado) al invitar o quitar gente.
+- Si un pago falla o se cancela: 7 días de gracia y después la cuenta queda en **solo lectura** (la base de datos rechaza cambios). Nunca se borran datos.
+- Nexis Power (empresa principal) tiene plan interno: ilimitado y sin cobro.
+- El super-admin ve el MRR en **Companies** y puede poner un plan a mano (Enterprise, “Billed by Tasquill” para cobrar fuera de Stripe, o extender la prueba).
+
+**Activar el cobro con tarjeta (una sola vez, con la cuenta de Stripe de Tasquill):**
+1. Supabase → Edge Functions → Secrets: `TASQUILL_STRIPE_SECRET_KEY` (sk_live_… o sk_test_…). Los productos y precios se crean solos en Stripe la primera vez.
+2. Stripe → Developers → Webhooks → Add endpoint: `https://<proyecto>.supabase.co/functions/v1/opsboss-billing` con los eventos `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`. Copia el *Signing secret* en el secreto `TASQUILL_STRIPE_WEBHOOK_SECRET`.
+3. Stripe → Settings → Billing → Customer portal: guarda la configuración (permite actualizar tarjeta, ver facturas y cancelar).
+Sin esos secretos, el botón de elegir plan muestra “Online billing isn’t set up yet” y el super-admin puede poner los planes a mano.
