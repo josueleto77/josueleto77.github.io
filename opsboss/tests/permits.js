@@ -71,7 +71,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   const su = await p.textContent('#view');
   ok(/essentials done/.test(su) && /Import from HubSpot/.test(su) && /Google Calendar/.test(su) && /HighLevel/.test(su) && /Commission plans/.test(su), 'Setup page lists every step with its status');
   await p.evaluate(() => location.hash = '#/home'); await p.waitForTimeout(400);
-  ok(/Finish setting up Tasquill/.test(await p.textContent('#view')), 'owner Home shows the setup reminder while steps are missing');
+  ok(/Finish setting up your workspace/.test(await p.textContent('#view')) && await p.$('.hm-setup a[href="#/setup"]'), 'owner Home shows the setup reminder (Begin setup) while steps are missing');
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   console.log(process.exitCode ? 'PERMIT CHECKS FAILED' : 'PERMIT CHECKS PASSED');
   await b.close();

@@ -7173,6 +7173,278 @@ Object.assign(ACT, {
   chatSupport: () => modal({ title: 'Support', body: `<p>Need help with Tasquill? Write to us and include what you were doing and a screenshot if you can.</p><div class="row"><a class="btn primary" href="mailto:support@tasquill.com?subject=${encodeURIComponent('Tasquill help — ' + (db.settings.company || ''))}">${ico('mail')} Email support</a></div><p class="small muted mt">Press <kbd>Ctrl K</kbd> anywhere to search customers, jobs and invoices.</p>`, foot: '<button class="btn" data-dismiss>Close</button>' }),
 });
 
+/* ═════════════ Tasquill redesign · 2: Home, Leads, Job detail ═════════════ */
+const myName = () => { if (!cloud.on) return ''; const em = (cloud.user && cloud.user.email) || '', mem = (cloud.members || []).find(m => m.email === em); return String((tech(cloud.techId) || {}).name || (mem && mem.name) || em.split('@')[0] || '').split(/[ .@_]/)[0]; };
+// Keep focus and caret while typing in a search box that re-renders the page.
+const searchBind = (sel, set, wait = 150) => { const q = $(sel); if (!q) return; q.oninput = () => { clearTimeout(q._t); q._t = setTimeout(() => { set(q.value); const pos = q.selectionStart; render(); const n = $(sel); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, wait); }; };
+const HM_PERIODS = [['week', 'Week to date'], ['lastweek', 'Last week'], ['month', 'Month to date'], ['30', 'Last 30 days']];
+function hmRange(p) {
+  const t = sod(new Date()), mon = addDays(t, -((t.getDay() + 6) % 7)), end = addDays(t, 1);
+  if (p === 'lastweek') return [addDays(mon, -7), mon];
+  if (p === 'month') return [new Date(t.getFullYear(), t.getMonth(), 1), end];
+  if (p === '30') return [addDays(t, -29), end];
+  return [mon, end];
+}
+const inR = (d, [a, b]) => { if (!d) return false; const x = new Date(d); return x >= a && x < b; };
+const statCard = (label, value, sub, href, linkTxt) => `<div class="card hm-card"><div class="l">${label}</div><div class="v">${value}</div><div class="s">${sub}</div>${href ? `<a class="hm-link" href="${href}">${linkTxt} ${ico('chev')}</a>` : ''}</div>`;
+function techDay(t, day) {
+  const now = new Date(), jobs = db.jobs.filter(j => j.start && j.status !== 'cancelled' && (j.techIds || []).includes(t.id) && sameDay(j.start, day)).sort((a, b) => new Date(a.start) - new Date(b.start));
+  const appts = (db.appts || []).filter(a => a.techId === t.id && a.start && a.status !== 'cancelled' && sameDay(a.start, day));
+  let st = ['Free', 'lost'];
+  if (jobs.length || appts.length) st = ['Booked', 'new'];
+  if (sameDay(day, now)) {
+    if (jobs.some(j => j.status === 'enroute')) st = ['En route', 'contacted'];
+    else if (jobs.some(j => j.status === 'inprogress' || (j.status === 'scheduled' && new Date(j.start) <= now && jobEnd(j) > now))) st = ['Working', 'won'];
+    else if (!jobs.some(j => jobEnd(j) > now) && !appts.some(a => new Date(a.start) > now)) st = ['Free', 'lost'];
+  }
+  const cur = jobs.find(j => ['enroute', 'inprogress'].includes(j.status)) || jobs.find(j => jobEnd(j) > now) || jobs[0];
+  return { st, jobs, appts, cur };
+}
+const addrOf = c => [c.address, c.city, c.zip].filter(Boolean).join(', ');
+function homeMain() {
+  const f = state.filters, P = f.hmP || 'week', R = hmRange(P), today = sod(new Date()), money_ = canMoney();
+  let banner = ''; try { const left = canAdmin() ? setupSteps().filter(x => !x.opt && x.ok === false).length : 0; if (left) banner = `<div class="card mb hm-setup"><div><div class="b">Finish setting up your workspace</div><div class="small muted">${left} step${left > 1 ? 's' : ''} left to get the most out of Tasquill.</div></div><a class="btn primary" href="#/setup">Begin setup</a></div>`; } catch (e) { banner = ''; }
+  const awaiting = db.estimates.filter(e => e.status === 'sent' && divOK(e)), unsched = db.jobs.filter(j => j.status === 'unscheduled' && divOK(j));
+  const open = db.invoices.filter(i => divOK(i) && ['sent', 'partial', 'overdue'].includes(invStatus(i))), overdue = open.filter(i => invStatus(i) === 'overdue');
+  const visits = (db.plans || []).filter(p => p.status === 'active' && divOK(p) && p.nextVisit && parseLocal(p.nextVisit) <= addDays(today, 30)), late = visits.filter(p => parseLocal(p.nextVisit) < today);
+  const cards = money_ ? [
+    statCard('Estimates awaiting approval', awaiting.length, money(awaiting.reduce((s, e) => s + estMax(e), 0)) + ' in open estimates', '#/estimates', 'View estimates'),
+    statCard('Jobs unscheduled', unsched.length, unsched.length ? 'Waiting for a date and crew' : 'Everything is on the calendar', '#/schedule', 'Schedule jobs'),
+    statCard('Invoices outstanding', money(open.reduce((s, i) => s + invBal(i), 0)), `${open.length} open · ${overdue.length} overdue`, '#/invoices', 'View invoices'),
+    statCard('Service plan visits', visits.length, late.length ? `${late.length} past due · next 30 days` : 'Due in the next 30 days', '#/plans', 'View plans'),
+  ].join('') : todayKpis(todayItems()).join('');
+  // Period numbers (all from this company's data)
+  const pays = db.invoices.filter(divOK).flatMap(i => (i.payments || []).filter(p => inR(p.date, R)));
+  const done = db.jobs.filter(j => divOK(j) && j.status === 'completed' && inR(j.completedAt, R)), newL = db.leads.filter(l => divOK(l) && inR(l.createdAt, R));
+  const won = db.estimates.filter(e => divOK(e) && e.status === 'approved' && inR(e.approvedAt || e.sentAt, R)).length, lost = db.estimates.filter(e => divOK(e) && e.status === 'declined' && inR(e.declinedAt || e.sentAt, R)).length;
+  const sent = db.estimates.filter(e => divOK(e) && inR(e.sentAt, R)).length;
+  const wk = [money_ ? ['Revenue', money(pays.reduce((s, p) => s + num(p.amount), 0)), `${pays.length} payment${pays.length === 1 ? '' : 's'} received`] : ['Estimates sent', sent, 'in this period'], ['Jobs completed', done.length, done.length ? money_ ? money(done.reduce((s, j) => s + totalOf(j.items), 0)) + ' of work' : 'finished' : 'none yet'], ['New leads', newL.length, `${newL.filter(l => l.stage === 'new').length} not contacted yet`], ['Close rate', won + lost ? pct(won / (won + lost)) : '—', `${won} won · ${lost} lost`]];
+  // Team
+  const tDay = f.hmTeam === 'tomorrow' ? addDays(today, 1) : today, techs = db.techs.filter(t => t.active !== false && !['sub'].includes(t.kind)).slice(0, 40);
+  const team = techs.map(t => ({ t, ...techDay(t, tDay) }));
+  const mapAt = (team.find(x => x.cur) || {}).cur, mapAddr = mapAt ? addrOf(cust(mapAt.customerId)) : (db.settings.address || '');
+  let showMap = false; try { showMap = localStorage.getItem('tasquill.hmMap') === '1'; } catch (e) { showMap = false; }
+  const teamRow = x => `<div class="hm-tech">${avatar(x.t) || `<span class="avatar">${initials(x.t.name)}</span>`}<div class="hm-tech-mid"><div class="b">${esc(x.t.name)}</div><div class="small muted">${x.cur ? `${fT(x.cur.start)} · ${esc(cust(x.cur.customerId).name)}` : x.jobs.length + x.appts.length ? `${x.jobs.length + x.appts.length} visit${x.jobs.length + x.appts.length > 1 ? 's' : ''}` : 'Nothing booked'}</div></div><span class="chip ${x.st[1]}">${x.st[0]}</span></div>`;
+  // Activity + schedule
+  const acts = (db.activity || []).slice(0, 8);
+  const sched = [...db.jobs.filter(j => j.start && j.status !== 'cancelled' && divOK(j) && sameDay(j.start, today)).map(j => ({ ts: j.start, href: '#/job/' + j.id, t: `${j.number} · ${cust(j.customerId).name}`, s: esc(j.title || '') + ((j.techIds || []).length ? ' · ' + j.techIds.map(id => (tech(id) || {}).name).filter(Boolean).map(esc).join(', ') : ' · Unassigned'), st: JOB_ST[j.status] })), ...(db.appts || []).filter(a => a.start && a.status !== 'cancelled' && sameDay(a.start, today)).map(a => ({ ts: a.start, href: a.leadId ? '#/deal/' + a.leadId : '#/schedule', t: a.title || 'Appointment', s: esc(a.assignedTo || ''), st: null }))].sort((a, b) => new Date(a.ts) - new Date(b.ts));
+  return `<div class="page-head"><div><h1>Hi, ${esc(myName() || 'there')}</h1><p>${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div><div class="row"><button class="btn" data-act="taskNew">${ico('plus')} Task</button><button class="btn primary" data-act="newLead">${ico('plus')} New lead</button></div></div>
+  ${banner}<div class="grid g4 mb hm-cards">${cards}</div>
+  <div class="card mb"><div class="card-h"><h3>${HM_PERIODS.find(p => p[0] === P)[1]}</h3><select class="inp sm" style="width:auto" data-act-input="hmP" aria-label="Period">${HM_PERIODS.map(([k, v]) => `<option value="${k}" ${P === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div class="hm-week">${wk.map(([l, v, s]) => `<div><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('')}</div></div>
+  ${techs.length ? `<div class="card mb"><div class="card-h"><h3>Team status</h3><div class="row"><div class="seg" role="group" aria-label="Day">${[['today', 'Today'], ['tomorrow', 'Tomorrow']].map(([k, v]) => `<button data-act="hmTeam" data-v="${k}" class="${(f.hmTeam || 'today') === k ? 'on' : ''}" aria-pressed="${(f.hmTeam || 'today') === k}">${v}</button>`).join('')}</div><button class="btn sm" data-act="hmMap">${ico('map')} ${showMap ? 'Hide map' : 'Map'}</button></div></div>
+    <div class="hm-team ${showMap && mapAddr ? 'with-map' : ''}"><div class="hm-tech-list">${team.map(teamRow).join('')}</div>${showMap && mapAddr ? `<div class="hm-map"><iframe title="Map: ${esc(mapAddr)}" src="https://www.google.com/maps?q=${encodeURIComponent(mapAddr)}&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe><div class="small muted">${esc(mapAddr)}</div></div>` : ''}</div></div>` : ''}
+  <div class="grid g2 mb">
+    <div class="card"><div class="card-h"><h3>Recent activity</h3></div><div class="card-b hm-feed">${acts.map(a => `<div class="hm-ev"><span class="hm-dot" aria-hidden="true"></span><div style="flex:1;min-width:0"><div class="small">${esc(a.text)}</div><div class="small muted">${ago(a.ts)} ago${a.by ? ' · ' + esc(String(a.by).split('@')[0]) : ''}</div></div></div>`).join('') || '<div class="small muted">No activity yet.</div>'}</div></div>
+    <div class="card"><div class="card-h"><h3>Schedule · today</h3><a class="btn sm" href="#/schedule">Open schedule</a></div><div class="card-b home-list">${sched.map(x => `<a class="home-row" href="${x.href}"><div class="hm-time">${fT(x.ts)}</div><div style="min-width:0;flex:1"><div class="b home-main">${esc(x.t)}</div><div class="small muted home-sub">${x.s}</div></div>${x.st ? `<span class="pill ${x.st[1]}">${x.st[0]}</span>` : ''}</a>`).join('') || '<div class="small muted">Nothing on the calendar today.</div>'}</div></div>
+  </div>`;
+}
+{ const _homeV3 = ROUTES.home; ROUTES.home = () => {
+  if (['tech', 'sub'].includes(myRole())) return _homeV3();
+  let todo = ''; try { const html = todayView(), i = html.indexOf('<div class="card mb"><div class="td-bar">'); todo = i > 0 ? `<h2 class="hm-h2">To do</h2>` + html.slice(i) : ''; } catch (e) { todo = ''; }
+  let brief = ''; try { brief = briefCard(); } catch (e) { brief = ''; }
+  return homeMain() + todo + (brief ? `<div class="mt">${brief}</div>` : '');
+}; }
+Object.assign(INPUT, { hmP: el => { state.filters.hmP = el.value; render(); } });
+Object.assign(ACT, {
+  hmTeam: el => { state.filters.hmTeam = el.dataset.v; render(); },
+  hmMap: () => { let v = '0'; try { v = localStorage.getItem('tasquill.hmMap') === '1' ? '0' : '1'; localStorage.setItem('tasquill.hmMap', v); } catch (e) { /* ignore */ } render(); },
+});
+
+// ── Leads ──
+const LEAD_TABS = [['all', 'All'], ['new', 'New'], ['contacted', 'Contacted'], ['estimate', 'Estimate sent'], ['won', 'Won'], ['lost', 'Lost']];
+function leadCat(l) {
+  const k = String(l.stage || ''), nm = String(leadStageName(l) || '').toLowerCase(), P = PIPELINES[leadPipe(l)];
+  if (k === 'lost' || k === 'notint' || /lost|not interested|disqualif|dead/.test(nm)) return 'lost';
+  if (k === 'won' || /won|signed|sold|closed/.test(nm)) return 'won';
+  if (['proposal', 'financing', 'rebate', 'insurance', 'negotiation'].includes(k) || /proposal|estimate|quote|negotiat|financ/.test(nm)) return 'estimate';
+  if (k === 'new' || k === 'warm' || (P && P.entry === k) || /^new/.test(nm)) return 'new';
+  return 'contacted';
+}
+const LEAD_CHIP = { new: 'New', contacted: 'Contacted', estimate: 'Estimate sent', won: 'Won', lost: 'Lost' };
+const leadLastContact = l => { const c = l.customerId ? byId('customers', l.customerId) : null, ts = [...(l.history || []).map(h => h.ts), ...((c && c.log) || []).filter(x => ['call', 'sms', 'email', 'visit'].includes(x.kind)).map(x => x.ts)].filter(Boolean).sort().pop(); return ts || null; };
+const leadJob = l => db.jobs.find(j => j.leadId === l.id || (l.estimateId && j.estimateId === l.estimateId));
+const LD_DATES = [['', 'Any date'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['365', 'Last 12 months']];
+function leadsFiltered() {
+  const f = state.filters, q = String(f.ldQ || '').trim().toLowerCase(), qd = q.replace(/\D/g, '');
+  const cat = LEAD_SOURCES.find(s => s[0] === f.ldSrc);
+  return db.leads.filter(l => {
+    if (!divOK(l)) return false;
+    const c = l.customerId ? byId('customers', l.customerId) : {};
+    if (q && !((c && [c.name, c.address, c.city, c.email].some(x => String(x || '').toLowerCase().includes(q))) || String(l.title || '').toLowerCase().includes(q) || (qd.length >= 3 && String((c && c.phone) || '').replace(/\D/g, '').includes(qd)))) return false;
+    if (f.ldSrc && !(cat ? cat[2].test(srcEN(l.source)) : srcEN(l.source) === f.ldSrc)) return false;
+    if (f.ldOwner && (f.ldOwner === '__none' ? l.owner : l.owner !== f.ldOwner)) return false;
+    if (f.ldDate && !(new Date(l.createdAt) >= addDays(new Date(), -num(f.ldDate)))) return false;
+    return true;
+  });
+}
+ROUTES.leads = () => {
+  const f = state.filters, qs = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (qs.get('source') && f.ldSrcQ !== qs.get('source')) { f.ldSrcQ = f.ldSrc = qs.get('source'); f.ldPage = 0; }
+  const base = leadsFiltered(), tab = f.ldTab || 'all', counts = {}; base.forEach(l => { const k = leadCat(l); counts[k] = (counts[k] || 0) + 1; });
+  const list = base.filter(l => tab === 'all' || leadCat(l) === tab).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  const per = num(f.ldPer) || 25, pages = Math.max(1, Math.ceil(list.length / per)), page = Math.min(num(f.ldPage), pages - 1), rows = list.slice(page * per, page * per + per);
+  const srcs = [...new Set(db.leads.map(l => srcEN(l.source)).filter(Boolean))].sort();
+  const owners = db.techs.filter(t => db.leads.some(l => l.owner === t.id));
+  const row = l => { const c = l.customerId ? byId('customers', l.customerId) || {} : {}, k = leadCat(l), j = k === 'won' ? leadJob(l) : null, lc = leadLastContact(l), o = l.owner ? tech(l.owner) : null;
+    return `<tr class="click" data-go="${j ? '#/job/' + j.id : '#/deal/' + l.id}" tabindex="0"><td><div class="b">${esc(c.name || l.title || '—')}</div><div class="small muted">${esc([c.phone, c.city].filter(Boolean).join(' · ')) || '&nbsp;'}</div></td><td>${esc(srcEN(l.source)) || '<span class="muted">—</span>'}</td><td><span class="chip ${k}">${LEAD_CHIP[k]}</span>${j ? ` <span class="small muted">· ${esc(j.number)}</span>` : ''}</td><td>${o ? `<span class="row" style="gap:6px;flex-wrap:nowrap">${avatar(o)}${esc(o.name)}</span>` : leadOwnerName(l) ? esc(leadOwnerName(l)) : '<span class="muted">Unassigned</span>'}</td><td class="right">${num(l.value) ? money(l.value) : '<span class="muted">—</span>'}</td><td>${lc ? `${fDate(lc)}<div class="small muted">${ago(lc)} ago</div>` : '<span class="muted">Never</span>'}</td></tr>`; };
+  return head('Leads', `${db.leads.filter(divOK).length} leads`, `<button class="btn" data-act="leadImport">${ico('upload')} Import</button><button class="btn primary" data-act="newLead">${ico('plus')} New lead</button>`) + `
+  <div class="tabs" role="tablist">${LEAD_TABS.map(([k, v]) => `<button role="tab" aria-selected="${tab === k}" data-act="ldTab" data-v="${k}" class="${tab === k ? 'on' : ''}">${v} <span class="muted">${k === 'all' ? base.length : counts[k] || 0}</span></button>`).join('')}</div>
+  <div class="card"><div class="toolbar ld-tools">
+    <label class="ld-search">${ico('search')}<input id="ldQ" type="search" placeholder="Search by name, phone or address" value="${esc(f.ldQ || '')}" aria-label="Search leads"></label>
+    <select data-act-input="ldSrc" aria-label="Source"><option value="">All sources</option><optgroup label="Lead sources">${LEAD_SOURCES.map(s => `<option ${f.ldSrc === s[0] ? 'selected' : ''}>${s[0]}</option>`).join('')}</optgroup><optgroup label="Exact source">${srcs.filter(s => !LEAD_SOURCES.some(x => x[0] === s)).map(s => `<option ${f.ldSrc === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</optgroup></select>
+    <select data-act-input="ldOwner" aria-label="Owner"><option value="">All owners</option><option value="__none" ${f.ldOwner === '__none' ? 'selected' : ''}>Unassigned</option>${owners.map(t => `<option value="${t.id}" ${f.ldOwner === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+    <select data-act-input="ldDate" aria-label="Date created">${LD_DATES.map(([k, v]) => `<option value="${k}" ${String(f.ldDate || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+    ${f.ldQ || f.ldSrc || f.ldOwner || f.ldDate ? `<button class="btn sm ghost" data-act="ldClear">${ico('x')} Clear</button>` : ''}
+  </div>
+  <div class="table-wrap"><table class="ld-table"><thead><tr><th>Name</th><th>Source</th><th>Stage</th><th>Owner</th><th class="right">Est. value</th><th>Last contact</th></tr></thead><tbody>${rows.map(row).join('') || `<tr><td colspan="6"><div class="empty">${db.leads.length ? 'No leads match these filters.' : 'No leads yet. Add one or import a CSV.'}</div></td></tr>`}</tbody></table></div>
+  <div class="pager"><span class="small muted">${list.length ? `${page * per + 1}–${Math.min(list.length, page * per + per)} of ${list.length}` : '0 leads'}</span><label class="small muted">Rows per page <select data-act-input="ldPer">${[25, 50, 100].map(n => `<option ${per === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="icon-btn" data-act="ldPage" data-v="${page - 1}" ${page ? '' : 'disabled'} aria-label="Previous page">${ico('chevL')}</button><button class="icon-btn" data-act="ldPage" data-v="${page + 1}" ${page < pages - 1 ? '' : 'disabled'} aria-label="Next page">${ico('chev')}</button></div></div>`;
+};
+ROUTES['leads:after'] = () => searchBind('#ldQ', v => { state.filters.ldQ = v; state.filters.ldPage = 0; });
+Object.assign(INPUT, {
+  ldSrc: el => { state.filters.ldSrc = el.value; state.filters.ldPage = 0; render(); },
+  ldOwner: el => { state.filters.ldOwner = el.value; state.filters.ldPage = 0; render(); },
+  ldDate: el => { state.filters.ldDate = el.value; state.filters.ldPage = 0; render(); },
+  ldPer: el => { state.filters.ldPer = num(el.value); state.filters.ldPage = 0; render(); },
+});
+Object.assign(ACT, {
+  ldTab: el => { state.filters.ldTab = el.dataset.v; state.filters.ldPage = 0; render(); },
+  ldPage: el => { state.filters.ldPage = Math.max(0, num(el.dataset.v)); render(); },
+  ldClear: () => { Object.assign(state.filters, { ldQ: '', ldSrc: '', ldOwner: '', ldDate: '', ldPage: 0 }); if (/\?/.test(location.hash)) location.hash = '#/leads'; else render(); },
+  leadImport: () => csvImportModal('leads'),
+});
+// Keyboard: Enter on a focused row opens it.
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-go]')) location.hash = e.target.dataset.go; });
+
+// ── CSV import (customers or leads). Matches columns by name, skips duplicates by phone/email. ──
+const CSV_COLS = { name: /^(full ?name|name|customer|contact|display ?name)$/i, first: /^first/i, last: /^last/i, phone: /phone|mobile|cell/i, email: /e-?mail/i, address: /^(street|address|street address|billing address|address 1|address line 1)$/i, city: /city/i, zip: /zip|postal/i, company: /company|business/i, source: /source/i, value: /value|amount|budget/i, title: /title|opportunity|project|service/i, notes: /notes?|message|comments?/i, tags: /tags?|labels?/i };
+function csvRecords(text) {
+  const rows = csvParse(text); if (rows.length < 2) return [];
+  const hdr = rows[0].map(h => String(h).trim()), idx = {};
+  Object.entries(CSV_COLS).forEach(([k, re]) => { const i = hdr.findIndex((h, n) => re.test(h) && !Object.values(idx).includes(n)); if (i >= 0) idx[k] = i; });
+  return rows.slice(1).map(r => { const o = {}; Object.entries(idx).forEach(([k, i]) => { o[k] = String(r[i] || '').trim(); }); if (!o.name) o.name = [o.first, o.last].filter(Boolean).join(' '); return o; }).filter(o => o.name || o.phone || o.email);
+}
+const normPhone = p => String(p || '').replace(/\D/g, '').slice(-10);
+function csvImportModal(kind) {
+  modal({ title: kind === 'leads' ? 'Import leads' : 'Import customers', body: `<p class="small muted">Upload a CSV file. The first row must have column names such as <b>Name</b> (or First name / Last name), <b>Phone</b>, <b>Email</b>, <b>Address</b>, <b>City</b>, <b>ZIP</b>${kind === 'leads' ? ', <b>Source</b>, <b>Value</b>, <b>Title</b>' : ', <b>Company</b>, <b>Tags</b>'} and <b>Notes</b>. QuickBooks and Google Contacts exports work. Customers already in Tasquill (same phone or email) are not duplicated.</p>
+    <input type="file" accept=".csv,text/csv" id="csvF" class="inp" aria-label="CSV file"><div id="csvPrev" class="mt small"></div>`,
+    foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="csvGo" disabled>Import</button>',
+    onMount(bg, close) {
+      let recs = [];
+      $('#csvF', bg).onchange = async e => { const file = e.target.files[0]; if (!file) return; recs = csvRecords(await file.text()); $('#csvGo', bg).disabled = !recs.length; $('#csvPrev', bg).innerHTML = recs.length ? `<b>${recs.length}</b> rows found. First: ${recs.slice(0, 3).map(r => esc(r.name || r.email || r.phone)).join(', ')}` : '<span class="down">No rows found. Check that the first row has column names.</span>'; };
+      $('#csvGo', bg).onclick = () => {
+        const byPhone = new Map(db.customers.filter(c => normPhone(c.phone)).map(c => [normPhone(c.phone), c])), byMail = new Map(db.customers.filter(c => c.email).map(c => [c.email.toLowerCase(), c]));
+        let nc = 0, nl = 0, dup = 0;
+        recs.forEach(r => {
+          let c = (normPhone(r.phone) && byPhone.get(normPhone(r.phone))) || (r.email && byMail.get(r.email.toLowerCase()));
+          if (c) dup++; else if (r.name) { c = newCustomer({ name: r.name, phone: r.phone, email: r.email, address: r.address, city: r.city, zip: r.zip, source: r.source || 'Import', notes: r.notes }); if (r.company) c.company = r.company; if (r.tags) c.tags = r.tags.split(/[;,|]/).map(s => s.trim()).filter(Boolean); nc++; if (normPhone(c.phone)) byPhone.set(normPhone(c.phone), c); if (c.email) byMail.set(c.email.toLowerCase(), c); }
+          if (kind === 'leads' && c) { const div = state.div !== 'all' ? state.div : 'solar', P = PIPELINES[div] || PIPELINES.solar, now = iso(new Date()); db.leads.unshift({ id: uid(), customerId: c.id, title: r.title || `${DIV[div] ? DIV[div].name : 'New'} lead`, division: div, pipeline: div, stage: P.entry, stageAt: now, createdAt: now, value: num(String(r.value || '').replace(/[$,]/g, '')), source: r.source || 'Import', owner: '', notes: r.notes || '', history: [{ ts: now, by: me(), text: 'Imported from CSV' }] }); nl++; }
+        });
+        log(`CSV import: ${nc} customers${kind === 'leads' ? `, ${nl} leads` : ''} (${dup} already existed)`); save(); close(); render();
+        toast(kind === 'leads' ? `Imported ${nl} leads · ${nc} new customers` : `Imported ${nc} customers${dup ? ` · ${dup} already existed` : ''}`);
+      };
+    } });
+}
+
+// ── Job detail: 6-step progress, customer/schedule/notes on the left, line items and activity on the right ──
+const JOB_STEPS = [['scheduled', 'Scheduled', 'Schedule'], ['enroute', 'On my way', 'On my way'], ['inprogress', 'Started', 'Start job'], ['completed', 'Finished', 'Finish job'], ['invoiced', 'Invoiced', 'Send invoice'], ['paid', 'Paid', 'Mark as paid']];
+const jobInvs = j => db.invoices.filter(i => i.jobId === j.id || i.id === j.invoiceId).filter((x, i, a) => a.indexOf(x) === i && x.status !== 'void');
+function jobStep(j) {
+  const inv = jobInvs(j), done = {};
+  done.scheduled = !!j.start; done.enroute = ['enroute', 'inprogress', 'completed'].includes(j.status); done.inprogress = ['inprogress', 'completed'].includes(j.status); done.completed = j.status === 'completed';
+  done.invoiced = inv.some(i => i.status !== 'draft'); done.paid = done.invoiced && inv.every(i => invStatus(i) === 'paid' || i.status === 'draft') && inv.some(i => invStatus(i) === 'paid');
+  if (done.paid) { done.invoiced = true; }
+  // later steps imply earlier ones (e.g. a job closed without "on my way")
+  for (let i = JOB_STEPS.length - 1; i > 0; i--) if (done[JOB_STEPS[i][0]] && i < 4) for (let k = 0; k < i; k++) done[JOB_STEPS[k][0]] = true;
+  const next = JOB_STEPS.find(s => !done[s[0]]);
+  return { done, next, inv };
+}
+function stepWhen(j, k) {
+  const t = (j.track || {})[k]; if (t) return t;
+  const inv = jobInvs(j);
+  if (k === 'scheduled' && j.start) return { ts: j.scheduledAt || j.createdAt };
+  if (k === 'completed' && j.completedAt) return { ts: j.completedAt };
+  if (k === 'invoiced') { const i = inv.find(x => x.sentAt); if (i) return { ts: i.sentAt }; }
+  if (k === 'paid') { const p = inv.flatMap(i => i.payments || []).map(p => p.date).sort().pop(); if (p) return { ts: p }; }
+  return null;
+}
+const trackStep = (j, k) => { j.track = j.track || {}; j.track[k] = { ts: iso(new Date()), by: (tech(cloud.techId) || {}).name || me() }; };
+function jobHeader(j) {
+  const { done, next, inv } = jobStep(j), c = cust(j.customerId), can = canMoney();
+  const stepOk = next && (!['invoiced', 'paid'].includes(next[0]) || can) && j.status !== 'cancelled';
+  const chip = j.status === 'cancelled' ? ['Cancelled', 'lost'] : done.paid ? ['Paid', 'won'] : done.invoiced ? ['Invoiced', 'estimate'] : done.completed ? ['Finished', 'won'] : done.inprogress ? ['In progress', 'contacted'] : done.enroute ? ['On my way', 'contacted'] : done.scheduled ? ['Scheduled', 'new'] : ['Unscheduled', 'estimate'];
+  const tracker = `<ol class="jt-steps" aria-label="Job progress">${JOB_STEPS.map(([k, l], i) => { const w = done[k] ? stepWhen(j, k) : null, cur = next && next[0] === k; return `<li class="jt-step ${done[k] ? 'done' : ''} ${cur ? 'cur' : ''}" ${cur ? 'aria-current="step"' : ''}><span class="jt-dot">${done[k] ? ico('check') : i + 1}</span><span class="jt-lbl">${l}</span><span class="jt-when">${w && w.ts ? `${new Date(w.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${new Date(w.ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${w.by ? ' · ' + esc(String(w.by).split('@')[0]) : ''}` : ''}</span></li>`; }).join('')}</ol>`;
+  return `<nav class="crumbs" aria-label="Breadcrumb"><a href="#/jobs">Jobs</a> <span aria-hidden="true">/</span> <span>Job #${esc(String(j.number).replace(/^[A-Z]+-/, ''))}</span></nav>
+  <div class="page-head jd-head"><div><h1>${esc(j.title || 'Job')} <span class="chip ${chip[1]}">${chip[0]}</span></h1><p>${esc(j.number)} · ${custLink(j.customerId)} · ${divPill(j.division)}</p></div><div class="row">
+    <button class="btn" data-act="jobMsg" data-id="${j.id}"${c.phone || c.email ? '' : ' disabled title="Add a phone or email to this customer"'}>${ico('chat')} Message customer</button>
+    ${stepOk ? `<button class="btn primary" data-act="jobStep" data-id="${j.id}" data-s="${next[0]}">${next[2]}</button>` : ''}</div></div>
+  <div class="card mb"><div class="card-b">${tracker}</div></div>`;
+}
+function jobDetailBody(j) {
+  const c = cust(j.customerId), inv = jobInvs(j), locked = inv.some(i => i.status !== 'draft');
+  const hist = [...(j.history || []).map(h => ({ ts: h.ts, by: h.by, text: h.text })), ...Object.entries(j.track || {}).map(([k, t]) => ({ ts: t.ts, by: t.by, text: (JOB_STEPS.find(s => s[0] === k) || [k, k])[1] }))].sort((a, b) => new Date(b.ts) - new Date(a.ts));
+  const crew = (j.techIds || []).map(id => tech(id)).filter(Boolean);
+  return `<div class="jd-grid">
+    <div class="jd-left">
+      <div class="card"><div class="card-h"><h3>Customer</h3><a class="small" href="#/customer/${c.id}">View</a></div><div class="card-b">
+        <div class="b">${esc(c.name)}</div>${c.company ? `<div class="small muted">${esc(c.company)}</div>` : ''}
+        <div class="jd-line">${ico('pin')}<span>${esc(addrOf(c)) || '<span class="muted">No address</span>'}</span></div>
+        ${c.phone ? `<div class="jd-line">${ico('phone')}<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>` : ''}${c.email ? `<div class="jd-line">${ico('mail')}<a href="mailto:${esc(c.email)}">${esc(c.email)}</a></div>` : ''}
+        <div class="row mt">${c.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}">${ico('phone')} Call</a>` : ''}${addrOf(c) ? `<a class="btn sm" href="${mapsUrl(c)}" target="_blank" rel="noopener">${ico('route')} Directions</a>` : ''}</div></div></div>
+      <div class="card mt"><div class="card-h"><h3>Schedule</h3><button class="btn sm" data-act="editJob" data-id="${j.id}">${j.start ? 'Reschedule' : 'Schedule'}</button></div><div class="card-b">
+        ${j.start ? `<div class="jd-line">${ico('calendar')}<span class="b">${fDay(j.start)}</span></div><div class="jd-line">${ico('clock')}<span>${fT(j.start)} – ${fT(jobEnd(j))} <span class="muted">(${num(j.duration)} h)</span></span></div>` : '<div class="small muted">Not scheduled yet.</div>'}
+        <div class="jd-line">${ico('team')}<span>${crew.length ? crew.map(t => esc(t.name)).join(', ') : '<span class="muted">No crew assigned</span>'}</span></div></div></div>
+      <div class="card mt"><div class="card-h"><h3>Private notes</h3><span class="small muted">Only your team sees these</span></div><div class="card-b"><textarea class="inp" style="min-height:110px" data-act-input="jobNotes" data-id="${j.id}" placeholder="Gate codes, pets, parking…" aria-label="Private notes">${esc(j.notes || '')}</textarea></div></div>
+    </div>
+    <div class="jd-right">
+      <div class="card"><div class="card-h"><h3>Line items</h3>${j.estimateId ? `<a class="small" href="#/estimate/${j.estimateId}">From estimate</a>` : ''}</div><div class="card-b">${jobItemsTable(j, !locked)}</div></div>
+      <div class="card mt"><div class="card-h"><h3>Activity</h3></div><div class="card-b hm-feed">${hist.slice(0, 15).map(h => `<div class="hm-ev"><span class="hm-dot" aria-hidden="true"></span><div style="flex:1;min-width:0"><div class="small">${esc(h.text)}</div><div class="small muted">${fDate(h.ts)} ${new Date(h.ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${h.by ? ' · ' + esc(String(h.by).split('@')[0]) : ''}</div></div></div>`).join('') || '<div class="small muted">No activity yet.</div>'}</div></div>
+    </div></div>`;
+}
+function jobItemsTable(j, editable) {
+  const ctx = 'job:' + j.id, items = j.items || [], sub = subtotal(items), tax = taxOf(items);
+  const rows = items.map((it, i) => editable ? `<tr><td><input class="inp" data-li="${ctx}" data-i="${i}" data-f="name" value="${esc(it.name)}" aria-label="Item"></td><td style="width:84px"><input class="inp" data-li="${ctx}" data-i="${i}" data-f="qty" type="number" step="any" value="${it.qty}" aria-label="Quantity"></td><td style="width:120px"><input class="inp" data-li="${ctx}" data-i="${i}" data-f="price" type="number" step="any" value="${it.price}" aria-label="Unit price"></td><td class="right b">${money2(num(it.qty) * num(it.price))}</td><td style="width:44px"><button class="icon-btn" data-act="liDel" data-ctx="${ctx}" data-i="${i}" aria-label="Remove item">${ico('trash')}</button></td></tr>`
+    : `<tr><td>${esc(it.name)}</td><td class="right">${it.qty}</td><td class="right">${money2(it.price)}</td><td class="right b">${money2(num(it.qty) * num(it.price))}</td></tr>`).join('');
+  return `<div class="table-wrap"><table class="line-items"><thead><tr><th>Item</th><th class="right">Qty</th><th class="right">Unit price</th><th class="right">Amount</th>${editable ? '<th><span class="sr-only">Remove</span></th>' : ''}</tr></thead><tbody>${rows || `<tr><td colspan="5" class="muted">No line items yet.</td></tr>`}</tbody></table></div>
+  ${editable ? `<div class="row mt"><button class="btn sm" data-act="liAdd" data-ctx="${ctx}">${ico('plus')} Add item</button><button class="btn sm" data-act="liBook" data-ctx="${ctx}">${ico('book')} From price book</button></div>` : '<p class="small muted mt">Invoiced: change items on the invoice.</p>'}
+  <div class="jd-total"><div><span class="muted">Subtotal</span><span>${money2(sub)}</span></div>${tax ? `<div><span class="muted">Tax</span><span>${money2(tax)}</span></div>` : ''}<div class="b"><span>Total</span><span>${money2(sub + tax)}</span></div></div>`;
+}
+{ const _jobV3 = ROUTES.job; ROUTES.job = id => {
+  const j = db.jobs.find(x => x.id === id); if (!j) return _jobV3(id);
+  projInit(j);
+  const tab = state.tabs.proj || 'overview';
+  if (tab !== 'overview') { const html = _jobV3(id), i = html.indexOf('<div class="tabs'); return jobHeader(j) + projTabs(j, tab) + (i > 0 ? html.slice(html.indexOf('</div>', i) + 6) : ''); }
+  // Overview: new two-column layout, then the existing project tools (stages, checklist, photos, permits).
+  const old = _jobV3(id), gi = old.indexOf('<div class="grid g-2-1">'), tpl = document.createElement('template'); tpl.innerHTML = gi > 0 ? old.slice(gi) : '';
+  tpl.content.querySelectorAll('.card').forEach(cd => { const h = cd.querySelector('.card-h h3'); if (h && /^(Job line items|Notes|Customer & location)$/.test(h.textContent.trim())) cd.remove(); });
+  const extra = tpl.innerHTML; let moreOpen = true; try { moreOpen = localStorage.getItem('tasquill.jdMore') !== '0'; } catch (e) { moreOpen = true; }
+  return jobHeader(j) + projTabs(j, tab) + jobDetailBody(j) + `<details class="card mt jd-more" ${moreOpen ? 'open' : ''}><summary class="card-h"><h3>Project stages, checklist, photos and permits</h3>${ico('chev')}</summary><div class="card-b">${projProgress(j)}${projSummary(j)}${extra}</div></details>`;
+}; }
+Object.assign(ACT, {
+  jobStep: el => {
+    const j = byId('jobs', el.dataset.id), s = el.dataset.s; if (!j) return;
+    if (s === 'scheduled') return ACT.editJob({ dataset: { id: j.id } });
+    if (['enroute', 'inprogress', 'completed'].includes(s)) {
+      const before = j.status; ACT.jobStatus({ dataset: { id: j.id, s } });
+      if (j.status === s && before !== s) { trackStep(j, s); hist(j, (JOB_STEPS.find(x => x[0] === s) || [s, s])[1]); save(); render(); }
+      return;
+    }
+    if (s === 'invoiced') {
+      let inv = jobInvs(j).find(i => i.status === 'draft');
+      if (!inv) { inv = invoiceFromJob(j); }
+      ACT.sendInv({ dataset: { id: inv.id } }); trackStep(j, 'invoiced'); hist(j, `Invoice ${inv.number} sent`); save(); render(); return;
+    }
+    if (s === 'paid') { const inv = jobInvs(j).find(i => invBal(i) > 0.009); if (inv) { payModal(inv); } return; }
+  },
+  jobMsg: el => { const j = byId('jobs', el.dataset.id); if (!j) return; const c = cust(j.customerId);
+    modal({ title: `Message ${esc(c.name)}`, body: `<div class="form"><label class="f">Channel<select class="inp" id="jmCh">${c.phone ? '<option value="sms">SMS</option>' : ''}${c.email ? '<option value="email">Email</option>' : ''}</select></label><div></div><label class="f full">Message<textarea class="inp" id="jmT" rows="4">Hi ${esc(String(c.name).split(' ')[0])}, </textarea></label></div><p class="small muted">${ghlOn() ? 'Sent now through HighLevel.' : 'HighLevel isn’t connected: the message opens in your phone or email app.'}</p>`,
+      foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="jmGo">Send</button>',
+      onMount(bg, close) { $('#jmGo', bg).onclick = async () => { const ch = $('#jmCh', bg).value, text = $('#jmT', bg).value.trim(); if (!text) return;
+        if (ghlOn()) { try { $('#jmGo', bg).disabled = true; await ghlSend(c, ch === 'email' ? 'Email' : 'SMS', text, `${db.settings.company || ''} · ${j.number}`); } catch (er) { $('#jmGo', bg).disabled = false; toast(er.message); return; } hist(j, `${ch === 'email' ? 'Email' : 'SMS'} sent to customer`); save(); close(); render(); toast('Message sent'); }
+        else { hist(j, `${ch === 'email' ? 'Email' : 'SMS'} to customer (opened on device)`); save(); close(); location.href = ch === 'email' ? `mailto:${c.email}?subject=${encodeURIComponent(j.number)}&body=${encodeURIComponent(text)}` : `sms:${c.phone}?body=${encodeURIComponent(text)}`; }
+      }; } }); },
+});
+ROUTES['job:after'] = (prev => id => { const d = $('.jd-more'); if (d) d.ontoggle = () => { try { localStorage.setItem('tasquill.jdMore', d.open ? '1' : '0'); } catch (e) { /* ignore */ } }; return prev && prev(id); })(ROUTES['job:after']);
+
 hydrateIcons();
 boot();
 })();
