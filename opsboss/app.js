@@ -2296,9 +2296,14 @@ document.addEventListener('click', e => {
   const dv = e.target.closest('[data-div]');
   if (dv) { state.div = dv.dataset.div; try { localStorage.setItem('opsboss.div', state.div); } catch (er) { /* ignore */ } render(); return; }
   const nw = e.target.closest('[data-new]');
-  if (nw) { $('#newMenu').classList.remove('open'); ({ lead: ACT.newLead, customer: ACT.newCustomer, estimate: ACT.newEstimate, job: ACT.newJob, invoice: ACT.newInvoice })[nw.dataset.new]({ dataset: {} }); return; }
-  if (e.target.closest('#newBtn')) { $('#newMenu').classList.toggle('open'); return; }
-  if (!e.target.closest('#newMenu')) $('#newMenu').classList.remove('open');
+  const closeNew = () => ['#newMenu', '#fabMenu'].forEach(s => { const m = $(s); if (m) m.classList.remove('open'); }), nb = $('#newBtn');
+  if (nw) { closeNew(); if (nb) nb.setAttribute('aria-expanded', 'false'); ({ lead: ACT.newLead, customer: ACT.newCustomer, estimate: ACT.newEstimate, job: ACT.newJob, invoice: ACT.newInvoice })[nw.dataset.new]({ dataset: {} }); return; }
+  if (e.target.closest('#newBtn')) { const o = $('#newMenu').classList.toggle('open'); nb.setAttribute('aria-expanded', o ? 'true' : 'false'); return; }
+  if (e.target.closest('#fab')) { $('#fabMenu').classList.toggle('open'); return; }
+  if (!e.target.closest('#newMenu,#fabMenu')) { closeNew(); if (nb) nb.setAttribute('aria-expanded', 'false'); }
+  if (e.target.closest('#chatsBtn')) { chatsToggle(); return; }
+  if (e.target.closest('[data-tab-more]')) { $('#sidebar').classList.toggle('open'); return; }
+  if ($('#sidebar').classList.contains('open') && !e.target.closest('#sidebar,#menuBtn')) $('#sidebar').classList.remove('open');
   if (state.hsMenu && !e.target.closest('.hs-menu')) { state.hsMenu = ''; render(); }
   if (e.target.closest('#searchBtn')) openPalette();
   if (e.target.closest('#menuBtn')) $('#sidebar').classList.toggle('open');
@@ -2389,11 +2394,14 @@ async function joinScreen(token) {
 /* ───────────── Arranque y login ───────────── */
 function renderUserBox() {
   const b = $('#userBox'); if (!b) return;
-  if (cloud.on) b.innerHTML = `<div class="em" title="${esc(cloud.user.email)}">${esc(cloud.user.email)}</div><div>${ROLE_LABEL[cloud.role] || ''} · <button data-act="signOut">Sign out</button></div>`;
-  else if (CFG.url) b.innerHTML = `<div>Local demo mode · <button data-act="exitDemo">Sign in</button></div>`;
-  else b.innerHTML = '';
+  const theme = `<button class="icon-btn" id="themeBtn" aria-label="Switch light or dark theme" title="Theme">${ico('moon')}</button>`;
+  if (cloud.on) {
+    const em = (cloud.user && cloud.user.email) || '', mem = (cloud.members || []).find(m => m.email === em), nm = (tech(cloud.techId) || {}).name || (mem && mem.name) || em.split('@')[0];
+    b.innerHTML = `<div class="me-box"><span class="me-av" aria-hidden="true">${esc(initials(nm))}</span><div class="me-txt"><div class="me-name em" title="${esc(em)}">${esc(nm)}</div><div class="me-role">${esc(ROLE_LABEL[cloud.role] || '')}${cloud.company && cloud.company.name ? ' · ' + esc(cloud.company.name) : ''}</div></div><div class="me-acts">${theme}<button class="icon-btn" data-act="signOut" aria-label="Sign out" title="Sign out">${ico('logout')}</button></div></div>`;
+  } else if (CFG.url) b.innerHTML = `<div class="me-box"><span class="me-av" aria-hidden="true">D</span><div class="me-txt"><div class="me-name">Demo mode</div><div class="me-role"><button class="btn ghost sm" data-act="exitDemo" style="padding:0;min-height:0">Sign in</button></div></div><div class="me-acts">${theme}</div></div>`;
+  else b.innerHTML = `<div class="me-box"><div class="me-txt"></div><div class="me-acts">${theme}</div></div>`;
 }
-function start() { p3Init(); p4Init(); setTimeout(() => permitSweep().then(rebateSweep).catch(() => {}), 4000); if (!window.__psTimer) window.__psTimer = setInterval(() => permitSweep().then(rebateSweep).catch(() => {}), 600000); if (cloud.on) { setTimeout(() => { uqRefresh(); uqFlush(); }, 2500); if (!window.__uqTimer) window.__uqTimer = setInterval(() => uqFlush(), 120000); } if (cloud.on) cloud.sb.from('opsboss_members').select('name,email').then(({ data }) => { cloud.members = data || []; }); setTimeout(alertScan, 4000); if (!window.__alTimer) window.__alTimer = setInterval(alertScan, 30 * 60 * 1000); renderUserBox(); renderInstall(); render(); setTimeout(processPortal, 1200); setTimeout(processGhlLeads, 1400); setTimeout(wfTimers, 1500); if (!window.__wfTimer) window.__wfTimer = setInterval(wfTimers, 60 * 1000); }
+function start() { p3Init(); p4Init(); setTimeout(() => permitSweep().then(rebateSweep).catch(() => {}), 4000); if (!window.__psTimer) window.__psTimer = setInterval(() => permitSweep().then(rebateSweep).catch(() => {}), 600000); if (cloud.on) { setTimeout(() => { uqRefresh(); uqFlush(); }, 2500); if (!window.__uqTimer) window.__uqTimer = setInterval(() => uqFlush(), 120000); } if (cloud.on) cloud.sb.from('opsboss_members').select('name,email').then(({ data }) => { cloud.members = data || []; renderUserBox(); }); setTimeout(alertScan, 4000); if (!window.__alTimer) window.__alTimer = setInterval(alertScan, 30 * 60 * 1000); renderUserBox(); renderInstall(); render(); setTimeout(processPortal, 1200); setTimeout(processGhlLeads, 1400); setTimeout(wfTimers, 1500); if (!window.__wfTimer) window.__wfTimer = setInterval(wfTimers, 60 * 1000); }
 function authScreen(mode = 'login', msg = '', kind = 'bad') {
   const el = $('#auth'); el.hidden = false;
   const logo = `<div class="logo" style="width:44px;height:44px">${LOGO_GLYPH}</div>`;
@@ -4858,21 +4866,7 @@ const NAV_PRIMARY = {
 };
 // Rol para tableros: los roles nuevos usan el tablero de su rol base (ops o sales).
 const myRole = () => cloud.on ? (ROLE_PERSONA[cloud.role] || cloud.role) : 'owner';
-function renderNav() {
-  const route = (location.hash.slice(2).split('?')[0] || 'home').split('/')[0];
-  const parentOf = { deal: 'pipeline', workflow: 'workflows', pipelinesEdit: 'pipeline', sheet: 'jobs', customer: 'customers', estimate: 'estimates', job: 'jobs', invoice: 'invoices', photos: 'field', wo: 'field', ticket: 'service', duplicates: 'customers', finance: 'money', accounting: 'money', exceptions: 'money' };
-  let exN = 0; try { exN = isFin() ? exceptionsOpen().length : 0; } catch (e) { exN = 0; }
-  const active = parentOf[route] || route;
-  const badges = { service: (db.tickets || []).filter(t => t.status === 'new').length, tasks: (db.tasks || []).filter(t => !t.done && t.due <= ymd(new Date())).length, schedule: db.jobs.filter(j => j.status === 'unscheduled').length, invoices: db.invoices.filter(i => invStatus(i) === 'overdue').length, pipeline: db.leads.filter(l => l.stage === 'new' || l.stage === 'warm').length, permits: db.permits.filter(p => ['todo', 'rejected'].includes(p.status)).length, exceptions: exN, money: exN, runs: (db.runs || []).filter(r => r.status === 'error').length };
-  const link = n => `<a href="#/${n[0]}" class="${active === n[0] || (route === n[0]) ? 'active' : ''}"><span class="ic">${n[1]}</span>${n[2]}${badges[n[0]] ? `<span class="badge">${badges[n[0]]}</span>` : ''}</a>`;
-  const prim = (NAV_PRIMARY[cloud.on ? cloud.role : 'owner'] || NAV_PRIMARY[myRole()] || NAV_PRIMARY.office).filter(k => NAV_ITEMS[k] && routeAllowed(k));
-  const rest = NAV.filter(n => n[0] === 'sec' || (!prim.includes(n[0]) && routeAllowed(n[0]))).filter((n, i, a) => n[0] !== 'sec' || (a[i + 1] && a[i + 1][0] !== 'sec'));
-  let open = false; try { open = localStorage.getItem('opsboss.navMore') === '1'; } catch (e) { /* ignore */ }
-  if (rest.some(n => n[0] === active)) open = true;
-  $('#nav').innerHTML = prim.map(k => link(NAV_ITEMS[k])).join('') + (rest.some(n => n[0] !== 'sec') ? `<details class="nav-more" ${open ? 'open' : ''}><summary>More</summary>${rest.map(n => n[0] === 'sec' ? `<div class="sec">${n[1]}</div>` : link(n)).join('')}</details>` : '');
-  const d = $('#nav .nav-more'); if (d) d.ontoggle = () => { try { localStorage.setItem('opsboss.navMore', d.open ? '1' : '0'); } catch (e) { /* ignore */ } };
-  $('#divFilter').innerHTML = [['all', 'All'], ...divOptions()].map(([k, v]) => `<button data-div="${k}" class="${state.div === k ? 'on' : ''}">${k !== 'all' ? `<span class="div-dot d-${k}"></span> ` : ''}${v}</button>`).join('');
-}
+// renderNav: see the Tasquill redesign section (end of file).
 
 // ── Piezas comunes ──
 const homeList = (title, items, empty, more) => `<div class="card"><div class="card-h"><h3>${title} <span class="muted small">${items.length}</span></h3>${more || ''}</div><div class="card-b home-list">${items.length ? items.slice(0, 8).join('') : `<div class="small muted">${empty}</div>`}${items.length > 8 ? `<div class="small muted mt">+${items.length - 8} more</div>` : ''}</div></div>`;
@@ -6991,5 +6985,194 @@ Object.assign(ACT, {
   }),
 });
 
+/* ═════════════ Tasquill redesign · 1: icons, menu, top bar, Chats panel ═════════════ */
+// Line icons (24×24, stroke = currentColor). Never emojis in the chrome.
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
+  calendar: '<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
+  pipeline: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.8a3.3 3.3 0 0 1 0 6.4M18.5 14.8c1.7.7 2.8 2.4 3.1 5.2"/>',
+  userPlus: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M19 8v6M16 11h6"/>',
+  file: '<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M8.5 13h7M8.5 17h5"/>',
+  briefcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v2M3 12.5h18"/>',
+  receipt: '<path d="M5 3h14v18l-2.3-1.5L14.3 21 12 19.5 9.7 21l-2.4-1.5L5 21z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  book: '<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5z"/><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H20v-3"/><path d="M9 7.5h7"/>',
+  inbox: '<path d="M3 13.5 5.5 5h13l2.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19z"/><path d="M3 13.5h5l1.5 2.5h5l1.5-2.5h5"/>',
+  dollar: '<path d="M12 2.5v19"/><path d="M16.5 6.5c-.8-1.3-2.4-2-4.5-2-2.6 0-4.3 1.3-4.3 3.2 0 4.5 9 2.4 9 7.1 0 2-1.9 3.4-4.7 3.4-2.3 0-4-.8-4.9-2.3"/>',
+  megaphone: '<path d="M3 10v4a1 1 0 0 0 1 1h2l5 4V5L6 9H4a1 1 0 0 0-1 1z"/><path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 16v-4M11 16V8M15 16v-6M19 16V5"/>',
+  team: '<circle cx="12" cy="7.5" r="3.5"/><path d="M5 20.5c.7-3.8 3.4-6 7-6s6.3 2.2 7 6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  checkSquare: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12 3 3 5-6"/>',
+  chat: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v10a1.5 1.5 0 0 1-1.5 1.5H9l-5 4z"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  chev: '<path d="m9 6 6 6-6 6"/>',
+  chevL: '<path d="m15 6-6 6 6 6"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  sms: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v10a1.5 1.5 0 0 1-1.5 1.5H9l-5 4z"/><path d="M8 10.5h.01M12 10.5h.01M16 10.5h.01"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7v.5M12 17h.01"/>',
+  form: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/>',
+  booking: '<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8.5 15l2.5 2.5 4.5-4.5"/>',
+  google: '<path d="M20.5 12.2c0-.7-.1-1.3-.2-1.9H12v3.6h4.8a4.2 4.2 0 0 1-1.8 2.7v2.2h2.9c1.7-1.6 2.6-3.9 2.6-6.6z"/><path d="M12 21c2.4 0 4.5-.8 5.9-2.2L15 16.6c-.8.5-1.8.9-3 .9-2.3 0-4.3-1.6-5-3.7H4v2.3A9 9 0 0 0 12 21zM7 13.8a5.4 5.4 0 0 1 0-3.5V8H4a9 9 0 0 0 0 8.1zM12 6.6c1.3 0 2.5.5 3.4 1.3L18 5.4A9 9 0 0 0 4 8l3 2.3c.7-2.1 2.7-3.7 5-3.7z"/>',
+  star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+  logout: '<path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M10 16l-4-4 4-4M6 12h10"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  shield: '<path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6z"/>',
+  phone: '<path d="M5 4h3.5l1.5 4-2 1.5a11 11 0 0 0 6.5 6.5L16 14l4 1.5V19a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  truck: '<path d="M2.5 6h11v10h-11zM13.5 10h4l3 3v3h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  play: '<path d="M7 4.5v15l12-7.5z"/>',
+  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5M4 16v3.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V16"/>',
+  filter: '<path d="M3.5 5h17l-6.5 8v6l-4 2v-8z"/>',
+  map: '<path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/>',
+  bolt: '<path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z"/>',
+  battery: '<rect x="2.5" y="7" width="17" height="10" rx="2"/><path d="M21.5 10.5v3M6 10v4M9.5 10v4"/>',
+  plug: '<path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5V21"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  roof: '<path d="M2.5 12 12 4l9.5 8"/><path d="M5 10v10h14V10"/><path d="M8 14h8"/>',
+  tag: '<path d="M3 12V4.5A1.5 1.5 0 0 1 4.5 3H12l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.3"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  building: '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 7h2M14 7h2M8 11h2M14 11h2M8 15h2M14 15h2M10 21v-3h4v3"/>',
+  route: '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h8"/>',
+};
+const ico = (n, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ICONS.more}</svg>`;
+const hydrateIcons = (root = document) => $$('[data-ico]', root).forEach(el => { el.outerHTML = ico(el.dataset.ico); });
+
+// Menu: two fixed groups, then collapsible areas. Each link is shown only if the role may open it.
+const NAV_LABEL = { home: 'Home', schedule: 'Schedule', pipeline: 'Pipeline', customers: 'Customers', leads: 'Leads', estimates: 'Estimates', jobs: 'Jobs', invoices: 'Invoices', pricebook: 'Price book', mywork: 'My work', tasks: 'Tasks', alerts: 'Notifications', money: 'Overview', finance: 'Finance', accounting: 'Accounting (QuickBooks)', exceptions: 'Exceptions', purchasing: 'Purchasing & bills', commissions: 'Commissions', mycomm: 'My commissions', plans: 'Memberships', rebates: 'Rebates & incentives', workflows: 'Workflows', quote: 'Proposal builder', tools: 'Calculators', dashboard: 'Dashboard', boards: 'Team dashboards', reports: 'Reports', runs: 'Automation log', audit: 'Audit log', team: 'Team', field: 'Field work orders', permits: 'Permits & inspections', service: 'Service & warranties', compdocs: 'Company documents', mydocs: 'My documents', setup: 'Setup', settings: 'Settings', companies: 'Companies', platform: 'Platform' };
+const NAV_ICON = { home: 'home', schedule: 'calendar', pipeline: 'pipeline', customers: 'users', leads: 'userPlus', estimates: 'file', jobs: 'briefcase', invoices: 'receipt', pricebook: 'book' };
+const NAV_GROUPS = [
+  { k: 'inbox', label: 'Inbox', ic: 'inbox', items: ['mywork', 'tasks', 'alerts'] },
+  { k: 'money', label: 'Money', ic: 'dollar', items: ['money', 'finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'mycomm', 'plans', 'rebates'] },
+  { k: 'marketing', label: 'Marketing', ic: 'megaphone', items: ['workflows', 'quote', 'tools'] },
+  { k: 'reporting', label: 'Reporting', ic: 'chart', items: ['dashboard', 'boards', 'reports', 'runs', 'audit'] },
+  { k: 'team', label: 'Team', ic: 'team', items: ['team', 'field', 'permits', 'service', 'compdocs', 'mydocs', 'setup', 'settings', 'platform', 'companies'] },
+];
+const NAV_PARENT = { deal: 'pipeline', workflow: 'workflows', pipelinesEdit: 'pipeline', sheet: 'jobs', customer: 'customers', lead: 'leads', estimate: 'estimates', job: 'jobs', invoice: 'invoices', photos: 'field', wo: 'field', ticket: 'service', duplicates: 'customers', proposal: 'quote' };
+const navOK = r => (ROUTES[r] || r === 'money') && routeAllowed(r);
+function navBadges() {
+  let exN = 0; try { exN = isFin() ? exceptionsOpen().length : 0; } catch (e) { exN = 0; }
+  const today = ymd(new Date());
+  return { service: (db.tickets || []).filter(t => t.status === 'new').length, tasks: (db.tasks || []).filter(t => !t.done && t.due <= today).length, schedule: db.jobs.filter(j => j.status === 'unscheduled').length, invoices: db.invoices.filter(i => invStatus(i) === 'overdue').length, leads: db.leads.filter(l => l.stage === 'new').length, permits: db.permits.filter(p => ['todo', 'rejected'].includes(p.status)).length, exceptions: exN, money: exN, runs: (db.runs || []).filter(r => r.status === 'error').length };
+}
+let navOpen = null;
+function renderNav() {
+  const route = (location.hash.slice(2).split('?')[0] || 'home').split('/')[0], active = NAV_PARENT[route] || route, B = navBadges();
+  if (!navOpen) { navOpen = {}; try { navOpen = JSON.parse(localStorage.getItem('tasquill.navOpen') || '{}') || {}; } catch (e) { navOpen = {}; } }
+  const link = (r, sub) => `<a href="#/${r}" class="${active === r ? 'active' : ''}"${active === r ? ' aria-current="page"' : ''}>${sub ? '' : `<span class="ic">${ico(NAV_ICON[r] || 'more')}</span>`}<span>${NAV_LABEL[r] || (NAV_ITEMS[r] ? NAV_ITEMS[r][2] : r)}</span>${B[r] ? `<span class="badge" aria-label="${B[r]} pending">${B[r]}</span>` : ''}</a>`;
+  const g1 = ['home', 'schedule', 'pipeline'].filter(navOK), g2 = ['customers', 'leads', 'estimates', 'jobs', 'invoices', 'pricebook'].filter(navOK);
+  const groups = NAV_GROUPS.map(g => ({ ...g, items: g.items.filter(navOK) })).filter(g => g.items.length);
+  const grp = g => { const has = g.items.includes(active), open = has || navOpen[g.k] === true || (navOpen[g.k] === undefined && !g1.length); return `<details class="nav-g${has ? ' has-active' : ''}" data-navg="${g.k}" ${open ? 'open' : ''}><summary><span class="ic">${ico(g.ic)}</span><span>${g.label}</span><span class="chev">${ico('chev')}</span></summary><div class="sub">${g.items.map(r => link(r, true)).join('')}</div></details>`; };
+  $('#nav').innerHTML = g1.map(r => link(r)).join('') + (g1.length && g2.length ? '<div class="nav-sep" role="separator"></div>' : '') + g2.map(r => link(r)).join('') + (groups.length ? '<div class="nav-sep" role="separator"></div>' : '') + groups.map(grp).join('');
+  $$('#nav .nav-g').forEach(d => { d.ontoggle = () => { navOpen[d.dataset.navg] = d.open; try { localStorage.setItem('tasquill.navOpen', JSON.stringify(navOpen)); } catch (e) { /* ignore */ } }; });
+  $('#divFilter').innerHTML = [['all', 'All'], ...divOptions()].map(([k, v]) => `<button data-div="${k}" class="${state.div === k ? 'on' : ''}" aria-pressed="${state.div === k}">${k !== 'all' ? `<span class="div-dot d-${k}"></span> ` : ''}${v}</button>`).join('');
+  const tn = $('#tasksN'); if (tn) { tn.textContent = B.tasks > 99 ? '99+' : B.tasks; tn.hidden = !B.tasks; }
+  // Mobile bottom bar: Home, Schedule, Inbox, Jobs, More
+  const tb = $('#tabbar'); if (tb) {
+    const inboxR = ['mywork', 'tasks', 'alerts'].find(navOK), un = chatUnread();
+    const tab = (r, ic, l, cnt) => r && navOK(r) ? `<a href="#/${r}" class="${active === r || (l === 'Inbox' && ['mywork', 'tasks', 'alerts', 'inbox'].includes(active)) ? 'on' : ''}">${ico(ic)}<span>${l}</span>${cnt ? `<span class="cnt">${cnt > 99 ? '99+' : cnt}</span>` : ''}</a>` : '';
+    tb.innerHTML = tab('home', 'home', 'Home') + tab('schedule', 'calendar', 'Schedule') + tab(ROUTES.inbox ? 'inbox' : inboxR, 'inbox', 'Inbox', un) + tab('jobs', 'briefcase', 'Jobs') + `<button data-tab-more aria-label="More: open the full menu">${ico('menu')}<span>More</span></button>`;
+  }
+  const fab = $('#fab'); if (fab) fab.hidden = cloud.on && ['sub'].includes(cloud.role);
+  renderChats();
+}
+
+// ── Chats panel (right): conversations from HighLevel replies, messages to send and website leads ──
+const chatState = { ch: 'all', unread: false };
+const chatOpenPref = () => { try { const v = localStorage.getItem('tasquill.chats'); return v === null ? null : v === '1'; } catch (e) { return null; } };
+const chatAllowed = () => !cloud.on || !['sub'].includes(cloud.role);
+function chatThreads() {
+  const by = {}, add = (key, m) => { (by[key] = by[key] || { key, cid: m.cid || '', name: m.name, msgs: [] }).msgs.push(m); };
+  (db.tasks || []).forEach(t => {
+    const c = t.customerId ? byId('customers', t.customerId) : null;
+    if (t.wf === 'HighLevel' && /^Reply to /.test(t.title || '')) { const nm = c ? c.name : t.title.replace(/^Reply to | \(HighLevel\)$/g, ''); add(c ? c.id : 'n:' + nm, { cid: c ? c.id : '', name: nm, ch: 'sms', inbound: true, text: t.notes || '', ts: t.createdAt, unread: !t.done, task: t.id }); }
+    else if (t.type === 'message' && c) add(c.id, { cid: c.id, name: c.name, ch: t.channel === 'email' ? 'email' : 'sms', inbound: false, text: (t.done ? 'You: ' : 'Draft: ') + (t.body || ''), ts: t.doneAt || t.createdAt, unread: false, task: t.id });
+  });
+  (db.leads || []).forEach(l => {
+    if (!/chat|web|form|book/i.test(l.source || '') || !(l.notes || l.message)) return;
+    const c = l.customerId ? byId('customers', l.customerId) : null, nm = c ? c.name : (l.name || l.title || 'Website visitor');
+    add(c ? c.id : 'l:' + l.id, { cid: c ? c.id : '', lead: l.id, name: nm, ch: 'web', inbound: true, text: l.message || l.notes, ts: l.createdAt, unread: l.stage === 'new' });
+  });
+  return Object.values(by).map(t => { t.msgs.sort((a, b) => new Date(b.ts || 0) - new Date(a.ts || 0)); t.last = t.msgs[0]; t.unread = t.msgs.filter(m => m.unread).length; return t; }).sort((a, b) => new Date(b.last.ts || 0) - new Date(a.last.ts || 0));
+}
+const chatUnread = () => { if (!chatAllowed()) return 0; try { return chatThreads().reduce((s, t) => s + (t.unread ? 1 : 0), 0); } catch (e) { return 0; } };
+const LEAD_SOURCES = [['Lead form', 'form', /form|website|web site|portal/i], ['Website chat', 'chat', /chat/i], ['Online booking', 'booking', /book/i], ['Google', 'google', /google/i], ['Reviews', 'star', /review|yelp/i], ['API leads', 'code', /api|highlevel|hubspot|zapier/i]];
+const chDate = d => { if (!d) return ''; const x = new Date(d), n = new Date(); return x.toDateString() === n.toDateString() ? x.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : x.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+function renderChats() {
+  const el = $('#chats'); if (!el || !db) return;
+  const allowed = chatAllowed(), wide = matchMedia('(min-width:1280px)').matches, pref = chatOpenPref();
+  const btn = $('#chatsBtn'); if (btn) btn.hidden = !allowed;
+  const all = allowed ? chatThreads() : [], un = all.filter(t => t.unread).length;
+  const cn = $('#chatsN'); if (cn) { cn.textContent = un > 99 ? '99+' : un; cn.hidden = !un; }
+  if (!allowed) { el.hidden = true; return; }
+  if (!chatState.touched) el.hidden = !(wide && pref !== false);
+  if (btn) btn.setAttribute('aria-expanded', el.hidden ? 'false' : 'true');
+  if (el.hidden) return;
+  const list = all.filter(t => (chatState.ch === 'all' || t.msgs.some(m => m.ch === chatState.ch)) && (!chatState.unread || t.unread));
+  const chIco = { sms: 'sms', email: 'mail', web: 'globe' };
+  const row = t => { const m = t.last, href = t.cid ? '#/customer/' + t.cid : m.lead ? '#/deal/' + m.lead : '#/tasks'; return `<a class="ch-row${t.unread ? ' unread' : ''}" href="${href}"><span class="ch-av" aria-hidden="true">${esc(initials(t.name))}</span><div class="ch-mid"><div class="ch-name">${esc(t.name)}</div><div class="ch-prev">${ico(chIco[m.ch] || 'sms')} ${esc(String(m.text || '').slice(0, 90))}</div></div><div class="ch-meta"><span>${chDate(m.ts)}</span>${t.unread ? `<span class="ch-un" aria-label="${t.unread} unread">${t.unread}</span>` : ''}</div></a>`; };
+  const src = LEAD_SOURCES.map(([l, ic, re]) => [l, ic, (db.leads || []).filter(x => re.test(srcEN(x.source))).length]);
+  el.innerHTML = `<div class="ch-h"><h2>Chats ${un ? `<span class="ch-badge" aria-label="${un} unread">${un}</span>` : ''}</h2><span style="flex:1"></span><button class="icon-btn" data-act="chatNew" aria-label="New message" title="New message">${ico('edit')}</button><button class="icon-btn" data-act="chatClose" aria-label="Close chats" title="Close">${ico('x')}</button></div>
+    <div class="ch-quick"><button class="btn sm" data-act="chatAi">${ico('sparkle')} AI assistant</button><button class="btn sm" data-act="chatSupport">${ico('help')} Support</button></div>
+    <div class="ch-filters"><select data-act-input="chatCh" aria-label="Channel">${[['all', 'All'], ['sms', 'SMS'], ['email', 'Email'], ['web', 'Web chat']].map(([k, v]) => `<option value="${k}" ${chatState.ch === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="switch"><input type="checkbox" data-act-input="chatUnread" ${chatState.unread ? 'checked' : ''}> Unread</label></div>
+    <div class="ch-list">${list.slice(0, 60).map(row).join('') || `<div class="ch-empty">${all.length ? 'No conversations match these filters.' : 'No conversations yet. Customer replies from HighLevel and messages from your website show up here.'}</div>`}</div>
+    <div class="ch-src"><h3>Lead sources</h3>${src.map(([l, ic, n]) => `<a href="#/${ROUTES.leads ? 'leads' : 'pipeline'}?source=${encodeURIComponent(l)}">${ico(ic)}<span>${l}</span><b>${n}</b></a>`).join('')}</div>`;
+}
+function chatsToggle(force) {
+  const el = $('#chats'); if (!el) return;
+  const show = force === undefined ? el.hidden : force;
+  chatState.touched = true; el.hidden = !show;
+  if (matchMedia('(min-width:1280px)').matches) { try { localStorage.setItem('tasquill.chats', show ? '1' : '0'); } catch (e) { /* ignore */ } }
+  renderChats(); if (show) { const f = $('#chats .icon-btn'); if (f) f.focus(); }
+}
+window.addEventListener('resize', () => { if (!chatState.touched) renderChats(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#chats').hidden && !matchMedia('(min-width:1280px)').matches && !$('.modal-bg')) chatsToggle(false); });
+Object.assign(INPUT, {
+  chatCh: el => { chatState.ch = el.value; renderChats(); },
+  chatUnread: el => { chatState.unread = el.checked; renderChats(); },
+});
+Object.assign(ACT, {
+  chatClose: () => chatsToggle(false),
+  chatNew: () => {
+    const cs = custOptions();
+    modal({ title: 'New message', body: `<div class="form"><label class="f full">Customer<select class="inp" id="cmC"><option value="">Choose a customer…</option>${cs.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+      <label class="f">Channel<select class="inp" id="cmCh"><option value="sms">SMS</option><option value="email">Email</option></select></label><label class="f" id="cmSubjW" hidden>Subject<input class="inp" id="cmSubj"></label>
+      <label class="f full">Message<textarea class="inp" id="cmT" rows="4"></textarea></label></div><p class="small muted">${ghlOn() ? 'Sent now through HighLevel.' : 'HighLevel isn’t connected, so the message is saved as a task to send.'}</p>`,
+      foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="cmGo">Send</button>',
+      onMount(bg, close) {
+        $('#cmCh', bg).onchange = () => { $('#cmSubjW', bg).hidden = $('#cmCh', bg).value !== 'email'; };
+        $('#cmGo', bg).onclick = async () => {
+          const c = byId('customers', $('#cmC', bg).value), ch = $('#cmCh', bg).value, text = $('#cmT', bg).value.trim();
+          if (!c || !text) { toast('Choose a customer and write a message'); return; }
+          const t = { id: uid(), type: 'message', channel: ch, body: text, title: `${ch === 'email' ? 'Send email' : 'Send SMS'} to ${c.name}`, due: ymd(new Date()), assignee: cloud.techId || '', done: false, customerId: c.id, link: { kind: 'customer', id: c.id }, wf: 'Chats', createdAt: iso(new Date()) };
+          if (ghlOn()) { try { $('#cmGo', bg).disabled = true; await ghlSend(c, ch === 'email' ? 'Email' : 'SMS', text, $('#cmSubj', bg).value); t.done = true; t.doneAt = iso(new Date()); } catch (er) { $('#cmGo', bg).disabled = false; toast(er.message); return; } }
+          db.tasks.unshift(t); save(); close(); render(); toast(t.done ? 'Message sent' : 'Saved to Tasks');
+        };
+      } });
+  },
+  chatAi: () => {
+    const js = db.jobs.filter(j => j.status !== 'cancelled').slice(0, 300);
+    modal({ title: 'AI assistant', body: `<p class="small muted">The assistant works on one job at a time: it summarizes the file, reads documents and drafts customer messages for you to review.</p><label class="f">Job<select class="inp" id="aiJ">${js.map(j => `<option value="${j.id}">${esc(j.number)} · ${esc(cust(j.customerId).name)} · ${esc(j.title || '')}</option>`).join('')}</select></label>`,
+      foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="aiGo" ${js.length ? '' : 'disabled'}>Open assistant</button>`,
+      onMount(bg, close) { $('#aiGo', bg).onclick = () => { const j = byId('jobs', $('#aiJ', bg).value); close(); if (j) aiModal(j, 'draft'); }; } });
+  },
+  chatSupport: () => modal({ title: 'Support', body: `<p>Need help with Tasquill? Write to us and include what you were doing and a screenshot if you can.</p><div class="row"><a class="btn primary" href="mailto:support@tasquill.com?subject=${encodeURIComponent('Tasquill help — ' + (db.settings.company || ''))}">${ico('mail')} Email support</a></div><p class="small muted mt">Press <kbd>Ctrl K</kbd> anywhere to search customers, jobs and invoices.</p>`, foot: '<button class="btn" data-dismiss>Close</button>' }),
+});
+
+hydrateIcons();
 boot();
 })();

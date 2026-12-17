@@ -18,7 +18,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   await p.reload(); await p.waitForFunction(() => localStorage.getItem('opsboss.v1'), null, { timeout: 30000 }); await p.waitForTimeout(700);
   // Today
   const t0 = Date.now(); await p.evaluate(() => location.hash = '#/home'); await p.waitForSelector('.td-row'); const ms = Date.now() - t0;
-  ok(/Today/.test(await p.textContent('#nav')) && !/Inbox/.test(await p.textContent('#nav > a:nth-child(2)')), 'menu says Today; Inbox no longer in the main menu');
+  ok(/Home/.test(await p.textContent('#nav > a:nth-child(1)')) && /Inbox/.test(await p.textContent('#nav .nav-g summary')), 'menu starts with Home; Inbox is a collapsible group');
   const first = await p.textContent('.td-group .td-row');
   ok(/Overdue & urgent/.test(await p.textContent('.td-group .card-h')), 'urgent section comes first');
   const leadRow = await p.$('.td-row[data-td="lnew:tl1"]');

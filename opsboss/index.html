@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tasquill</title>
 <meta name="description" content="Tasquill — CRM and operations management for Solar, Roofing and HVAC companies.">
-<meta name="theme-color" content="#0b1220">
+<meta name="theme-color" content="#6d4ae8">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -21,38 +21,52 @@
 </head>
 <body>
 <div id="app">
-  <aside class="sidebar" id="sidebar">
+  <aside class="sidebar" id="sidebar" aria-label="Main menu">
     <div class="brand">
       <div class="logo"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><path d="M51 9C36 11 24 21 20 37l-2 8 8-2c15-4 24-16 25-34z" fill="#fff"/><path d="M48 12 21 43" stroke="#6d4ae6" stroke-width="2.4" stroke-linecap="round"/><path d="M30 24l6 1M26 30l6 1M36 19l5 0.5" stroke="#6d4ae6" stroke-width="2" stroke-linecap="round"/><path d="M19 45l-5 6" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="47" cy="49" r="6.5" fill="#fbbf24"/></svg></div>
       <div><div class="brand-name">Tasquill</div><div class="brand-sub">Solar · Roofing · HVAC</div></div>
     </div>
+    <div class="create-wrap">
+      <button class="create-btn" id="newBtn" aria-haspopup="menu" aria-expanded="false"><span data-ico="plus"></span> Create</button>
+      <div class="dropdown" id="newMenu" role="menu">
+        <button data-new="customer" role="menuitem"><span data-ico="users"></span>Customer</button>
+        <button data-new="lead" role="menuitem"><span data-ico="userPlus"></span>Lead</button>
+        <button data-new="estimate" role="menuitem"><span data-ico="file"></span>Estimate</button>
+        <button data-new="job" role="menuitem"><span data-ico="briefcase"></span>Job</button>
+        <button data-new="invoice" role="menuitem"><span data-ico="receipt"></span>Invoice</button>
+      </div>
+    </div>
     <nav id="nav"></nav>
     <div class="sidebar-foot">
-      <button class="btn primary sm full" id="installBtn" hidden style="margin-bottom:8px">📲 Install app</button>
+      <button class="btn primary sm full" id="installBtn" hidden style="margin-bottom:8px">Install app</button>
       <div id="userBox"></div>
-      <button class="btn ghost sm full" id="themeBtn">◐ Theme</button>
     </div>
   </aside>
   <div class="main">
     <header class="topbar">
-      <button class="icon-btn mobile-only" id="menuBtn" aria-label="Menu">☰</button>
-      <button class="search" id="searchBtn"><span>⌕</span> Search customers, jobs, invoices… <kbd>Ctrl K</kbd></button>
+      <button class="icon-btn mobile-only" id="menuBtn" aria-label="Open menu"><span data-ico="menu"></span></button>
+      <a class="logo mlogo" href="#/home" aria-label="Tasquill home"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><path d="M51 9C36 11 24 21 20 37l-2 8 8-2c15-4 24-16 25-34z" fill="#fff"/><path d="M48 12 21 43" stroke="#6d4ae6" stroke-width="2.4" stroke-linecap="round"/><path d="M30 24l6 1M26 30l6 1M36 19l5 0.5" stroke="#6d4ae6" stroke-width="2" stroke-linecap="round"/><path d="M19 45l-5 6" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="47" cy="49" r="6.5" fill="#fbbf24"/></svg></a>
+      <button class="search" id="searchBtn" aria-label="Search customers, jobs, invoices"><span data-ico="search"></span><span class="lbl">Search customers, jobs, invoices</span> <kbd>Ctrl K</kbd></button>
       <div class="division-filter" id="divFilter"></div>
-      <a class="icon-btn bell" id="bellBtn" href="#/alerts" aria-label="Alerts" title="Alerts">🔔<span class="bell-n" id="bellN" hidden></span></a>
-      <span class="sync" id="syncStatus" title="Sync status"></span>
-      <div class="new-wrap">
-        <button class="btn primary" id="newBtn">＋ New</button>
-        <div class="dropdown" id="newMenu">
-          <button data-new="lead">Lead</button>
-          <button data-new="customer">Customer</button>
-          <button data-new="estimate">Estimate</button>
-          <button data-new="job">Job</button>
-          <button data-new="invoice">Invoice</button>
-        </div>
+      <div class="top-right">
+        <span class="sync" id="syncStatus" title="Sync status"></span>
+        <a class="icon-btn" id="tasksBtn" href="#/tasks" aria-label="Tasks" title="Tasks"><span data-ico="checkSquare"></span><span class="cnt" id="tasksN" hidden></span></a>
+        <a class="icon-btn bell" id="bellBtn" href="#/alerts" aria-label="Notifications" title="Notifications"><span data-ico="bell"></span><span class="bell-n" id="bellN" hidden></span></a>
+        <button class="icon-btn" id="chatsBtn" aria-label="Open chats" title="Chats" aria-controls="chats"><span data-ico="chat"></span><span class="cnt" id="chatsN" hidden></span></button>
       </div>
     </header>
     <main id="view" tabindex="-1"></main>
   </div>
+  <aside class="chats" id="chats" aria-label="Chats" hidden></aside>
+</div>
+<nav class="tabbar" id="tabbar" aria-label="Main"></nav>
+<button class="fab" id="fab" aria-label="Create" aria-haspopup="menu"><span data-ico="plus"></span></button>
+<div class="dropdown fab-menu" id="fabMenu" role="menu">
+  <button data-new="customer" role="menuitem"><span data-ico="users"></span>Customer</button>
+  <button data-new="lead" role="menuitem"><span data-ico="userPlus"></span>Lead</button>
+  <button data-new="estimate" role="menuitem"><span data-ico="file"></span>Estimate</button>
+  <button data-new="job" role="menuitem"><span data-ico="briefcase"></span>Job</button>
+  <button data-new="invoice" role="menuitem"><span data-ico="receipt"></span>Invoice</button>
 </div>
 <div id="auth" hidden></div>
 <div id="modalRoot"></div>
