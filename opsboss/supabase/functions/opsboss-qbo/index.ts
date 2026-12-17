@@ -26,19 +26,23 @@ const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 type Rec = Record<string, any>;
 
-async function getCfg(): Promise<Rec> {
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?key=eq.qbo&select=value`, { headers: H });
+// Cada empresa conecta su propia cuenta de QuickBooks: la configuración vive en opsboss_integrations (company_id, "qbo").
+async function getCfg(cid: string): Promise<Rec> {
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?company_id=eq.${cid}&key=eq.qbo&select=value`, { headers: H });
   const [row] = r.ok ? await r.json() : [];
-  return row?.value ?? {};
+  return { ...(row?.value ?? {}), _cid: cid };
 }
 async function setCfg(v: Rec) {
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ key: 'qbo', value: v, updated_at: new Date().toISOString() }]) });
+  const { _cid, ...value } = v;
+  if (!_cid) throw new Error('no company');
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?on_conflict=company_id,key`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ company_id: _cid, key: 'qbo', value, updated_at: new Date().toISOString() }]) });
   if (!r.ok) throw new Error('db ' + r.status);
 }
-async function memberRole(auth: string | null) {
+async function whoami(auth: string | null) {
   if (!auth?.startsWith('Bearer ')) return null;
-  const r = await fetch(`${SB_URL}/rest/v1/rpc/opsboss_claim`, { method: 'POST', headers: { apikey: SB_ANON, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
-  return r.ok ? await r.json() : null;
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/opsboss_my_access`, { method: 'POST', headers: { apikey: SB_ANON, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
+  const a = r.ok ? await r.json() : null;
+  return a?.role && a?.company?.id ? { role: a.role as string, cid: a.company.id as string } : null;
 }
 async function token(body: Record<string, string>) {
   const r = await fetch('https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', { method: 'POST', headers: { Authorization: 'Basic ' + btoa(`${CID}:${CSECRET}`), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams(body) });
@@ -84,7 +88,7 @@ const ENTITIES: [string, string, (x: Rec) => Rec][] = [
 async function pull(cfg: Rec, since: string) {
   const exist = new Map<string, Rec>();
   for (let from = 0; ; from += 1000) {
-    const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?coll=eq.ledger&select=id,data&order=id&offset=${from}&limit=1000`, { headers: H });
+    const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?company_id=eq.${cfg._cid}&coll=eq.ledger&select=id,data&order=id&offset=${from}&limit=1000`, { headers: H });
     const part = r.ok ? await r.json() : [];
     part.forEach((x: Rec) => exist.set(x.id, x.data));
     if (part.length < 1000) break;
@@ -111,14 +115,14 @@ async function pull(cfg: Rec, since: string) {
     }
   }
   for (let i = 0; i < out.length; i += 500) {
-    const r = await fetch(`${SB_URL}/rest/v1/opsboss_records`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(out.slice(i, i + 500)) });
+    const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?on_conflict=company_id,coll,id`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(out.slice(i, i + 500).map((x) => ({ ...x, company_id: cfg._cid }))) });
     if (!r.ok) throw new Error('db ' + r.status + ' ' + (await r.text()));
   }
   return { created, updated, unchanged: same, counts };
 }
 
-async function logRun(run: Rec) {
-  await fetch(`${SB_URL}/rest/v1/opsboss_records`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ coll: 'runs', id: run.id, data: run }]) }).catch(() => {});
+async function logRun(cid: string, run: Rec) {
+  await fetch(`${SB_URL}/rest/v1/opsboss_records?on_conflict=company_id,coll,id`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ company_id: cid, coll: 'runs', id: run.id, data: run }]) }).catch(() => {});
 }
 
 Deno.serve(async (req) => {
@@ -129,10 +133,16 @@ Deno.serve(async (req) => {
   if (req.method === 'GET') {
     const back = (q: string) => Response.redirect(`${APP_URL}#/accounting?qbo=${q}`, 302);
     try {
-      const cfg = await getCfg();
-      if (!url.searchParams.get('code') || !cfg.state || url.searchParams.get('state') !== cfg.state || Date.now() > (cfg.stateExp || 0)) return back('bad_state');
+      // La empresa se encuentra por el "state" que se guardó al iniciar la conexión.
+      const st = url.searchParams.get('state') ?? '';
+      if (!/^[0-9a-f-]{36}$/.test(st)) return back('bad_state');
+      const sr = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?key=eq.qbo&value->>state=eq.${st}&select=company_id`, { headers: H });
+      const [hit] = sr.ok ? await sr.json() : [];
+      if (!hit) return back('bad_state');
+      const cfg = await getCfg(hit.company_id);
+      if (!url.searchParams.get('code') || !cfg.state || st !== cfg.state || Date.now() > (cfg.stateExp || 0)) return back('bad_state');
       const t = await token({ grant_type: 'authorization_code', code: url.searchParams.get('code')!, redirect_uri: REDIRECT });
-      const v: Rec = { realmId: url.searchParams.get('realmId'), access: t.access_token, accessExp: Date.now() + t.expires_in * 1000, refresh: t.refresh_token, refreshExp: Date.now() + (t.x_refresh_token_expires_in || 0) * 1000, env: ENV, connectedAt: new Date().toISOString(), lastSync: cfg.lastSync || null };
+      const v: Rec = { _cid: cfg._cid, realmId: url.searchParams.get('realmId'), access: t.access_token, accessExp: Date.now() + t.expires_in * 1000, refresh: t.refresh_token, refreshExp: Date.now() + (t.x_refresh_token_expires_in || 0) * 1000, env: ENV, connectedAt: new Date().toISOString(), lastSync: cfg.lastSync || null };
       try { const ci = await qb(v, `/companyinfo/${v.realmId}`); v.companyName = ci.CompanyInfo?.CompanyName || ''; } catch { /* nombre opcional */ }
       await setCfg(v);
       return back('connected');
@@ -141,10 +151,11 @@ Deno.serve(async (req) => {
 
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   try {
-    const role = await memberRole(req.headers.get('Authorization'));
-    if (!role) return json({ error: 'unauthorized' }, 401);
+    const me = await whoami(req.headers.get('Authorization'));
+    if (!me) return json({ error: 'unauthorized' }, 401);
+    const role = me.role;
     const { action, ...p } = await req.json().catch(() => ({}));
-    const cfg = await getCfg();
+    const cfg = await getCfg(me.cid);
     if (action === 'status') return json({ configured: !!(CID && CSECRET), env: ENV, connected: !!cfg.refresh, companyName: cfg.companyName || '', realmId: cfg.realmId || '', lastSync: cfg.lastSync || null, connectedAt: cfg.connectedAt || null, refreshExpires: cfg.refreshExp || null, redirectUri: REDIRECT, lastResult: cfg.lastResult || null });
     if (!['owner', 'admin', 'finance'].includes(role)) return json({ error: 'forbidden' }, 403);
     if (!CID || !CSECRET) return json({ error: 'not_configured', message: 'Add QBO_CLIENT_ID and QBO_CLIENT_SECRET to the Supabase Edge Function secrets.' }, 400);
@@ -157,7 +168,7 @@ Deno.serve(async (req) => {
     }
     if (action === 'disconnect') {
       if (cfg.refresh) await fetch('https://developer.api.intuit.com/v2/oauth2/tokens/revoke', { method: 'POST', headers: { Authorization: 'Basic ' + btoa(`${CID}:${CSECRET}`), 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ token: cfg.refresh }) }).catch(() => {});
-      await setCfg({ lastSync: cfg.lastSync || null });
+      await setCfg({ _cid: me.cid, lastSync: cfg.lastSync || null });
       return json({ ok: true });
     }
     if (action === 'pull') {
@@ -167,13 +178,13 @@ Deno.serve(async (req) => {
       const run: Rec = { id: 'qbo-' + started.replace(/\D/g, '').slice(0, 14), kind: 'qbo.pull', system: 'QuickBooks', ts: started, status: 'ok', attempts: 1, retry: { action: 'pull', since } };
       try {
         const r = await pull(cfg, since);
-        const fresh = await getCfg();
+        const fresh = await getCfg(me.cid);
         await setCfg({ ...fresh, lastSync: started, lastResult: r });
         run.detail = `Imported from QuickBooks since ${since}: ${r.created} new, ${r.updated} updated, ${r.unchanged} unchanged`;
-        await logRun(run);
+        await logRun(me.cid, run);
         return json({ ok: true, since, ...r });
       } catch (e) {
-        run.status = 'error'; run.detail = (e as Error).message.slice(0, 500); await logRun(run);
+        run.status = 'error'; run.detail = (e as Error).message.slice(0, 500); await logRun(me.cid, run);
         throw e;
       }
     }

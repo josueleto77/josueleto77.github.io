@@ -1,7 +1,7 @@
 // Tasquill — puente con HighLevel (LeadConnector API v2) para miembros del equipo.
 // Acciones: status, link (buscar/crear contacto), history (mensajes y llamadas), send (SMS o email),
 // sources (formularios y calendarios, para verificar el mapeo de fuentes).
-// Autenticación: la sesión del usuario de Tasquill; se verifica que sea miembro con opsboss_claim().
+// Autenticación: la sesión del usuario de Tasquill; se verifica que sea miembro con opsboss_my_access() y se usa la cuenta de HighLevel de su empresa.
 // El token de HighLevel vive en la tabla opsboss_integrations (solo la lee el service role).
 
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -16,14 +16,14 @@ const cors = {
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-async function memberRole(auth: string | null) {
+async function whoami(auth: string | null) {
   if (!auth?.startsWith('Bearer ')) return null;
-  const r = await fetch(`${SB_URL}/rest/v1/rpc/opsboss_claim`, { method: 'POST', headers: { apikey: SB_ANON, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
-  if (!r.ok) return null;
-  return await r.json();
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/opsboss_my_access`, { method: 'POST', headers: { apikey: SB_ANON, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
+  const a = r.ok ? await r.json() : null;
+  return a?.role && a?.company?.id ? { role: a.role as string, cid: a.company.id as string } : null;
 }
-async function config() {
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?key=eq.ghl&select=value`, { headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}` } });
+async function config(cid: string) {
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?company_id=eq.${cid}&key=eq.ghl&select=value`, { headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}` } });
   const [row] = r.ok ? await r.json() : [];
   return row?.value ?? {};
 }
@@ -38,9 +38,9 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   try {
-    const role = await memberRole(req.headers.get('Authorization'));
-    if (!role || role === 'sub') return json({ error: 'unauthorized' }, 401); // subcontractors don't message customers
-    const cfg = await config();
+    const me = await whoami(req.headers.get('Authorization'));
+    if (!me || me.role === 'sub') return json({ error: 'unauthorized' }, 401); // subcontractors don't message customers
+    const cfg = await config(me.cid);
     if (!cfg.token || !cfg.locationId) return json({ error: 'not_configured' }, 400);
     const L = cfg.locationId;
     const ghl = async (path: string, init: RequestInit = {}) => {

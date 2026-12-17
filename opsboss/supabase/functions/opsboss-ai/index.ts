@@ -38,36 +38,37 @@ const EXTRA_FIELDS: Record<string, string[][]> = {
   vendor_bill: [['bill.vendor', 'Vendor'], ['bill.number', 'Bill #'], ['bill.date', 'Date (YYYY-MM-DD)'], ['bill.total', 'Total ($)'], ['bill.category', 'Cost category']],
 };
 
-async function rows(coll: string, filter = '') {
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?coll=eq.${coll}${filter}&select=data`, { headers: H });
+async function rows(co: string, coll: string, filter = '') {
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_records?company_id=eq.${co}&coll=eq.${coll}${filter}&select=data`, { headers: H });
   return r.ok ? (await r.json()).map((x: { data: Rec }) => x.data) : [];
 }
-async function memberRole(auth: string | null) {
+async function whoami(auth: string | null) {
   if (!auth?.startsWith('Bearer ')) return null;
-  const r = await fetch(`${SB_URL}/rest/v1/rpc/opsboss_claim`, { method: 'POST', headers: { apikey: SB_ANON, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
-  return r.ok ? await r.json() : null;
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/opsboss_my_access`, { method: 'POST', headers: { apikey: SB_ANON, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
+  const a = r.ok ? await r.json() : null;
+  return a?.role && a?.company?.id ? { role: a.role as string, co: a.company.id as string } : null;
 }
 function emailFromJwt(auth: string) {
   try { const p = JSON.parse(atob(auth.split(' ')[1].split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return String(p.email || '').toLowerCase(); } catch { return ''; }
 }
-async function logRun(run: Rec) {
-  await fetch(`${SB_URL}/rest/v1/opsboss_records`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ coll: 'runs', id: run.id, data: run }]) }).catch(() => {});
+async function logRun(co: string, run: Rec) {
+  await fetch(`${SB_URL}/rest/v1/opsboss_records?on_conflict=company_id,coll,id`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ company_id: co, coll: 'runs', id: run.id, data: run }]) }).catch(() => {});
 }
 
 // Contexto mínimo del proyecto, armado en el servidor según el rol.
-async function projectContext(jobId: string, role: string) {
-  const [job] = await rows('jobs', `&id=eq.${encodeURIComponent(jobId)}`);
+async function projectContext(co: string, jobId: string, role: string) {
+  const [job] = await rows(co, 'jobs', `&id=eq.${encodeURIComponent(jobId)}`);
   if (!job) return null;
-  const [cust] = await rows('customers', `&id=eq.${encodeURIComponent(job.customerId || '')}`);
+  const [cust] = await rows(co, 'customers', `&id=eq.${encodeURIComponent(job.customerId || '')}`);
   const money = MONEY_ROLES.includes(role);
   const f = job.fin || {};
   const [permits, invoices, tasks, tickets, bills, pos] = await Promise.all([
-    rows('permits', `&data->>jobId=eq.${encodeURIComponent(jobId)}`),
-    money ? rows('invoices', `&data->>jobId=eq.${encodeURIComponent(jobId)}`) : Promise.resolve([]),
-    rows('tasks', `&data->link->>id=eq.${encodeURIComponent(jobId)}`),
-    rows('tickets', `&data->>customerId=eq.${encodeURIComponent(job.customerId || '')}`),
-    money ? rows('bills') : Promise.resolve([]),
-    money ? rows('pos', `&data->>projectId=eq.${encodeURIComponent(jobId)}`) : Promise.resolve([]),
+    rows(co, 'permits', `&data->>jobId=eq.${encodeURIComponent(jobId)}`),
+    money ? rows(co, 'invoices', `&data->>jobId=eq.${encodeURIComponent(jobId)}`) : Promise.resolve([]),
+    rows(co, 'tasks', `&data->link->>id=eq.${encodeURIComponent(jobId)}`),
+    rows(co, 'tickets', `&data->>customerId=eq.${encodeURIComponent(job.customerId || '')}`),
+    money ? rows(co, 'bills') : Promise.resolve([]),
+    money ? rows(co, 'pos', `&data->>projectId=eq.${encodeURIComponent(jobId)}`) : Promise.resolve([]),
   ]);
   const stage = job.ops?.stage || '';
   const openStageTasks = ((job.ops?.tasks || {})[stage] || []).filter((t: Rec) => !t.done).map((t: Rec) => t.t);
@@ -109,7 +110,7 @@ async function projectContext(jobId: string, role: string) {
   return { job, ctx };
 }
 
-const SYSTEM = (company: string) => `You are the operations assistant inside Tasquill for ${company || 'Nexis Power'}, a solar, battery, HVAC/heat pump and roofing contractor in Massachusetts.
+const SYSTEM = (company: string) => `You are the operations assistant inside Tasquill for ${company || 'the company'}, a home-services contractor (solar, batteries, HVAC/heat pumps, roofing).
 You prepare drafts for the team; a person reviews and decides. Rules:
 - Use only the facts in the data you are given. If something is unknown or missing, say so plainly instead of guessing.
 - Never commit to prices, scope changes, discounts, payments, dates or promises to the customer. When a next step involves any of these, mark it as needing approval.
@@ -165,15 +166,16 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   const auth = req.headers.get('Authorization');
-  const role = await memberRole(auth);
-  if (!role || role === 'sub') return json({ error: 'unauthorized' }, 401);
+  const me = await whoami(auth);
+  if (!me || me.role === 'sub') return json({ error: 'unauthorized' }, 401);
+  const role = me.role, co = me.co;
   if (!API_KEY) return json({ error: 'not_configured', message: 'Add the ANTHROPIC_API_KEY secret in Supabase → Edge Functions → Secrets.' }, 400);
-  const [settings] = await rows('settings', '&id=eq.main');
+  const [settings] = await rows(co, 'settings', '&id=eq.main');
   if (!settings?.aiEnabled) return json({ error: 'disabled', message: 'An admin must turn on the AI assistant in Settings.' }, 400);
   const email = emailFromJwt(auth!);
   // Límite simple de uso por persona: 40 solicitudes por hora.
   const since = new Date(Date.now() - 3600_000).toISOString();
-  const recent = await rows('runs', `&data->>by=eq.${encodeURIComponent(email)}&data->>system=eq.Claude&data->>ts=gte.${since}`);
+  const recent = await rows(co, 'runs', `&data->>by=eq.${encodeURIComponent(email)}&data->>system=eq.Claude&data->>ts=gte.${since}`);
   if (recent.length >= 40) return json({ error: 'rate_limited', message: 'AI limit reached for this hour. Try again later.' }, 429);
 
   let body: Rec = {};
@@ -189,9 +191,9 @@ Deno.serve(async (req) => {
     const signals = cleanSignals(body.signals);
     const who = String(body.role || role);
     schema = BRIEF_SCHEMA; effort = 'low';
-    content = [{ type: 'text', text: `<today>${new Date().toISOString().slice(0, 10)}</today>\n<user_role>${who}</user_role>\n<signals>\n${JSON.stringify(signals, null, 1)}\n</signals>\n\nWrite this person's morning briefing. headline: one sentence on the most important thing today. summary: two or three sentences. priorities: the 3-8 signals that matter most for this role today, most important first, using each signal's exact signal_id; title short, why one sentence from the facts, action the concrete next step. drafts: a short friendly follow-up text (SMS under 300 characters, no links) only for signals with customer_message_ok=true where reaching out today makes sense, addressed by first name, in the signal's language (en default, es = Spanish, pt = Portuguese), signed "${settings.company || 'Nexis Power'}". Never promise prices, discounts, dates or terms that are not in the data. Use only the signals given.` }];
+    content = [{ type: 'text', text: `<today>${new Date().toISOString().slice(0, 10)}</today>\n<user_role>${who}</user_role>\n<signals>\n${JSON.stringify(signals, null, 1)}\n</signals>\n\nWrite this person's morning briefing. headline: one sentence on the most important thing today. summary: two or three sentences. priorities: the 3-8 signals that matter most for this role today, most important first, using each signal's exact signal_id; title short, why one sentence from the facts, action the concrete next step. drafts: a short friendly follow-up text (SMS under 300 characters, no links) only for signals with customer_message_ok=true where reaching out today makes sense, addressed by first name, in the signal's language (en default, es = Spanish, pt = Portuguese), signed "${settings.company || 'the team'}". Never promise prices, discounts, dates or terms that are not in the data. Use only the signals given.` }];
   } else {
-  const pc = jobId ? await projectContext(String(jobId), role) : null;
+  const pc = jobId ? await projectContext(co, String(jobId), role) : null;
   if (!pc) return json({ error: 'not_found' }, 404);
   job = pc.job; ctx = pc.ctx;
   }
@@ -215,7 +217,7 @@ Deno.serve(async (req) => {
     const kind = DRAFT_KINDS[body.kind] ? String(body.kind) : 'status_update';
     const lang = String(body.lang || ctx.customer.language || 'en');
     schema = DRAFT_SCHEMA;
-    content = [{ type: 'text', text: `${data}\n\nWrite ${DRAFT_KINDS[kind]} to ${ctx.customer.first_name}, in ${lang === 'es' ? 'Spanish' : lang === 'pt' ? 'Portuguese' : 'English'}.${kind === 'custom' ? `\nStaff instruction: ${String(body.instruction || '').slice(0, 1000)}` : ''}\nGive a short SMS (under 320 characters, no links) and a slightly longer email (plain text, signed "${settings.company || 'Nexis Power'} team"). Do not state prices, dates, discounts or commitments that are not explicitly in the data; if the message would need one, leave a clear placeholder like [confirm date] and list it in needs_approval. notes_for_staff: anything the sender should check first.` }];
+    content = [{ type: 'text', text: `${data}\n\nWrite ${DRAFT_KINDS[kind]} to ${ctx.customer.first_name}, in ${lang === 'es' ? 'Spanish' : lang === 'pt' ? 'Portuguese' : 'English'}.${kind === 'custom' ? `\nStaff instruction: ${String(body.instruction || '').slice(0, 1000)}` : ''}\nGive a short SMS (under 320 characters, no links) and a slightly longer email (plain text, signed "${settings.company || 'The'} team"). Do not state prices, dates, discounts or commitments that are not explicitly in the data; if the message would need one, leave a clear placeholder like [confirm date] and list it in needs_approval. notes_for_staff: anything the sender should check first.` }];
   }
 
   const started = new Date().toISOString();
@@ -232,16 +234,16 @@ Deno.serve(async (req) => {
     });
     run.detail = `${action} · ${job.number} · ${response.usage.input_tokens} in / ${response.usage.output_tokens} out tokens · ${response.model}`;
     if (response.stop_reason === 'refusal') {
-      run.status = 'warning'; run.detail += ' · declined'; await logRun(run);
+      run.status = 'warning'; run.detail += ' · declined'; await logRun(co, run);
       return json({ error: 'refused', message: 'The AI declined this request. Try rephrasing or do it manually.' }, 422);
     }
     if (response.stop_reason === 'max_tokens') {
-      run.status = 'error'; run.detail += ' · output cut off'; await logRun(run);
+      run.status = 'error'; run.detail += ' · output cut off'; await logRun(co, run);
       return json({ error: 'too_long', message: 'The answer was too long. Try a shorter document.' }, 422);
     }
     const text = response.content.filter((b) => b.type === 'text').map((b) => (b as Anthropic.Beta.Messages.BetaTextBlock).text).join('');
     let result: Rec;
-    try { result = JSON.parse(text); } catch { run.status = 'error'; run.detail += ' · unreadable answer'; await logRun(run); return json({ error: 'parse', message: 'The AI answer could not be read. Try again.' }, 502); }
+    try { result = JSON.parse(text); } catch { run.status = 'error'; run.detail += ' · unreadable answer'; await logRun(co, run); return json({ error: 'parse', message: 'The AI answer could not be read. Try again.' }, 502); }
     if (action === 'briefing') {
       const ids = new Set(cleanSignals(body.signals).map((x) => x.signal_id));
       result.priorities = (result.priorities || []).filter((x: Rec) => ids.has(x.signal_id));
@@ -251,7 +253,7 @@ Deno.serve(async (req) => {
       const allowed = new Map([...(SPEC_FIELDS[job.division] || []), ...(EXTRA_FIELDS[String(body.kind)] || [])].map(([k, l]) => [k, l]));
       result.fields = (result.fields || []).filter((x: Rec) => allowed.has(x.key)).map((x: Rec) => ({ ...x, label: allowed.get(x.key) }));
     }
-    await logRun(run);
+    await logRun(co, run);
     return json({ ok: true, action, jobId, model: response.model, generatedAt: started, result });
   } catch (e) {
     run.status = 'error';
@@ -259,7 +261,7 @@ Deno.serve(async (req) => {
     else if (e instanceof Anthropic.AuthenticationError) run.detail = 'Invalid ANTHROPIC_API_KEY';
     else if (e instanceof Anthropic.APIError) run.detail = `Claude API error ${e.status}`;
     else run.detail = (e as Error).message.slice(0, 300);
-    await logRun(run);
+    await logRun(co, run);
     return json({ error: 'ai', message: run.detail }, 502);
   }
 });
