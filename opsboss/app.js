@@ -1771,7 +1771,7 @@ ROUTES['job:after'] = async id => {
 const canEditSettings = () => !cloud.on || ['owner', 'admin', 'finance'].includes(cloud.role);
 ROUTES['settings:after'] = async () => {
   hubspotStatus(); gcalStatus(); keysLoad(); planReturn();
-  { const q = new URLSearchParams(location.hash.split('?')[1] || ''); if (q.get('gcal')) { const okc = q.get('gcal') === 'connected'; toast(okc ? 'Google Calendar connected ✓ — copying your projects' : 'Google Calendar: ' + q.get('gcal')); history.replaceState(null, '', location.pathname + location.search + '#/settings'); if (okc) { gcalState = null; gcalSoon(500); setTimeout(() => gcalStatus(true), 6000); } } }
+  gcalReturn();
   if (!canEditSettings()) { $$('#view [data-act-input]').forEach(el => { if (el.dataset.actInput !== 'memberRole') el.disabled = true; }); const h = $('#view .page-head'); if (h && !$('#roNote')) h.insertAdjacentHTML('afterend', `<div class="auth-msg mb" id="roNote">Settings are read-only for your role (${esc(ROLE_LABEL[cloud.role] || cloud.role)}). Owner, admin and finance can change them.</div>`); }
   const box = $('#acl'); if (!box) return;
   if (cloud.aclAt && Date.now() - cloud.aclAt < 15000 && cloud.aclHtml && !cloud.aclForce) { box.innerHTML = cloud.aclHtml; const f0 = $('#inviteForm'); if (f0) f0.onsubmit = async ev => { ev.preventDefault(); await inviteLinkModal(f0.email.value.trim().toLowerCase(), f0.role.value, f0.name.value.trim()); }; return; }
@@ -4692,11 +4692,11 @@ async function gcalStatus(force) {
     $('#gcPill').className = 'pill ' + (s.connected ? 'ok' : ''); $('#gcPill').textContent = s.connected ? 'Connected' : 'Not connected';
     const when = s.lastSync ? ` · last sync ${new Date(s.lastSync).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '';
     box.innerHTML = !s.configured
-      ? `<p class="small">Google Calendar isn’t set up yet. ${canAdmin() ? 'Add the <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> secrets in Supabase → Edge Functions → Secrets (see the README).' : 'Ask an admin to set it up.'}</p>`
+      ? `<p class="small">Google Calendar connection isn’t switched on yet. ${cloud.platform ? 'Platform admin: create the Google OAuth client once and save <code>GOOGLE_CLIENT_ID</code> / <code>GOOGLE_CLIENT_SECRET</code> in Supabase → Edge Functions → Secrets. After that every company and user connects with one click.' : 'Tasquill is turning it on — the Connect button will appear here.'}</p>`
       : `${s.connected
         ? `<p class="small">Connected as <b>${esc(s.googleEmail)}</b>. Projects and visits assigned to you are copied to your Google Calendar and kept up to date${when}.</p>${s.lastError ? `<div class="auth-msg bad small">Last sync error: ${esc(s.lastError)}</div>` : ''}<div class="row mt" style="gap:8px"><button class="btn sm" data-act="gcalSync">↻ Sync now</button><button class="btn sm ghost danger" data-act="gcalDisconnect">Disconnect</button></div>`
         : `<p class="small">Connect your Google account to get your assigned projects and visits in your Google Calendar (with phone notifications), and to show when you’re busy in the schedule.</p><button class="btn primary" data-act="gcalConnect">Connect Google Calendar</button>`}
-        ${cloud.techId ? '' : `<p class="small muted mt">Your login isn’t linked to a Team profile yet${canAdmin() ? ' — add your email as “Login email” in Team' : ' — ask an admin to add your email in Team'}; until then nothing is copied to your calendar.</p>`}
+        ${cloud.techId || s.linked ? '' : `<p class="small muted mt">Your login isn’t linked to a Team profile yet${canAdmin() ? ' — add your email as “Login email” in Team' : ' — ask an admin to add your email in Team'}; until then nothing is copied to your calendar.</p>`}
         ${s.team ? `<div class="mt"><div class="small b">Team</div>${s.team.map(m => `<div class="list-item small"><span style="flex:1">${esc(m.name || m.email)}</span><span class="pill ${m.connected ? 'ok' : ''}">${m.connected ? 'Connected' : 'Not connected'}</span></div>`).join('')}</div>` : ''}`;
   } catch (e) { if ($('#gcBox')) $('#gcBox').innerHTML = `<div class="auth-msg bad">${esc(e.message)}</div>`; }
 }
@@ -4704,7 +4704,12 @@ async function gcalStatus(force) {
 let gcalT = null;
 function gcalSoon(ms = 5000) { if (!cloud.on) return; clearTimeout(gcalT); gcalT = setTimeout(() => gcalCall('sync').then(() => { gcalBusy.key = ''; }).catch(() => {}), ms); }
 Object.assign(ACT, {
-  gcalConnect: async () => { try { const r = await gcalCall('connect'); location.href = r.url; } catch (e) { toast(e.message); } },
+  gcalConnect: async el => {
+    if (el) { el.disabled = true; el.dataset.t = el.innerHTML; el.textContent = 'Opening Google…'; }
+    const ret = (location.hash.replace(/^#\/?/, '').split(/[/?]/)[0]) || 'settings';
+    try { const r = await gcalCall('connect', { ret }); location.href = r.url; }
+    catch (e) { toast(/not_configured|GOOGLE_CLIENT/.test(e.message) ? 'Google Calendar isn’t switched on for Tasquill yet' : e.message); if (el) { el.disabled = false; el.innerHTML = el.dataset.t; } }
+  },
   gcalDisconnect: () => confirmDlg('Disconnect your Google Calendar? Events already copied stay in Google.', async () => { try { await gcalCall('disconnect'); gcalState = null; toast('Google Calendar disconnected'); gcalStatus(true); } catch (e) { toast(e.message); } }),
   gcalSync: async el => {
     el.disabled = true;
@@ -5150,7 +5155,7 @@ function setupSteps() {
     { k: 'pipelines', t: 'Pipelines and stage rules', ok: !!s.pipelines, why: 'Your sales and installation pipelines, required fields per stage and day limits.', go: '#/pipelinesEdit', btn: 'Edit pipelines' },
     { k: 'hubspot', t: 'Import from HubSpot', ok: r.hubspot ? r.hubspot.imported >= 1 : null, opt: false, why: r.hubspot ? (r.hubspot.configured ? `${r.hubspot.imported} deals imported. Run it again any time to bring updates.` : 'Create a HubSpot Private App and add its token as HUBSPOT_TOKEN in Supabase, then run the import.') : 'Checking…', go: '#/settings', btn: 'HubSpot import' },
     { k: 'highlevel', t: 'HighLevel leads → Marketing Leads', ok: !!(ghl.webhookKey && hlLeads > 0), why: hlLeads ? `${hlLeads} leads received from HighLevel.` : ghl.webhookKey ? 'Paste the “New lead” webhook URL (Settings → HighLevel) in a HighLevel workflow (Contact Created / Form Submitted → Webhook POST).' : 'Connect HighLevel in Settings first.', go: '#/settings', btn: 'HighLevel settings' },
-    { k: 'gcal', t: 'Google Calendar', ok: r.gcal ? (r.gcal.configured && (r.gcal.team || []).some(m => m.connected)) : null, why: r.gcal ? (!r.gcal.configured ? 'Create the Google OAuth client and add GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in Supabase (README → Google Calendar).' : `${(r.gcal.team || []).filter(m => m.connected).length} of ${(r.gcal.team || []).length} people connected. Each person connects in Settings.`) : 'Checking…', go: '#/settings', btn: 'Google Calendar' },
+    { k: 'gcal', t: 'Google Calendar', ok: r.gcal ? (r.gcal.configured && (r.gcal.team || []).some(m => m.connected)) : null, why: r.gcal ? (!r.gcal.configured ? 'Not switched on for Tasquill yet.' : `${(r.gcal.team || []).filter(m => m.connected).length} of ${(r.gcal.team || []).length} people connected. Each person clicks Connect and picks their Google account.`) : 'Checking…', go: '#/settings', btn: 'Google Calendar' },
     { k: 'comm', t: 'Commission plans', ok: reps > 0, why: 'Choose each rep’s plan (Representative 3.30, Elite 3.00, Executive 2.65…) and their HVAC %.', go: '#/commissions', btn: 'Commissions' },
     { k: 'photos', t: 'Required photos', ok: !!(s.photoReqs && Object.keys(s.photoReqs).length), opt: true, why: 'Review the Site survey, Solar and HVAC photo checklists (defaults are already set).', go: '#/settings', btn: 'Photo checklists' },
     { k: 'qbo', t: 'QuickBooks', ok: r.qbo ? !!r.qbo.connected : null, opt: true, why: r.qbo ? (r.qbo.configured ? (r.qbo.connected ? 'Connected.' : 'Click Connect QuickBooks in Accounting.') : 'Add QBO_CLIENT_ID / QBO_CLIENT_SECRET in Supabase, then connect.') : 'Checking…', go: '#/accounting', btn: 'Accounting' },
@@ -5900,17 +5905,7 @@ NAV_ITEMS.compdocs = ['compdocs', '🗂', 'Company documents']; NAV_ITEMS.mydocs
     $$('[data-gc-tech]').forEach(el => { const t = tech(el.dataset.gcTech), m = t && byEmail.get(String(t.email || '').toLowerCase()); el.className = 'pill ' + (m && m.connected ? 'ok' : ''); el.textContent = !s.configured ? '📅 Calendar not set up' : m && m.connected ? '📅 Google Calendar connected' : '📅 Calendar not connected'; });
   }; }
 
-// After Google sign-in the app comes back to #/settings?gcal=…; people without Settings land on their home instead.
-function gcalReturn() {
-  const h = location.hash; if (!/^#\/settings\?.*gcal=/.test(h) || routeAllowed('settings')) return false;
-  const v = new URLSearchParams(h.split('?')[1]).get('gcal'), okc = v === 'connected';
-  history.replaceState(null, '', location.pathname + location.search + '#/home');
-  toast(okc ? 'Google Calendar connected ✓ — your jobs will appear in your calendar' : 'Google Calendar: ' + v);
-  if (okc) { gcalState = null; gcalSoon(500); }
-  render(); return true;
-}
-window.addEventListener('hashchange', gcalReturn);
-{ const _r = render; render = function (...a) { if (cloud.on && cloud.role && gcalReturn()) return; return _r.apply(this, a); }; }
+// Coming back from Google is handled by gcalReturn() further down (any page).
 
 
 /* ═════════════ Proposal builder (Solar · Roofing · HVAC) ═════════════ */
@@ -7877,6 +7872,30 @@ function platformBanner() {
   document.body.classList.add('pf-acting');
 }
 { const _rpb = render; render = function () { const r = _rpb.apply(this, arguments); try { platformBanner(); } catch (e) { /* ignore */ } return r; }; }
+
+/* ── Google Calendar: one click. Connect → Google's account screen → back to the same page, synced. ── */
+function gcalReturn() {
+  const [path, qs] = location.hash.split('?'); const q = new URLSearchParams(qs || ''); const v = q.get('gcal'); if (!v) return;
+  const r0 = path.replace(/^#\/?/, '').split('/')[0] || 'home', dest = routeAllowed(r0) ? path : '#/home';
+  history.replaceState(null, '', location.pathname + location.search + dest);
+  const okc = v === 'connected';
+  toast(okc ? 'Google Calendar connected ✓ — copying your jobs and visits' : v === 'access_denied' ? 'Google Calendar wasn’t connected (permission not given)' : 'Google Calendar: ' + v);
+  if (okc) { gcalState = null; gcalSoon(500); setTimeout(() => { gcalStatus(true); gcalState = null; }, 6000); }
+  if (dest !== path) setTimeout(render, 0);
+}
+// Schedule: if your calendar isn't connected yet, the button is right there.
+{ const _sa = ROUTES['schedule:after']; ROUTES['schedule:after'] = async (...a) => {
+  const out = _sa ? _sa(...a) : undefined;
+  if (cloud.on && !['sub'].includes(cloud.role)) {
+    try {
+      if (!gcalState || Date.now() - gcalState.at > 30000) gcalState = { at: Date.now(), s: await gcalCall('status') };
+      const s = gcalState.s, bar = $('.sch-bar');
+      if (bar && s.configured && !s.connected && !$('#schGcal')) bar.insertAdjacentHTML('beforeend', `<button class="btn" id="schGcal" data-act="gcalConnect">${ico('google')} Connect Google Calendar</button>`);
+    } catch (e) { /* not available */ }
+  }
+  return out;
+}; }
+{ const _rg = render; render = function () { const r = _rg.apply(this, arguments); try { gcalReturn(); } catch (e) { /* ignore */ } return r; }; }
 
 hydrateIcons();
 boot();
