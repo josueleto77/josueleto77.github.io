@@ -1158,3 +1158,35 @@ body.pf-acting .topbar{top:40px}
 .tas-btn[data-tip]:hover::after,.tas-btn[data-tip]:focus-visible::after,.fab[data-tip]:hover::after,.fab[data-tip]:active::after,.fab.tip-on::after{content:attr(data-tip);position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#111827;color:#fff;font-size:12px;font-weight:700;padding:5px 9px;border-radius:8px;white-space:nowrap;pointer-events:none;z-index:90}
 .fab[data-tip]:hover::after,.fab[data-tip]:active::after,.fab.tip-on::after{top:auto;bottom:calc(100% + 8px)}
 .fab.tas{background:linear-gradient(135deg,#7c3aed,#ec4899 55%,#f59e0b);box-shadow:0 6px 20px rgba(236,72,153,.45)}
+
+/* Fase 2: cámara grande, editor de fotos, proyecto finalizado */
+.cam-bar{position:sticky;bottom:0;z-index:20;display:flex;flex-wrap:wrap;gap:10px;padding:12px 0 calc(12px + env(safe-area-inset-bottom));margin-top:16px;background:linear-gradient(to top,var(--bg) 70%,transparent)}
+.cam-bar .btn{flex:1 1 260px;min-height:68px;justify-content:flex-start;gap:14px;padding:12px 18px;font-size:16px;border-radius:16px;text-align:left}
+.cam-bar .btn svg{width:30px;height:30px;flex:none}
+.cam-bar .btn>span{display:flex;flex-direction:column;min-width:0}
+.cam-s{font-size:12.5px;font-weight:500;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cam-done.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.cam-done.locked{opacity:.75}
+.cam-fin{flex:1 1 100%;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok);font-weight:600;display:flex;gap:8px;align-items:center}
+.cam-fin svg{width:18px;height:18px}
+@media (max-width:820px){.cam-bar{bottom:calc(64px + env(safe-area-inset-bottom))}}
+.ph-edit{position:absolute;bottom:3px;right:3px;padding:2px 6px!important;min-height:0}
+.ph-edit svg{width:14px;height:14px}
+.pe-modal{max-width:min(980px,96vw)!important;width:96vw}
+.pe-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.pe-b{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:62px;min-height:56px;padding:6px 8px;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--text);font-size:12px;cursor:pointer}
+.pe-b svg{width:20px;height:20px}
+.pe-b.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.pe-colors{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+.pe-c{width:34px;height:34px;border-radius:50%;border:2px solid var(--border);cursor:pointer}
+.pe-c.on{outline:3px solid var(--brand);outline-offset:2px}
+.pe-extra{display:flex;gap:8px;align-items:center;margin-bottom:8px;min-height:0}
+.pe-extra .inp{flex:1}
+.pe-stage{position:relative;display:flex;justify-content:center;background:#111;border-radius:12px;overflow:hidden}
+.pe-cv{display:block;max-width:100%;max-height:62vh;touch-action:none;cursor:crosshair}
+.pe-crop{position:absolute;border:2px dashed #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.45);pointer-events:none}
+@media (max-width:820px){.pe-colors{margin-left:0}.pe-b{min-width:54px}}
+.pe-wrap{position:relative;display:inline-block;max-width:100%;line-height:0}
+.pe-apply[hidden],.pe-txt[hidden],.pe-crop-h[hidden]{display:none!important}
+@media (max-width:820px){.cam-bar{flex-wrap:nowrap;gap:8px}.cam-bar .btn{flex:1 1 0;min-width:0;padding:10px 12px;gap:10px;min-height:64px;font-size:15px}.cam-bar .btn svg{width:26px;height:26px}.cam-fin{flex:1 1 0}}
+.cam-bar .btn{white-space:normal}.cam-bar .btn b{line-height:1.15}

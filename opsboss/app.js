@@ -8156,6 +8156,147 @@ function fabSetup() {
   propsMenus(); fabSetup();
 }; }
 
+
+/* ── Mejoras fase 2: fotos — botón grande de cámara, editor (recortar, girar, dibujar, texto), lista de techo y "Proyecto finalizado" ── */
+if (!(PHOTO_DEFAULTS.roofing || []).length) PHOTO_DEFAULTS.roofing = [
+  'Front of house with address number visible',
+  'Roof before work — each slope',
+  'Existing damage / problem areas close-up',
+  'Tear-off — bare decking',
+  '? Replaced plywood / decking sheets',
+  'Ice & water shield at eaves and valleys',
+  'Underlayment installed',
+  'Drip edge and flashing',
+  'Ventilation — ridge vent / roof vents',
+  'Pipe boots and penetrations',
+  'Finished roof — each slope',
+  'Gutters and downspouts clear',
+  'Site cleanup and magnet sweep',
+  '? Dumpster removed',
+];
+// Editor: devuelve un Blob JPEG con los cambios, o null si se cancela.
+function photoEditor(src, { title = 'Edit photo', saveLabel = 'Save photo' } = {}) {
+  return new Promise(resolve => {
+    let done = false; const finish = v => { if (done) return; done = true; resolve(v); };
+    const img = new Image();
+    img.onerror = () => { toast('Could not open the photo'); finish(null); };
+    img.onload = () => {
+      const s0 = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas'); cv.width = Math.round(img.width * s0); cv.height = Math.round(img.height * s0); cv.className = 'pe-cv';
+      const g = () => cv.getContext('2d'); g().drawImage(img, 0, 0, cv.width, cv.height);
+      const hist = []; const snap = () => { const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); hist.push(c); if (hist.length > 20) hist.shift(); };
+      const restore = c => { cv.width = c.width; cv.height = c.height; g().drawImage(c, 0, 0); };
+      let tool = 'draw', color = '#ef4444', crop = null;
+      const COLORS = ['#ef4444', '#facc15', '#22c55e', '#3b82f6', '#ffffff', '#111111'];
+      const m = modal({ title: `${ico('edit')} ${esc(title)}`, wide: true,
+        body: `<div class="pe"><div class="pe-tools" role="toolbar" aria-label="Photo tools">
+          <button type="button" class="pe-b on" data-t="draw" aria-pressed="true">${ico('edit')}<span>Draw</span></button>
+          <button type="button" class="pe-b" data-t="arrow" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 19L19 5M10 5h9v9"/></svg><span>Arrow</span></button>
+          <button type="button" class="pe-b" data-t="text" aria-pressed="false"><b style="font-size:18px">T</b><span>Text</span></button>
+          <button type="button" class="pe-b" data-t="crop" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/></svg><span>Crop</span></button>
+          <button type="button" class="pe-b" data-do="rotate"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg><span>Rotate</span></button>
+          <button type="button" class="pe-b" data-do="undo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span>Undo</span></button>
+          <span class="pe-colors">${COLORS.map((c, i) => `<button type="button" class="pe-c ${i ? '' : 'on'}" data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</span>
+        </div>
+        <div class="pe-extra"><input class="inp pe-txt" placeholder="Type the note, then tap the photo where it goes" hidden><span class="pe-crop-h small muted" hidden>Drag over the part to keep.</span><button type="button" class="btn sm primary pe-apply" hidden>Apply crop</button></div>
+        <div class="pe-stage"></div></div>`,
+        foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary pe-save">${ico('check')} ${esc(saveLabel)}</button>` });
+      const el = m.el; el.querySelector('.modal').classList.add('pe-modal');
+      const stage = document.createElement('div'); stage.className = 'pe-wrap'; $('.pe-stage', el).appendChild(stage); stage.appendChild(cv);
+      const ov = document.createElement('div'); ov.className = 'pe-crop'; ov.hidden = true; stage.appendChild(ov);
+      new MutationObserver((_, o) => { if (!el.isConnected) { o.disconnect(); finish(null); } }).observe($('#modalRoot'), { childList: true });
+      const setTool = t => { tool = t; $$('.pe-b[data-t]', el).forEach(b => { b.classList.toggle('on', b.dataset.t === t); b.setAttribute('aria-pressed', b.dataset.t === t); }); $('.pe-txt', el).hidden = t !== 'text'; $('.pe-crop-h', el).hidden = t !== 'crop'; $('.pe-apply', el).hidden = true; ov.hidden = true; crop = null; if (t === 'text') $('.pe-txt', el).focus(); };
+      el.addEventListener('click', e => {
+        const b = e.target.closest('.pe-b, .pe-c'); if (!b) return;
+        if (b.dataset.t) setTool(b.dataset.t);
+        else if (b.dataset.c) { color = b.dataset.c; $$('.pe-c', el).forEach(x => x.classList.toggle('on', x === b)); }
+        else if (b.dataset.do === 'rotate') { snap(); const c = document.createElement('canvas'); c.width = cv.height; c.height = cv.width; const x = c.getContext('2d'); x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(cv, 0, 0); restore(c); setTool(tool); }
+        else if (b.dataset.do === 'undo') { const c = hist.pop(); if (c) { restore(c); setTool(tool); } }
+      });
+      const pt = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height, cx: e.clientX - r.left, cy: e.clientY - r.top }; };
+      const lw = () => Math.max(3, Math.round(Math.max(cv.width, cv.height) / 220));
+      let down = null;
+      cv.addEventListener('pointerdown', e => {
+        e.preventDefault(); const p = pt(e);
+        if (tool === 'text') { const t = $('.pe-txt', el).value.trim(); if (!t) { toast('Type the note first'); $('.pe-txt', el).focus(); return; } snap(); const fs = Math.round(Math.max(cv.width, cv.height) / 28), x = g(); x.font = `700 ${fs}px Inter, Arial, sans-serif`; x.textBaseline = 'middle'; x.lineWidth = Math.max(3, fs / 7); x.strokeStyle = color === '#111111' ? '#fff' : '#000'; x.strokeText(t, p.x, p.y); x.fillStyle = color; x.fillText(t, p.x, p.y); $('.pe-txt', el).value = ''; return; }
+        cv.setPointerCapture && cv.setPointerCapture(e.pointerId);
+        down = p;
+        if (tool === 'draw') { snap(); const x = g(); x.strokeStyle = color; x.lineWidth = lw(); x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.moveTo(p.x, p.y); }
+        if (tool === 'arrow') { snap(); down.base = hist[hist.length - 1]; }
+        if (tool === 'crop') { ov.hidden = false; Object.assign(ov.style, { left: p.cx + 'px', top: p.cy + 'px', width: '0px', height: '0px' }); }
+      });
+      cv.addEventListener('pointermove', e => {
+        if (!down) return; const p = pt(e);
+        if (tool === 'draw') { const x = g(); x.lineTo(p.x, p.y); x.stroke(); }
+        if (tool === 'arrow') { restore(down.base); arrow(down, p); }
+        if (tool === 'crop') { crop = { x: Math.min(down.x, p.x), y: Math.min(down.y, p.y), w: Math.abs(p.x - down.x), h: Math.abs(p.y - down.y) }; Object.assign(ov.style, { left: Math.min(down.cx, p.cx) + 'px', top: Math.min(down.cy, p.cy) + 'px', width: Math.abs(p.cx - down.cx) + 'px', height: Math.abs(p.cy - down.cy) + 'px' }); }
+      });
+      const up = () => { if (!down) return; down = null; if (tool === 'crop') $('.pe-apply', el).hidden = !(crop && crop.w > 20 && crop.h > 20); };
+      cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+      function arrow(a, b) { const x = g(), w = lw(), ang = Math.atan2(b.y - a.y, b.x - a.x), hl = w * 5; x.strokeStyle = x.fillStyle = color; x.lineWidth = w; x.lineCap = 'round'; x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke(); x.beginPath(); x.moveTo(b.x, b.y); x.lineTo(b.x - hl * Math.cos(ang - 0.45), b.y - hl * Math.sin(ang - 0.45)); x.lineTo(b.x - hl * Math.cos(ang + 0.45), b.y - hl * Math.sin(ang + 0.45)); x.closePath(); x.fill(); }
+      $('.pe-apply', el).onclick = () => { if (!crop) return; snap(); const c = document.createElement('canvas'); c.width = Math.round(crop.w); c.height = Math.round(crop.h); c.getContext('2d').drawImage(cv, crop.x, crop.y, crop.w, crop.h, 0, 0, c.width, c.height); restore(c); setTool('draw'); };
+      $('.pe-save', el).onclick = () => cv.toBlob(b => { finish(b); m.close(); }, 'image/jpeg', 0.88);
+      photoEditor.last = { cv, el };
+    };
+    img.src = typeof src === 'string' ? src : URL.createObjectURL(src);
+  });
+}
+// Al tomar una foto: se abre el editor (opcional) y luego se guarda con el sello de siempre.
+{ const _rp = INPUT.reqPhoto; INPUT.reqPhoto = async el => {
+  const files = [...(el.files || [])]; if (files.length !== 1 || db.settings.photoEditOff) return _rp(el);
+  const j = byId('jobs', el.dataset.job), pack = el.dataset.pack || (PHOTO_PACKS[j.division] ? j.division : 'solar'), req = photoReqs(pack).find(r => r.id === el.dataset.req); if (!j || !req) return;
+  const blob = await photoEditor(files[0], { title: req.label, saveLabel: 'Save photo' });
+  el.value = ''; if (!blob) return;
+  try { await savePhoto(j, req, blob, pack); toast(`📷 Saved to ${j.number} · ${PHOTO_PACKS[pack]}`); } catch (e) { toast('Photo not saved: ' + (e.message || e)); }
+  render();
+}; }
+// Editar una foto ya tomada: reemplaza la imagen (en la nube sube una nueva y borra la anterior).
+ACT.editReqPhoto = async el => {
+  const j = byId('jobs', el.dataset.job), shot = j && (j.reqPhotos || []).find(x => x.id === el.dataset.shot); if (!shot) return;
+  if (shot.pending) { toast('Wait until this photo finishes uploading'); return; }
+  const url = (await photoUrls([shot]))[shot.id]; if (!url) { toast('Could not open the photo'); return; }
+  let src = url; if (!url.startsWith('data:')) { try { src = URL.createObjectURL(await (await fetch(url)).blob()); } catch (e) { toast('Could not open the photo'); return; } }
+  const blob = await photoEditor(src, { title: shot.label, saveLabel: 'Save changes' }); if (!blob) return;
+  if (cloud.on && shot.path) {
+    const path = shot.path.replace(/(-e\d+)?\.jpg$/, '') + '-e' + Date.now() + '.jpg';
+    const { error } = await cloud.sb.storage.from('opsboss-photos').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+    if (error) { toast('Not saved: ' + error.message); return; }
+    cloud.sb.storage.from('opsboss-photos').remove([shot.path]).catch(() => {}); photoUrlCache.delete(shot.path); shot.path = path;
+  } else shot.data = await blobToDataUrl(blob);
+  shot.editedAt = iso(new Date()); shot.editedBy = me(); hist(j, `📷 Edited photo: ${shot.label}`); save(); render(); toast('Photo updated ✓');
+};
+// Siguiente foto que falta y estado de "finalizado".
+function nextShot(j) { const pk = photoPackOf(j), st = photoStatus(j, pk); const r = st.missing[0] || st.reqs.find(x => !st.shots.some(s => s.reqId === x.id)); return { pk, st, r }; }
+function camBar(j) {
+  const { pk, st, r } = nextShot(j), main = photoStatus(j);
+  const fin = j.finishedAt ? `<div class="cam-fin">${ico('check')} Project finished ${fDate(j.finishedAt)} — Ops has the inspection task.</div>` : '';
+  const cam = r ? `<label class="btn primary cam-big">${ico('camera')}<span><b>Take photo</b><span class="cam-s">${esc(r.label)}${r.required ? '' : ' (optional)'}</span></span><input type="file" accept="image/*" capture="environment" hidden data-act-input="reqPhoto" data-job="${j.id}" data-pack="${pk}" data-req="${r.id}"></label>` : '';
+  const done = !j.finishedAt ? `<button class="btn cam-done ${main.missing.length ? 'locked' : 'ok'}" data-act="projDone" data-id="${j.id}">${ico(main.missing.length ? 'lock' : 'check')}<span><b>Proyecto finalizado</b><span class="cam-s">${main.missing.length ? `${main.missing.length} required photo${main.missing.length > 1 ? 's' : ''} missing` : 'All photos taken — send to Ops'}</span></span></button>` : '';
+  return `<div class="cam-bar">${fin}${cam}${done}</div>`;
+}
+ICONS.camera = ICONS.camera || '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>';
+ICONS.lock = ICONS.lock || '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>';
+{ const _ph = ROUTES.photos; ROUTES.photos = id => { const html = _ph(id), j = db.jobs.find(x => x.id === id); return j ? html + camBar(j) : html; }; }
+{ const _pa = ROUTES['photos:after']; ROUTES['photos:after'] = async id => {
+  const j = db.jobs.find(x => x.id === id);
+  if (j) $$('img[data-photo]').forEach(im => { const box = im.parentNode; if (box && !$('.ph-edit', box)) box.insertAdjacentHTML('beforeend', `<button class="btn sm ph-edit" data-act="editReqPhoto" data-job="${j.id}" data-shot="${im.dataset.photo}" title="Edit photo" aria-label="Edit photo">${ico('edit')}</button>`); });
+  return _pa(id);
+}; }
+{ const _wo = ROUTES.wo; ROUTES.wo = id => { const html = _wo(id), j = db.jobs.find(x => x.id === id); return j ? html + camBar(j) : html; }; }
+// "Proyecto finalizado": solo con todas las fotos obligatorias; completa el trabajo y crea la tarea de inspección para Ops.
+ACT.projDone = el => {
+  const j = byId('jobs', el.dataset.id); if (!j) return; const st = photoStatus(j);
+  if (st.missing.length) { modal({ title: 'Photos missing', body: `<p>Take every required photo before finishing the project (${st.requiredDone}/${st.required}).</p><ul class="small">${st.missing.map(r => `<li>${esc(r.label)}</li>`).join('')}</ul>`, foot: `<button class="btn" data-dismiss>Close</button><a class="btn primary" href="#/photos/${j.id}" onclick="this.closest('.modal-bg').remove()">${ico('camera')} Take the photos</a>` }); return; }
+  if ((j.reqPhotos || []).some(s => s.pending)) { toast('Some photos are still uploading — connect to the internet first'); return; }
+  confirmDlg(`Mark ${j.number} as finished? Ops gets a task to schedule the inspection.`, () => {
+    if (j.status !== 'completed') { ACT.jobStatus({ dataset: { id: j.id, s: 'completed' } }); if (j.status !== 'completed') return; }
+    const c = cust(j.customerId), dedupe = 'insp:' + j.id;
+    j.finishedAt = iso(new Date()); j.finishedBy = me(); hist(j, '🏁 Project finished — inspection to be scheduled');
+    if (!db.tasks.some(t => t.dedupe === dedupe)) db.tasks.unshift({ id: uid(), title: `Schedule inspection — ${j.number} · ${c.name || ''}`.trim(), due: ymd(addDays(new Date(), 1)), assignee: '', role: 'ops', done: false, customerId: j.customerId, link: { kind: 'job', id: j.id }, wf: 'Inspection', notes: `Finished by ${me()} on ${new Date().toLocaleString('en-US')}. ${st.done}/${st.total} photos.`, createdAt: iso(new Date()), dedupe });
+    log(`🏁 ${j.number} finished — inspection task for Ops`);
+    toast('Project finished ✓ Ops will schedule the inspection');
+  });
+};
 hydrateIcons();
 boot();
 })();
