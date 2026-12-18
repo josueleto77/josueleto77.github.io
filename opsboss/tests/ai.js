@@ -81,7 +81,7 @@ async function session(b, role, deny = []) {
   await p.close();
   // settings: only owner/admin/finance can turn it on
   const s2 = await session(b, 'sales'); await s2.p.evaluate(() => location.hash = '#/settings'); await s2.p.waitForTimeout(500);
-  assert(await s2.p.isDisabled('[data-act-input="aiToggle"]'), 'sales cannot change the AI setting');
+  assert(!(await s2.p.$('[data-act-input="aiToggle"]')) || await s2.p.isDisabled('[data-act-input="aiToggle"]'), 'sales cannot change the AI setting');
   console.log(process.exitCode ? 'AI CHECKS FAILED' : 'AI CHECKS PASSED');
   await b.close();
 })();

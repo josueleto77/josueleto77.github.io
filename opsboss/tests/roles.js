@@ -118,7 +118,7 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   await p.evaluate(() => location.hash = '#/home'); await p.waitForTimeout(600);
   const sh = await p.textContent('#view');
   assert(/New leads not contacted/.test(sh) && /Follow-ups/.test(sh) && /Overdue & urgent/.test(sh) && /Commissions owed to you\$1,200\.00/.test(sh) && !/Low margin|Overdue invoice/.test(sh), 'sales Today: leads, follow-ups, urgent list and commissions owed; no margins or invoices');
-  nav = await navItems(p); assert(nav.slice(0, 3).join(',') === 'home,schedule,pipeline' && ['customers', 'estimates', 'quote', 'tasks', 'mycomm'].every(k => nav.includes(k)) && !nav.includes('accounting') && !nav.includes('commissions'), `sales menu: Home/Schedule/Pipeline first, then their pages (${nav.join(', ')})`);
+  nav = await navItems(p); assert(nav.slice(0, 3).join(',') === 'home,schedule,pipeline' && ['customers', 'estimates', 'tasks', 'mycomm'].every(k => nav.includes(k)) && !nav.includes('quote') && !nav.includes('settings') && !nav.includes('jobs') && !nav.includes('accounting') && !nav.includes('commissions'), `sales menu: Home/Schedule/Pipeline first, then their pages (${nav.join(', ')})`);
   await p.evaluate(() => location.hash = '#/pipeline'); await p.waitForTimeout(300);
   await p.click('.kcard[data-lead="L1"]'); await p.waitForTimeout(300);
   assert(await p.$eval('.pv-drawer [data-act-input=pvOwner]', e => e.disabled), 'sales cannot reassign the deal owner');
@@ -132,11 +132,11 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   assert(/contract\.pdf/.test(await p.textContent('.pv-drawer')), 'uploaded document listed in the panel');
   await p.keyboard.press('Escape');
   await p.click('.hs-add'); await p.waitForTimeout(150); await p.click('.hs-dd [data-act="newLead"]'); await p.waitForTimeout(200);
-  await p.selectOption('.modal [name=customerId]', 'c1'); await p.fill('.modal [name=title]', 'New sales deal'); await p.click('.modal [data-save]'); await p.waitForTimeout(1200);
+  await p.$eval('.modal [name=customerId]', s => { s.value = 'c1'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await p.fill('.modal [name=title]', 'New sales deal'); await p.click('.modal [data-save]'); await p.waitForTimeout(1200);
   ups = await p.evaluate(() => window.__ups);
   assert(ups.some(r => r.coll === 'leads' && r.data.title === 'New sales deal' && r.data.owner === 't1'), 'a deal created by the sales rep is assigned to them');
-  await p.evaluate(() => location.hash = '#/job/j1'); await p.waitForTimeout(300); await p.click('[data-act="tab"][data-v="docs"]'); await p.waitForTimeout(200);
-  assert(/Upload documents/.test(await p.textContent('#view')), 'project has a Documents tab');
+  await p.evaluate(() => location.hash = '#/job/j1'); await p.waitForTimeout(300);
+  assert(/isn’t available for your role/.test(await p.textContent('#view')), 'sales reps only get contacts, deals, calendar, proposals and messages (no project pages)');
   assert(!errs.length, 'sales: no page errors ' + errs.join(' | ')); await p.close();
   // owner: invite users from Team
   ({ p, errs } = await session(b, 'owner', [], null, [{ ...lead, data: { ...lead.data, createdAt: new Date(Date.now() - 3 * 864e5).toISOString() } }]));
