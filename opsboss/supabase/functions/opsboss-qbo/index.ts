@@ -9,7 +9,7 @@
 //   { action: 'disconnect' }  → revoca y borra los tokens
 // GET ?code=…&state=…&realmId=…  → retorno de Intuit; guarda los tokens y vuelve a Tasquill.
 // Secretos (Supabase → Edge Functions → Secrets): QBO_CLIENT_ID, QBO_CLIENT_SECRET, QBO_ENV (sandbox|production),
-// APP_URL (opcional, por defecto https://tasquill.com/). Los tokens viven en opsboss_integrations
+// APP_URL (opcional, por defecto https://tasquill.com/). Los tokens viven cifrados en opsboss_integrations
 // (solo el service role los lee). No escribe nada en QuickBooks: la escritura queda para una fase posterior.
 
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -25,17 +25,41 @@ const H = { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 type Rec = Record<string, any>;
+// Tokens cifrados (AES-256-GCM, llave derivada con HKDF de TOKEN_ENC_KEY o de la service role key).
+const _b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+const _unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+let _encKey: CryptoKey | null = null;
+async function encKey() {
+  if (_encKey) return _encKey;
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(Deno.env.get('TOKEN_ENC_KEY') || SB_SERVICE), 'HKDF', false, ['deriveKey']);
+  _encKey = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('tasquill-tokens-v1'), info: new TextEncoder().encode('oauth') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  return _encKey;
+}
+const SECRET_FIELDS = ['refresh', 'access', 'accessExp'];
+async function sealCfg(v: Rec): Promise<Rec> {
+  const pub: Rec = {}, sec: Rec = {};
+  for (const [k, x] of Object.entries(v)) (SECRET_FIELDS.includes(k) ? sec : pub)[k] = x;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  pub.secret = `v1:${_b64(iv)}:${_b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await encKey(), new TextEncoder().encode(JSON.stringify(sec)))))}`;
+  return pub;
+}
+async function openCfg(v: Rec | null): Promise<Rec | null> {
+  if (!v || !v.secret) return v;
+  const out = { ...v }; delete out.secret;
+  try { const [, iv, ct] = String(v.secret).split(':'); Object.assign(out, JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: _unb64(iv) }, await encKey(), _unb64(ct))))); } catch { /* llave cambió: hay que reconectar */ }
+  return out;
+}
 
 // Cada empresa conecta su propia cuenta de QuickBooks: la configuración vive en opsboss_integrations (company_id, "qbo").
 async function getCfg(cid: string): Promise<Rec> {
   const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?company_id=eq.${cid}&key=eq.qbo&select=value`, { headers: H });
   const [row] = r.ok ? await r.json() : [];
-  return { ...(row?.value ?? {}), _cid: cid };
+  return { ...((await openCfg(row?.value ?? null)) ?? {}), _cid: cid };
 }
 async function setCfg(v: Rec) {
   const { _cid, ...value } = v;
   if (!_cid) throw new Error('no company');
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?on_conflict=company_id,key`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ company_id: _cid, key: 'qbo', value, updated_at: new Date().toISOString() }]) });
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?on_conflict=company_id,key`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ company_id: _cid, key: 'qbo', value: await sealCfg(value), updated_at: new Date().toISOString() }]) });
   if (!r.ok) throw new Error('db ' + r.status);
 }
 async function whoami(auth: string | null) {

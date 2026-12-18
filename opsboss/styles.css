@@ -1190,3 +1190,19 @@ body.pf-acting .topbar{top:40px}
 .pe-apply[hidden],.pe-txt[hidden],.pe-crop-h[hidden]{display:none!important}
 @media (max-width:820px){.cam-bar{flex-wrap:nowrap;gap:8px}.cam-bar .btn{flex:1 1 0;min-width:0;padding:10px 12px;gap:10px;min-height:64px;font-size:15px}.cam-bar .btn svg{width:26px;height:26px}.cam-fin{flex:1 1 0}}
 .cam-bar .btn{white-space:normal}.cam-bar .btn b{line-height:1.15}
+
+/* Fase 3: Integraciones */
+.in-h{margin:18px 0 10px;font-size:15px}
+.in-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.in-card{display:flex;flex-direction:column}.in-card .card-b{display:flex;flex-direction:column;gap:8px;height:100%}
+.in-card.on{border-color:color-mix(in srgb,var(--ok) 45%,var(--border))}
+.in-top{display:flex;align-items:center;gap:12px}
+.in-logo{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;color:#fff;flex:none}
+.in-logo svg{width:24px;height:24px}
+.in-name{font-size:16px}
+.in-what{margin:0;color:var(--muted);flex:1}
+.in-acct{display:flex;gap:6px;align-items:center;color:var(--ok);font-weight:600}.in-acct svg{width:15px;height:15px}
+.in-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.in-acts .btn{min-height:44px}
+.in-con{flex:1;justify-content:center}
+.ct-mail{background:color-mix(in srgb,var(--brand) 10%,var(--panel));color:var(--brand)}
