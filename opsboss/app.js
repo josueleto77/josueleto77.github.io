@@ -1361,7 +1361,7 @@ function projFinancials(j) {
     <div class="card"><div class="card-h"><h3>Purchase orders (${pos.length})</h3><button class="btn sm" data-act="newPO" data-job="${j.id}">＋ PO</button></div><div class="card-b">${pos.map(p => `<div class="list-item"><div style="flex:1"><div class="b small">${esc(p.number)} · ${esc(p.vendor)}</div><div class="small muted">${esc(p.category)} · ${money2(p.amount)} · billed ${money2(poBilled(p))}</div></div><span class="pill ${p.status === 'approved' ? 'ok' : p.status === 'pending' ? 'warn' : ''}">${p.status}</span></div>`).join('') || '<span class="muted small">No POs.</span>'}</div></div>
     <div class="card mt"><div class="card-h"><h3>Costs</h3><div class="row"><button class="btn sm" data-act="addCost" data-id="${j.id}">＋ Cost</button>${canRates() ? `<button class="btn sm" data-act="addLabor" data-id="${j.id}">＋ Labor</button>` : ''}</div></div><div class="card-b">
       ${lines.map(l => `<div class="list-item small"><div style="flex:1">${esc(l.bill.vendor)} ${esc(l.bill.number || '')} · ${esc(l.category)}</div><b>${money2(l.amount)}</b></div>`).join('')}
-      ${f.costs.map(c => `<div class="list-item small"><div style="flex:1">${esc(c.vendor || 'Direct')} · ${esc(c.category)}${c.note ? ' · ' + esc(c.note) : ''}<div class="muted">${fDate(parseLocal(c.date))} · by ${esc(c.by || '')}</div></div><b>${money2(c.amount)}</b><button class="btn ghost sm danger" data-act="delCost" data-id="${j.id}" data-c="${c.id}">✕</button></div>`).join('')}
+      ${f.costs.map(c => `<div class="list-item small"><div style="flex:1">${esc(c.vendor || 'Direct')} · ${esc(c.category)}${c.note ? ' · ' + esc(c.note) : ''}<div class="muted">${c.date ? fDate(parseLocal(c.date)) : ''} · by ${esc(c.by || '')}</div></div><b>${money2(c.amount)}</b><button class="btn ghost sm danger" data-act="delCost" data-id="${j.id}" data-c="${c.id}">✕</button></div>`).join('')}
       ${canRates() ? f.labor.map(l => `<div class="list-item small"><div style="flex:1">Labor · ${esc((tech(l.techId) || {}).name || l.who || '')} · ${l.hours}h × ${money2(laborRateOf(j, l))}</div><b>${money2(num(l.hours) * laborRateOf(j, l))}</b></div>`).join('') : (f.labor.length ? `<div class="small muted">Labor: ${f.labor.reduce((s, l) => s + num(l.hours), 0)}h logged (rates restricted)</div>` : '')}
       ${!lines.length && !f.costs.length && !f.labor.length ? '<span class="muted small">No costs yet. Vendor bills from Purchasing land here automatically.</span>' : ''}
     </div></div>
@@ -2227,7 +2227,7 @@ const ACT = {
   addDep: el => { const j = projInit(byId('jobs', el.dataset.id)); form({ title: 'Depends on another project', fields: [{ k: 'projectId', label: 'Project that must go first', type: 'select', options: projOptions().filter(([id]) => id !== j.id), full: true }, { k: 'stage', label: 'Until it finishes stage (blank = until completed)', value: '', ph: 'e.g. install' }], onSave(v) { const o = db.jobs.find(x => x.id === v.projectId); if (!o) return false; const st = flowOf(o).find(s => s[0] === v.stage || s[1].toLowerCase() === String(v.stage).toLowerCase()); j.dependsOn.push({ projectId: o.id, stage: st ? st[0] : '' }); hist(j, `Depends on ${o.number}${st ? ' finishing ' + st[1] : ''}`); } }); },
   stageAdvance: el => {
     const j = projInit(byId('jobs', el.dataset.id)), f = flowOf(j), i = stageIdx(j), [k, l] = f[i], open = (j.ops.tasks[k] || []).filter(t => !t.done), bl = blockersOf(j);
-    const go = reason => { if (reason) j.ops.exceptions.push({ stage: l, reason, by: me(), ts: iso(new Date()) }); if (i === f.length - 1) { j.ops.closed = true; hist(j, `Project closed${reason ? ' (exception: ' + reason + ')' : ''}`); } else { j.ops.stage = f[i + 1][0]; j.ops.stageAt = iso(new Date()); if (/permit/i.test(f[i + 1][0])) ensureStdPermits(j); hist(j, `Stage: ${l} → ${f[i + 1][1]}${reason ? ' (exception: ' + reason + ')' : ''}`); emit('job.status', 'job', j, { to: 'stage:' + f[i + 1][0] }); } save(); render(); };
+    const go = reason => { if (reason) j.ops.exceptions.push({ stage: l, reason, by: me(), ts: iso(new Date()) }); if (i === f.length - 1) { j.ops.closed = true; j.ops.closedAt = iso(new Date()); hist(j, `Project closed${reason ? ' (exception: ' + reason + ')' : ''}`); } else { j.ops.stage = f[i + 1][0]; j.ops.stageAt = iso(new Date()); if (/permit/i.test(f[i + 1][0])) ensureStdPermits(j); hist(j, `Stage: ${l} → ${f[i + 1][1]}${reason ? ' (exception: ' + reason + ')' : ''}`); emit('job.status', 'job', j, { to: 'stage:' + f[i + 1][0] }); } save(); render(); };
     if (!open.length && !bl.length) return go('');
     modal({ title: 'Advance with exception?', body: `<p>${open.length ? `${open.length} task(s) in <b>${esc(l)}</b> are not done: ${open.map(t => esc(t.t)).join(', ')}.` : ''} ${bl.length ? `The project has ${bl.length} open blocker(s).` : ''}</p>${canApprove() || ['ops', 'ops_manager'].includes(cloud.role) ? '<label class="f">Reason (recorded in history)<textarea class="inp" id="excReason"></textarea></label>' : '<p class="small muted">Only Operations, Finance or Admin can authorize exceptions.</p>'}`, foot: `<button class="btn" data-dismiss>Cancel</button>${canApprove() || ['ops', 'ops_manager'].includes(cloud.role) ? '<button class="btn primary" id="excGo">Advance with exception</button>' : ''}`, onMount(bg, close) { const b = $('#excGo', bg); if (b) b.onclick = () => { const r = $('#excReason', bg).value.trim(); if (!r) { toast('A reason is required'); return; } close(); go(r); }; } });
   },
@@ -2243,7 +2243,7 @@ const ACT = {
   editBill: el => billModal((db.bills || []).find(b => b.id === el.dataset.id)),
   delBill: el => confirmDlg('Delete this vendor bill?', () => { db.bills = db.bills.filter(b => b.id !== el.dataset.id); }),
   billPaid: el => { const b = db.bills.find(x => x.id === el.dataset.id); b.paidAt = iso(new Date()); b.paidBy = me(); save(); render(); },
-  addCost: el => { const j = projInit(byId('jobs', el.dataset.id)); form({ title: 'Add direct cost', fields: [{ k: 'category', label: 'Category', type: 'select', options: COST_CATS }, { k: 'amount', label: 'Amount ($, negative = credit/return)', type: 'number', step: '0.01', required: true }, { k: 'vendor', label: 'Vendor / paid to' }, { k: 'date', label: 'Date', type: 'date', value: ymd(new Date()) }, { k: 'note', label: 'Note / receipt link', full: true }], onSave(v) { j.fin.costs.push({ id: uid(), ...v, amount: num(v.amount), by: me(), paid: true }); hist(j, `Cost ${v.category} ${money2(v.amount)} ${v.vendor || ''}`); } }); },
+  addCost: el => { const j = projInit(byId('jobs', el.dataset.id)); form({ title: 'Add direct cost', fields: [{ k: 'category', label: 'Category', type: 'select', options: COST_CATS, value: el.dataset.cat || 'Materials' }, { k: 'amount', label: 'Amount ($, negative = credit/return)', type: 'number', step: '0.01', required: true }, { k: 'vendor', label: 'Vendor / paid to' }, { k: 'date', label: 'Date', type: 'date', value: ymd(new Date()) }, { k: 'note', label: 'Note / receipt link', full: true }], onSave(v) { j.fin.costs.push({ id: uid(), ...v, amount: num(v.amount), by: me(), paid: true }); hist(j, `Cost ${v.category} ${money2(v.amount)} ${v.vendor || ''}`); } }); },
   delCost: el => { const j = byId('jobs', el.dataset.id); const c = j.fin.costs.find(x => x.id === el.dataset.c); j.fin.costs = j.fin.costs.filter(x => x.id !== el.dataset.c); hist(j, `Cost removed: ${c ? c.category + ' ' + money2(c.amount) : ''}`); save(); render(); },
   addLabor: el => { const j = projInit(byId('jobs', el.dataset.id)); form({ title: 'Log crew hours', fields: [{ k: 'techId', label: 'Crew member', type: 'select', options: techOptions() }, { k: 'hours', label: 'Hours', type: 'number', step: '0.25', required: true }, { k: 'rate', label: 'Loaded hourly cost ($)', type: 'number', step: '0.01', value: db.settings.laborRate || 45 }, { k: 'date', label: 'Date', type: 'date', value: ymd(new Date()) }], onSave(v) { const lid = uid(); compOf(j, true).labor[lid] = num(v.rate); j.fin.labor.push({ id: lid, techId: v.techId, hours: num(v.hours), date: v.date, by: me() }); hist(j, `Labor logged: ${v.hours}h`); } }); },
   toggleDispute: el => { const i = byId('invoices', el.dataset.inv); i.disputed = !i.disputed; log(`${i.number} ${i.disputed ? 'marked disputed' : 'dispute cleared'}`); save(); render(); },
@@ -2842,7 +2842,7 @@ function exceptionsAll() {
   (db.ledger || []).filter(l => l.type === 'payment' && !l.projectId && !num(l.unapplied) && !(l.applied || []).length).forEach(l => add({ key: 'upl:' + l.id, kind: 'unapplied', title: `Payment ${l.ref || l.num || ''} · ${l.name}`, detail: `${fDate(parseLocal(l.date))} · not linked to an invoice or project`, amount: l.amount, ledgerId: l.id }));
   reconcile().forEach(d => add({ key: 'sync:' + d.key, kind: 'sync', title: d.title, detail: '', amount: d.amount, href: d.href }));
   (db.bills || []).filter(b => !b.attachment && sumBy(b.lines, x => x.amount) > 0).forEach(b => add({ key: 'rcpt:' + b.id, kind: 'receipt', title: `Bill ${b.vendor} ${b.number || ''} has no receipt attached`, detail: fDate(parseLocal(b.date)), amount: sumBy(b.lines, x => x.amount), href: '#/purchasing' }));
-  db.jobs.forEach(j => ((j.fin && j.fin.costs) || []).filter(c => !c.receipt && !/https?:\/\//.test(c.note || '') && num(c.amount) >= 250).forEach(c => add({ key: 'rcptc:' + j.id + ':' + c.id, kind: 'receipt', title: `${j.number} cost ${c.vendor || c.category} without receipt`, detail: fDate(parseLocal(c.date)), amount: c.amount, href: '#/job/' + j.id })));
+  db.jobs.forEach(j => ((j.fin && j.fin.costs) || []).filter(c => !c.receipt && !/https?:\/\//.test(c.note || '') && num(c.amount) >= 250).forEach(c => add({ key: 'rcptc:' + j.id + ':' + c.id, kind: 'receipt', title: `${j.number} cost ${c.vendor || c.category} without receipt`, detail: c.date ? fDate(parseLocal(c.date)) : '', amount: c.amount, href: '#/job/' + j.id })));
   const bl = (db.bills || []).map(b => ({ b, t: sumBy(b.lines, x => x.amount) }));
   for (let i = 0; i < bl.length; i++) for (let k = i + 1; k < bl.length; k++) { const a = bl[i], c = bl[k]; if (a.b.vendor.trim().toLowerCase() === c.b.vendor.trim().toLowerCase() && Math.abs(a.t - c.t) < 0.01 && Math.abs(parseLocal(a.b.date) - parseLocal(c.b.date)) <= 5 * DAY) add({ key: 'dupb:' + [a.b.id, c.b.id].sort().join(':'), kind: 'duplicate', title: `Bills ${a.b.vendor} ${a.b.number || '—'} and ${c.b.number || '—'} have the same amount (${money2(a.t)}) within 5 days`, detail: '', amount: a.t, href: '#/purchasing' }); }
   const lg = {}; (db.ledger || []).filter(l => l.num && ['bill', 'invoice', 'expense'].includes(l.type)).forEach(l => { const k = l.type + '|' + l.num + '|' + String(l.name).toLowerCase(); (lg[k] = lg[k] || []).push(l); });
@@ -8686,6 +8686,135 @@ function cwoShare(w, url) {
 }; }
 NAV_LABEL.cwo = 'Work order'; if (typeof NAV_PARENT === 'object') NAV_PARENT.cwo = 'invoices';
 ['tech', 'sales'].forEach(r => { if (ROLE_DENY[r] && !ROLE_DENY[r].includes('cwo')) ROLE_DENY[r].push('cwo'); });
+
+/* ───────────── Costo y ganancia por proyecto · reporte semanal por negocio ─────────────
+   Costo del proyecto = mano de obra + materiales + permisos + interconexión + adders + otros.
+   Ganancia = valor del contrato (antes de impuestos) − costo. Solo roles internos con acceso a dinero (canMoney). */
+['Interconnection', 'Adders'].forEach((c, i) => { if (!COST_CATS.includes(c)) COST_CATS.splice(COST_CATS.indexOf('Permits') + 1 + i, 0, c); });
+const PC_GROUPS = [
+  ['labor', 'Labor', ['Own labor', 'Subcontract', 'Electrical'], 'Own crew hours, subcontractors and contractor work orders'],
+  ['materials', 'Materials', ['Materials', 'Equipment'], 'Panels, units, shingles, supplies, equipment'],
+  ['permits', 'Permits', ['Permits'], 'Building / electrical permits and inspections'],
+  ['interconnection', 'Interconnection', ['Interconnection'], 'Utility interconnection fees and upgrades'],
+  ['adders', 'Adders', ['Adders'], 'Extras: main panel upgrade, trenching, decking, critter guard…'],
+  ['other', 'Other', null, 'Design, rentals, disposal, commissions, financing fees, warranty'],
+];
+const pcGroupOf = cat => { for (const [k, , cats] of PC_GROUPS) if (cats && cats.includes(cat)) return k; return 'other'; };
+const doneAt = j => j.completedAt || (j.ops && j.ops.closedAt) || '';
+function pcOf(j) {
+  const F = finOf(j), bud = (j.fin.budget && j.fin.budget.byCat) || {}, g = {};
+  PC_GROUPS.forEach(([k]) => g[k] = { est: 0, actual: 0, committed: 0 });
+  Object.entries(F.byCat).forEach(([c, v]) => { const com = c.startsWith('__c_'), cat = com ? c.slice(4) : c; g[pcGroupOf(cat)][com ? 'committed' : 'actual'] += num(v); });
+  Object.entries(bud).forEach(([c, v]) => { g[pcGroupOf(c)].est += num(v); });
+  PC_GROUPS.forEach(([k]) => g[k].total = g[k].actual + g[k].committed);
+  const cost = F.actual + F.committed, profit = F.revenue - cost;
+  return { F, g, cost, profit, pct: F.revenue ? profit / F.revenue : 0, projCost: F.projected, projProfit: F.gross, projPct: F.pct, estCost: F.revisedCost, estProfit: F.revenue - F.revisedCost };
+}
+function projCostCard(j) {
+  const P = pcOf(j), F = P.F, none = P.cost < 0.005;
+  const cell = (l, v, cls = '', sub = '') => `<div><div class="l">${l}</div><div class="v ${cls}">${v}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
+  const add = (k, l, cats) => `${k === 'labor' && canRates() ? `<button class="btn sm ghost" data-act="addLabor" data-id="${j.id}" title="Log crew hours">＋ Hours</button>` : ''}<button class="btn sm ghost" data-act="addCost" data-id="${j.id}" data-cat="${esc((cats || ['Other'])[k === 'labor' ? 1 : 0])}" title="Add ${l.toLowerCase()} cost">＋ Cost</button>`;
+  return `<div class="card mb pc-card" id="pcCard"><div class="card-h"><h3>Project cost & profit</h3><span class="small muted">Internal only · never shown to customers or contractors</span></div>
+  <div class="card-b"><div class="calc-out pc-kpis">
+    ${cell('Contract value', money2(F.revenue), '', 'before sales tax')}
+    ${cell('Total cost', money2(P.cost), '', none ? 'no costs recorded yet' : `incurred ${money(F.actual)} + committed ${money(F.committed)}`)}
+    ${cell('Profit', none ? '—' : money2(P.profit), P.profit < 0 ? 'down' : 'up', none ? 'shows once costs are recorded' : pct2(P.pct) + ' margin')}
+    ${cell('Projected at completion', money2(P.projProfit), P.projProfit < 0 ? 'down' : 'up', `${pct2(P.projPct)}${F.remaining > 0.005 ? ` · incl. ${money(F.remaining)} still to spend` : ''}`)}
+  </div></div>
+  <div class="table-wrap"><table class="pc-t"><thead><tr><th>Cost</th><th class="right">Estimated</th><th class="right">Actual</th><th class="right">Committed</th><th class="right">Total</th><th class="right">% sale</th></tr></thead><tbody>
+  ${PC_GROUPS.map(([k, l, cats, hint]) => { const x = P.g[k]; return `<tr data-g="${k}"><td><div class="pc-l"><b title="${esc(hint)}">${l}</b><span class="pc-add">${add(k, l, cats)}</span></div><div class="small muted pc-hint">${hint}</div></td><td data-l="Estimated" class="right">${x.est ? money2(x.est) : '<span class="muted">—</span>'}</td><td data-l="Actual" class="right">${money2(x.actual)}</td><td data-l="Committed" class="right">${x.committed ? money2(x.committed) : '<span class="muted">—</span>'}</td><td data-l="Total" class="right b">${money2(x.total)}</td><td data-l="% sale" class="right small">${F.revenue ? pct2(x.total / F.revenue) : '—'}</td></tr>`; }).join('')}
+  </tbody><tfoot><tr><td class="b">Total cost</td><td data-l="Estimated" class="right b">${P.estCost ? money2(P.estCost) : '—'}</td><td data-l="Actual" class="right b">${money2(F.actual)}</td><td data-l="Committed" class="right b">${money2(F.committed)}</td><td data-l="Total" class="right b">${money2(P.cost)}</td><td data-l="% sale" class="right small">${F.revenue ? pct2(P.cost / F.revenue) : '—'}</td></tr>
+  <tr><td class="b">Profit</td><td data-l="Estimated" class="right ${P.estProfit < 0 ? 'down' : 'up'}">${P.estCost ? money2(P.estProfit) : '—'}</td><td></td><td></td><td data-l="Actual" class="right b ${P.profit < 0 ? 'down' : 'up'}">${none ? '—' : money2(P.profit)}</td><td data-l="Committed" class="right small b">${none ? '' : pct2(P.pct)}</td></tr></tfoot></table></div>
+  <div class="card-b small muted">Vendor bills, purchase orders, contractor work orders, crew hours and direct costs land here automatically. "Estimated" total is the proposal cost; lock the budget and use "Budget split" to estimate each type.</div></div>`;
+}
+{ const _pf = projFinancials; projFinancials = j => (canMoney() ? projCostCard(j) : '') + _pf(j); }
+
+/* Reporte semanal de ganancias por negocio */
+const PROFIT_ROLES = MONEY_ROLES;
+const profitOn = () => canMoney();
+const wkOf = d => ymd(weekStart(d instanceof Date ? d : parseLocal(d)));
+function weekRows(wk) {
+  const a = parseLocal(wk), b = addDays(a, 7);
+  return db.jobs.filter(j => j.status !== 'cancelled' && doneAt(j)).filter(j => { const t = new Date(doneAt(j)); return t >= a && t < b; })
+    .map(j => { projInit(j); const P = pcOf(j); return { j, P, div: j.division || 'other' }; });
+}
+function weekSum(rows) {
+  const s = { n: rows.length, revenue: 0, cost: 0, profit: 0, g: {} }; PC_GROUPS.forEach(([k]) => s.g[k] = 0);
+  rows.forEach(r => { s.revenue += r.P.F.revenue; s.cost += r.P.cost; s.profit += r.P.profit; PC_GROUPS.forEach(([k]) => s.g[k] += r.P.g[k].total); });
+  s.pct = s.revenue ? s.profit / s.revenue : 0; return s;
+}
+const profitDivs = () => Object.keys(DIV);
+function profitReport(wk) {
+  const rows = weekRows(wk), byDiv = {}; profitDivs().forEach(d => byDiv[d] = weekSum(rows.filter(r => r.div === d)));
+  const open = db.jobs.filter(j => j.status !== 'cancelled' && !doneAt(j) && !(j.ops && j.ops.closed)).map(j => ({ j, P: pcOf(projInit(j)) }));
+  const pipe = {}; profitDivs().forEach(d => { const o = open.filter(x => x.j.division === d); pipe[d] = { n: o.length, revenue: sumBy(o, x => x.P.F.revenue), profit: sumBy(o, x => x.P.projProfit) }; pipe[d].pct = pipe[d].revenue ? pipe[d].profit / pipe[d].revenue : 0; });
+  return { wk, end: ymd(addDays(parseLocal(wk), 6)), rows, byDiv, total: weekSum(rows), pipe };
+}
+const wkLabel = wk => `${fDate(parseLocal(wk))} – ${fDate(addDays(parseLocal(wk), 6))}`;
+ROUTES.profit = () => {
+  if (!profitOn()) return head('Not available', '') + '<div class="card"><div class="empty">Profit reports are for owners, finance and operations only.</div></div>';
+  const wk = state.filters.pwk || wkOf(addDays(new Date(), -7)), R = profitReport(wk), T = R.total;
+  const trend = Array.from({ length: 8 }, (_, i) => ymd(addDays(parseLocal(wk), -7 * (7 - i)))).map(w => { const rs = weekRows(w); return { w, d: Object.fromEntries(profitDivs().map(d => [d, weekSum(rs.filter(r => r.div === d))])) }; });
+  const maxP = Math.max(1, ...trend.flatMap(t => profitDivs().map(d => Math.abs(t.d[d].profit))));
+  const grp = s => PC_GROUPS.map(([k, l]) => `<div class="pc-bar"><span>${l}</span><div class="progress"><div style="width:${s.revenue ? Math.min(100, s.g[k] / s.revenue * 100) : 0}%"></div></div><b>${money(s.g[k])}</b></div>`).join('');
+  const divCard = d => { const s = R.byDiv[d], rs = R.rows.filter(r => r.div === d), p = R.pipe[d]; return `<div class="card mb pr-div" data-div="${d}"><div class="card-h"><h3>${DIV[d].icon} ${DIV[d].name}</h3><span class="small muted">${s.n} project${s.n === 1 ? '' : 's'} completed</span></div><div class="card-b">
+    <div class="grid g4 mb pr-kpis">${kpi('Sales', money(s.revenue))}${kpi('Cost', money(s.cost))}${kpi('Profit', `<span class="${s.profit < 0 ? 'down' : 'up'}">${money(s.profit)}</span>`)}${kpi('Margin', s.revenue ? pct2(s.pct) : '—')}</div>
+    ${s.n ? `<div class="pc-bars mb">${grp(s)}</div><div class="table-wrap"><table class="pr-t"><thead><tr><th>Project</th><th>Completed</th><th class="right">Sale</th><th class="right">Labor</th><th class="right">Materials</th><th class="right">Permits</th><th class="right">Interconn.</th><th class="right">Adders</th><th class="right">Other</th><th class="right">Profit</th><th class="right">Margin</th></tr></thead><tbody>
+    ${rs.map(({ j, P }) => `<tr class="click" data-go="#/job/${j.id}"><td><b>${esc(j.number)}</b><div class="small muted">${esc(cust(j.customerId).name)}</div></td><td>${fDate(doneAt(j))}</td><td class="right">${money(P.F.revenue)}</td>${PC_GROUPS.map(([k]) => `<td class="right">${money(P.g[k].total)}</td>`).join('')}<td class="right b ${P.profit < 0 ? 'down' : 'up'}">${money(P.profit)}</td><td class="right">${pct2(P.pct)}</td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="muted small">No projects completed this week.</div>'}
+    <div class="small muted mt">In progress: ${p.n} project${p.n === 1 ? '' : 's'} · ${money(p.revenue)} in contracts · projected profit ${money(p.profit)} (${pct2(p.pct)})</div>
+  </div></div>`; };
+  return head('Weekly profit', `Week of ${wkLabel(wk)} · profit on projects completed that week, by business`, `<div class="row"><button class="btn sm" data-act="pwk" data-d="-7">‹ Prev</button><input class="inp" type="date" style="width:auto" data-act-input="pwkPick" value="${wk}"><button class="btn sm" data-act="pwk" data-d="7">Next ›</button><button class="btn sm" data-act="profitPrint">⎙ Print</button><button class="btn sm" data-act="profitCsv">⇩ CSV</button>${cloud.on ? '<button class="btn sm primary" data-act="profitEmail">✉ Email report</button>' : ''}</div>`) + `
+  <div class="card mb"><div class="card-b"><div class="grid g4 pr-kpis">${kpi('Company sales', money(T.revenue), `${T.n} projects completed`)}${kpi('Company cost', money(T.cost))}${kpi('Company profit', `<span class="${T.profit < 0 ? 'down' : 'up'}">${money(T.profit)}</span>`)}${kpi('Aggregate margin', T.revenue ? pct2(T.pct) : '—', 'total profit ÷ total sales')}</div></div></div>
+  <div class="card mb"><div class="card-h"><h3>Last 8 weeks · profit by business</h3></div><div class="table-wrap"><table class="pr-trend"><thead><tr><th>Week</th>${profitDivs().map(d => `<th class="right">${DIV[d].name}</th>`).join('')}<th class="right">Company</th></tr></thead><tbody>
+  ${trend.map(t => { const tot = sumBy(profitDivs(), d => t.d[d].profit), rev = sumBy(profitDivs(), d => t.d[d].revenue); return `<tr class="${t.w === wk ? 'on' : ''}"><td><a href="#" data-act="pwkSet" data-w="${t.w}">${fDate(parseLocal(t.w))}</a></td>${profitDivs().map(d => `<td class="right"><div class="pr-spark"><div style="width:${Math.abs(t.d[d].profit) / maxP * 100}%;background:${t.d[d].profit < 0 ? 'var(--bad)' : DIV[d].color}"></div></div>${t.d[d].n ? `${money(t.d[d].profit)} <span class="small muted">${pct2(t.d[d].pct)}</span>` : '<span class="muted">—</span>'}</td>`).join('')}<td class="right b">${rev ? `${money(tot)} <span class="small muted">${pct2(tot / rev)}</span>` : '<span class="muted">—</span>'}</td></tr>`; }).join('')}
+  </tbody></table></div></div>
+  ${profitDivs().map(divCard).join('')}`;
+};
+function profitDoc(R) {
+  const co = db.settings.company || 'Company', T = R.total;
+  const tr = (cells, b) => `<tr>${cells.map((c, i) => `<td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;${i ? 'text-align:right;' : ''}${b ? 'font-weight:bold;' : ''}">${c}</td>`).join('')}</tr>`;
+  const sec = d => { const s = R.byDiv[d], rs = R.rows.filter(r => r.div === d); return `<h2 style="margin:22px 0 6px;font-size:17px">${esc(DIV[d].name)}</h2>
+    <p style="margin:0 0 8px">Sales <b>${money(s.revenue)}</b> · Cost <b>${money(s.cost)}</b> · Profit <b>${money(s.profit)}</b> · Margin <b>${pct2(s.pct)}</b> · ${s.n} project(s)</p>
+    ${s.n ? `<table style="border-collapse:collapse;width:100%;font-size:12px">${tr(['Project', 'Sale', ...PC_GROUPS.map(g => g[1]), 'Profit', 'Margin'], true)}${rs.map(({ j, P }) => tr([`${esc(j.number)} · ${esc(cust(j.customerId).name)}`, money(P.F.revenue), ...PC_GROUPS.map(([k]) => money(P.g[k].total)), money(P.profit), pct2(P.pct)])).join('')}${tr(['Total', money(s.revenue), ...PC_GROUPS.map(([k]) => money(s.g[k])), money(s.profit), pct2(s.pct)], true)}</table>` : '<p style="color:#64748b">No projects completed this week.</p>'}`; };
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Weekly profit ${R.wk}</title></head><body style="font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:28px">
+  <div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:1px">${esc(co)} · internal · confidential</div><h1 style="margin:4px 0 2px;font-size:22px">Weekly profit report</h1><div style="color:#64748b">Week of ${esc(wkLabel(R.wk))}</div>
+  <table style="border-collapse:collapse;margin-top:16px;font-size:13px">${tr(['', 'Sales', 'Cost', 'Profit', 'Margin', 'Projects'], true)}${profitDivs().map(d => { const s = R.byDiv[d]; return tr([esc(DIV[d].name), money(s.revenue), money(s.cost), money(s.profit), pct2(s.pct), s.n]); }).join('')}${tr(['Company', money(T.revenue), money(T.cost), money(T.profit), pct2(T.pct), T.n], true)}</table>
+  <p style="font-size:12px;color:#64748b">Aggregate margin = total profit ÷ total sales. Cost = labor + materials + permits + interconnection + adders + other (incurred + committed).</p>
+  ${profitDivs().map(sec).join('')}</body></html>`;
+}
+function profitPayload(R) {
+  const div = d => { const s = R.byDiv[d]; return { key: d, name: DIV[d].name, n: s.n, revenue: s.revenue, cost: s.cost, profit: s.profit, groups: Object.fromEntries(PC_GROUPS.map(([k]) => [k, s.g[k]])) }; };
+  return { week: R.wk, end: R.end, divisions: profitDivs().map(div), total: { n: R.total.n, revenue: R.total.revenue, cost: R.total.cost, profit: R.total.profit },
+    projects: R.rows.slice(0, 80).map(({ j, P }) => ({ number: j.number, customer: cust(j.customerId).name || '', division: DIV[j.division] ? DIV[j.division].name : '', revenue: P.F.revenue, cost: P.cost, profit: P.profit })) };
+}
+Object.assign(ACT, {
+  pwk: el => { const wk = state.filters.pwk || wkOf(addDays(new Date(), -7)); state.filters.pwk = ymd(addDays(parseLocal(wk), +el.dataset.d)); render(); },
+  pwkSet: el => { state.filters.pwk = el.dataset.w; render(); },
+  profitPrint: () => { const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups to print'); return; } w.document.write(profitDoc(profitReport(state.filters.pwk || wkOf(addDays(new Date(), -7))))); w.document.close(); setTimeout(() => { try { w.print(); } catch (e) { } }, 300); },
+  profitCsv: () => {
+    const R = profitReport(state.filters.pwk || wkOf(addDays(new Date(), -7)));
+    const rows = [['Week', 'Business', 'Project', 'Customer', 'Completed', 'Sale', ...PC_GROUPS.map(g => g[1]), 'Total cost', 'Profit', 'Margin %']];
+    R.rows.forEach(({ j, P }) => rows.push([R.wk, DIV[j.division] ? DIV[j.division].name : '', j.number, cust(j.customerId).name, ymd(new Date(doneAt(j))), P.F.revenue.toFixed(2), ...PC_GROUPS.map(([k]) => P.g[k].total.toFixed(2)), P.cost.toFixed(2), P.profit.toFixed(2), (P.pct * 100).toFixed(1)]));
+    profitDivs().forEach(d => { const s = R.byDiv[d]; rows.push([R.wk, DIV[d].name, 'TOTAL', '', '', s.revenue.toFixed(2), ...PC_GROUPS.map(([k]) => s.g[k].toFixed(2)), s.cost.toFixed(2), s.profit.toFixed(2), (s.pct * 100).toFixed(1)]); });
+    download(`tasquill-weekly-profit-${R.wk}.csv`, '\ufeff' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
+  },
+  profitEmail: () => {
+    const R = profitReport(state.filters.pwk || wkOf(addDays(new Date(), -7)));
+    form({ title: 'Email weekly profit report', saveLabel: 'Send', fields: [{ k: 'to', label: 'To (up to 5, comma separated)', value: db.settings.profitReportTo || me(), required: true, full: true }, { k: 'note', label: 'Note (optional)', type: 'textarea', full: true }],
+      onSave(v) {
+        db.settings.profitReportTo = v.to;
+        emailCall('send_report', { to: v.to, note: v.note, report: profitPayload(R) }).then(r => toast(r && r.ok ? `Report sent to ${v.to}` : 'Could not send: ' + ((r && (r.message || r.error)) || 'error'))).catch(e => toast('Could not send: ' + e.message));
+      } });
+  },
+});
+INPUT.pwkPick = el => { if (el.value) { state.filters.pwk = wkOf(el.value); render(); } };
+NAV_LABEL.profit = 'Weekly profit'; NAV_ICON.profit = 'chart';
+{ const g = NAV_GROUPS.find(x => x.k === 'reporting'); if (g && !g.items.includes('profit')) g.items.splice(g.items.indexOf('reports') + 1, 0, 'profit'); }
+['tech', 'sales', 'office'].forEach(r => { ROLE_DENY[r] = ROLE_DENY[r] || []; if (!ROLE_DENY[r].includes('profit')) ROLE_DENY[r].push('profit'); });
+// Cada lunes: aviso de que el reporte de la semana pasada está listo (solo para roles con dinero).
+{ const _aa = alertsAll; alertsAll = () => { const out = _aa(); try { if (profitOn() && db.jobs.length) { const wk = wkOf(addDays(new Date(), -7)), rows = weekRows(wk), R = weekSum(rows), key = 'wkprofit:' + wk, k = (db.alerts || []).find(a => a.kind === 'ack' && a.ackKey === key);
+  out.push({ level: 1, key, kind: 'Weekly profit', sev: 'info', title: `Weekly profit ready — week of ${fDate(parseLocal(wk))}: ${money(R.profit)} on ${money(R.revenue)} (${pct2(R.pct)})`, text: profitDivs().map(d => `${DIV[d].name} ${money(weekSum(rows.filter(r => r.div === d)).profit)}`).join(' · '), href: '#/profit', age: 0, acked: !!(k && (!k.until || k.until > iso(new Date()))) }); } } catch (e) { } return out; }; }
 hydrateIcons();
 boot();
 })();

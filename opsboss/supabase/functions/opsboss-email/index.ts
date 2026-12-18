@@ -3,7 +3,7 @@
 //   RESEND_API_KEY (obligatorio) · EMAIL_FROM (opcional, solo para la empresa principal, p. ej. "Nexis Power <team@tasquill.com>").
 // Las demás empresas envían como "<Empresa> <team@tasquill.com>" y las respuestas van al correo de quien envía.
 // El dominio del remitente debe estar verificado en Resend.
-// Acciones: status (¿está configurado?) · send (envía y devuelve el link del portal) · send_cwo (work order al contratista) ·
+// Acciones: status (¿está configurado?) · send (envía y devuelve el link del portal) · send_cwo (work order al contratista) · send_report (reporte semanal de ganancias, interno) ·
 //   invite (owner/admin: crea la invitación y le manda al usuario el email con su link para crear la contraseña) ·
 //   company / reinvite (super-admin de Tasquill: crea una empresa nueva o reenvía el link a su dueño).
 // Autenticación: la sesión del usuario de Tasquill; técnicos y subcontratistas no envían propuestas.
@@ -187,6 +187,47 @@ Deno.serve(async (req) => {
       const out = await r.json().catch(() => ({}));
       if (!r.ok) return json({ error: 'provider', message: out?.message || `Resend ${r.status}` }, 502);
       return json({ ok: true, id: out.id, link, to, from: fromAddr(s, home) });
+    }
+    // Reporte semanal de ganancias (interno): solo roles con acceso a dinero; el HTML se arma aquí con números, no con HTML del navegador.
+    if (action === 'send_report') {
+      if (!['owner', 'admin', 'finance', 'ops', 'ops_manager', 'purchasing'].includes(role)) return json({ error: 'forbidden' }, 403);
+      if (!RESEND) return json({ error: 'not_configured' }, 400);
+      const to = String(p.to || '').split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+      if (!to.length || to.length > 5 || !to.every((x) => EMAIL.test(x))) return json({ error: 'bad_email' }, 400);
+      const R = p.report || {}, wk = /^\d{4}-\d{2}-\d{2}$/.test(String(R.week)) ? String(R.week) : '', end = /^\d{4}-\d{2}-\d{2}$/.test(String(R.end)) ? String(R.end) : '';
+      if (!wk) return json({ error: 'bad_report' }, 400);
+      const pc = (a: unknown, b: unknown) => num(b) ? (num(a) / num(b) * 100).toFixed(1) + '%' : '—';
+      const G = [['labor', 'Labor'], ['materials', 'Materials'], ['permits', 'Permits'], ['interconnection', 'Interconnection'], ['adders', 'Adders'], ['other', 'Other']];
+      const td = (v: string, right = false, b = false) => `<td style="padding:6px 8px;border-bottom:1px solid #e6e9f0;font-size:13px;${right ? 'text-align:right;' : ''}${b ? 'font-weight:bold;' : ''}">${v}</td>`;
+      const divs = (Array.isArray(R.divisions) ? R.divisions : []).slice(0, 10), projs = (Array.isArray(R.projects) ? R.projects : []).slice(0, 80), T = R.total || {};
+      const fmt = (d: string) => new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      const color = /^#[0-9a-f]{3,8}$/i.test(String(s.brandColor || '')) ? String(s.brandColor) : '#4f46e5';
+      const summary = divs.map((d: any) => `<tr>${td(esc(d.name), false, true)}${td(money(d.revenue), true)}${td(money(d.cost), true)}${td(money(d.profit), true, true)}${td(pc(d.profit, d.revenue), true)}${td(String(Math.round(num(d.n))), true)}</tr>`).join('')
+        + `<tr>${td('Company', false, true)}${td(money(T.revenue), true, true)}${td(money(T.cost), true, true)}${td(money(T.profit), true, true)}${td(pc(T.profit, T.revenue), true, true)}${td(String(Math.round(num(T.n))), true, true)}</tr>`;
+      const costs = divs.map((d: any) => `<tr>${td(esc(d.name), false, true)}${G.map(([k]) => td(money(d.groups?.[k]), true)).join('')}</tr>`).join('');
+      const plist = projs.map((x: any) => `<tr>${td(`${esc(x.number)} · ${esc(x.customer)}<br><span style="color:#64748b;font-size:12px">${esc(x.division)}</span>`)}${td(money(x.revenue), true)}${td(money(x.cost), true)}${td(money(x.profit), true, true)}${td(pc(x.profit, x.revenue), true)}</tr>`).join('');
+      const head = (cols: string[]) => `<tr>${cols.map((c, i) => `<th style="padding:6px 8px;font-size:11px;color:#64748b;text-transform:uppercase;text-align:${i ? 'right' : 'left'};border-bottom:2px solid #e6e9f0">${c}</th>`).join('')}</tr>`;
+      const note = esc(String(p.note || '').slice(0, 2000)).replace(/\n/g, '<br>');
+      const html = `<!doctype html><html><body style="margin:0;background:#eef1f6;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f6;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;background:#ffffff;border-radius:14px;overflow:hidden">
+<tr><td style="background:${color};padding:18px 26px;color:#ffffff"><div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;opacity:.85">${esc(s.company || '')} · internal</div><div style="font-size:20px;font-weight:bold;margin-top:4px">Weekly profit · ${esc(fmt(wk))}${end ? ' – ' + esc(fmt(end)) : ''}</div></td></tr>
+${note ? `<tr><td style="padding:18px 26px 0;font-size:14px;line-height:1.55">${note}</td></tr>` : ''}
+<tr><td style="padding:18px 26px 6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${head(['Business', 'Sales', 'Cost', 'Profit', 'Margin', 'Projects'])}${summary}</table>
+<p style="font-size:12px;color:#64748b;margin:8px 0 0">Profit on projects completed this week. Aggregate margin = total profit ÷ total sales.</p></td></tr>
+<tr><td style="padding:14px 26px 6px"><div style="font-weight:bold;margin-bottom:6px">Cost by type</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${head(['Business', ...G.map((g) => g[1])])}${costs}</table></td></tr>
+${plist ? `<tr><td style="padding:14px 26px 22px"><div style="font-weight:bold;margin-bottom:6px">Projects</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${head(['Project', 'Sale', 'Cost', 'Profit', 'Margin'])}${plist}</table></td></tr>` : '<tr><td style="padding:14px 26px 22px;color:#64748b;font-size:13px">No projects were completed this week.</td></tr>'}
+<tr><td style="background:#f6f8fb;padding:12px 26px;font-size:11.5px;color:#8a93a5">Confidential — contains costs and margins. Sent from Tasquill.</td></tr>
+</table></td></tr></table></body></html>`;
+      const text = `Weekly profit ${wk}\n` + divs.map((d: any) => `${d.name}: sales ${money(d.revenue)}, cost ${money(d.cost)}, profit ${money(d.profit)} (${pc(d.profit, d.revenue)})`).join('\n') + `\nCompany: profit ${money(T.profit)} on ${money(T.revenue)} (${pc(T.profit, T.revenue)})`;
+      const u = await caller(auth);
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: fromAddr(s, home), to, reply_to: u?.email || undefined, subject: `${clean(s.company) || 'Tasquill'} — weekly profit ${wk}`, html, text }),
+      });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ error: 'provider', message: out?.message || `Resend ${r.status}` }, 502);
+      return json({ ok: true, id: out.id, to });
     }
     // Work order para un contratista: email con el link privado para ver, aceptar y firmar.
     if (action === 'send_cwo') {
