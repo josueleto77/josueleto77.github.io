@@ -7,7 +7,7 @@
 //                               persona (de 7 días atrás a 120 adelante): crea, actualiza o borra eventos. Idempotente.
 //   { action: 'busy', from, to } → horas ocupadas en Google de cada persona conectada (sin contar los eventos de Tasquill)
 // GET ?code=…&state=…  → regreso de Google; guarda el token y vuelve a la página donde la persona hizo clic en Connect.
-// Secretos: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET; APP_URL opcional. Tokens en opsboss_integrations (key "gcal:<userId>"),
+// Secretos: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET; APP_URL opcional. Tokens cifrados en opsboss_integrations (key "gcal:<userId>"),
 // que solo lee el service role. La persona se vincula a su ficha de equipo por correo (Team → Login email).
 
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -18,12 +18,36 @@ const CSECRET = Deno.env.get('GOOGLE_CLIENT_SECRET') ?? '';
 const APP_URL = Deno.env.get('APP_URL') ?? 'https://tasquill.com/';
 const REDIRECT = `${SB_URL}/functions/v1/opsboss-gcal`;
 const TZ = 'America/New_York';
-const RETURN_TO = ['settings', 'schedule', 'setup', 'home', 'mydocs'];
+const RETURN_TO = ['settings', 'schedule', 'setup', 'home', 'mydocs', 'integrations'];
 const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.freebusy'];
 const H = { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json' };
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 type Rec = Record<string, any>;
+// Tokens cifrados (AES-256-GCM, llave derivada con HKDF de TOKEN_ENC_KEY o de la service role key).
+const _b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+const _unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+let _encKey: CryptoKey | null = null;
+async function encKey() {
+  if (_encKey) return _encKey;
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(Deno.env.get('TOKEN_ENC_KEY') || SB_SERVICE), 'HKDF', false, ['deriveKey']);
+  _encKey = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('tasquill-tokens-v1'), info: new TextEncoder().encode('oauth') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  return _encKey;
+}
+const SECRET_FIELDS = ['refresh', 'access', 'accessExp'];
+async function sealCfg(v: Rec): Promise<Rec> {
+  const pub: Rec = {}, sec: Rec = {};
+  for (const [k, x] of Object.entries(v)) (SECRET_FIELDS.includes(k) ? sec : pub)[k] = x;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  pub.secret = `v1:${_b64(iv)}:${_b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await encKey(), new TextEncoder().encode(JSON.stringify(sec)))))}`;
+  return pub;
+}
+async function openCfg(v: Rec | null): Promise<Rec | null> {
+  if (!v || !v.secret) return v;
+  const out = { ...v }; delete out.secret;
+  try { const [, iv, ct] = String(v.secret).split(':'); Object.assign(out, JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: _unb64(iv) }, await encKey(), _unb64(ct))))); } catch { /* llave cambió: hay que reconectar */ }
+  return out;
+}
 
 async function me(auth: string | null): Promise<{ id: string; email: string; role: string; co: string } | null> {
   if (!auth?.startsWith('Bearer ')) return null;
@@ -37,16 +61,17 @@ async function me(auth: string | null): Promise<{ id: string; email: string; rol
 // Todo queda dentro de la empresa (co) de la persona.
 async function cfgList(co: string): Promise<Rec[]> {
   const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?company_id=eq.${co}&key=like.gcal:*&select=key,value`, { headers: H });
-  return r.ok ? await r.json() : [];
+  const list: Rec[] = r.ok ? await r.json() : [];
+  return Promise.all(list.map(async (x) => ({ ...x, value: await openCfg(x.value) })));
 }
 async function cfgGet(co: string, uid: string): Promise<Rec | null> {
   const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?company_id=eq.${co}&key=eq.gcal:${uid}&select=value`, { headers: H });
   const [row] = r.ok ? await r.json() : [];
-  return row?.value ?? null;
+  return openCfg(row?.value ?? null);
 }
 async function cfgSet(co: string, uid: string, v: Rec | null) {
   if (!v) { await fetch(`${SB_URL}/rest/v1/opsboss_integrations?company_id=eq.${co}&key=eq.gcal:${uid}`, { method: 'DELETE', headers: H }); return; }
-  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?on_conflict=company_id,key`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ company_id: co, key: 'gcal:' + uid, value: v, updated_at: new Date().toISOString() }]) });
+  const r = await fetch(`${SB_URL}/rest/v1/opsboss_integrations?on_conflict=company_id,key`, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ company_id: co, key: 'gcal:' + uid, value: await sealCfg(v), updated_at: new Date().toISOString() }]) });
   if (!r.ok) throw new Error('db ' + r.status);
 }
 async function rows(co: string, coll: string, filter = '') {

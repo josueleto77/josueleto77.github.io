@@ -8059,7 +8059,7 @@ function commLog(c, kind, text, via) {
   c.log = [{ ts: iso(new Date()), by, kind, text: kind === 'call' ? (text || 'Called ' + (c.phone || '')) : `${via === 'highlevel' ? 'Text from the company number' : 'Text'}: ${text}` }, ...(c.log || [])].slice(0, 500);
   log(`${kind === 'call' ? 'Call to' : 'Text sent to'} ${c.name}`);
 }
-const contactBar = c => !c || !c.phone ? '' : `<div class="ct-bar"><button class="btn ct-call" data-act="ctCall" data-id="${c.id}">${ico('phone')}<span>Call</span></button><button class="btn ct-text" data-act="ctText" data-id="${c.id}">${ico('sms')}<span>Text</span></button><span class="small muted ct-from">${ghlOn() ? 'Texts go out from the company number (HighLevel). Calls use your phone.' : 'Calls and texts use your phone.'} Both are saved to the history.</span></div>`;
+const contactBar = c => !c || !(c.phone || c.email) ? '' : `<div class="ct-bar">${c.phone ? `<button class="btn ct-call" data-act="ctCall" data-id="${c.id}">${ico('phone')}<span>Call</span></button><button class="btn ct-text" data-act="ctText" data-id="${c.id}">${ico('sms')}<span>Text</span></button>` : ''}${c.email ? `<button class="btn ct-mail" data-act="ctEmail" data-id="${c.id}">${ico('mail')}<span>Email</span></button>` : ''}<span class="small muted ct-from">${ghlOn() ? 'Texts go out from the company number (HighLevel). Calls use your phone.' : 'Calls and texts use your phone.'} Everything is saved to the history.</span></div>`;
 ACT.ctCall = el => { const c = byId('customers', el.dataset.id); if (!c || !c.phone) return; commLog(c, 'call', '', 'phone'); save(); setTimeout(render, 400); location.href = 'tel:' + c.phone.replace(/[^\d+]/g, ''); };
 ACT.ctText = el => {
   const c = byId('customers', el.dataset.id); if (!c || !c.phone) return;
@@ -8296,6 +8296,148 @@ ACT.projDone = el => {
     log(`🏁 ${j.number} finished — inspection task for Ops`);
     toast('Project finished ✓ Ops will schedule the inspection');
   });
+};
+
+/* ── Mejoras fase 3: página de Integraciones (estado y conexión con un clic), correo desde Gmail/Outlook y fotos a Google Drive ── */
+async function connCall(action, payload = {}) {
+  const { data: { session } } = await cloud.sb.auth.getSession();
+  const r = await fetch(`${CFG.url}/functions/v1/opsboss-connect`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.key, Authorization: `Bearer ${session ? session.access_token : ''}` }, body: JSON.stringify({ action, ...payload }) });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok || out.error) throw Object.assign(new Error(out.message || out.error || 'Error ' + r.status), { code: out.error });
+  return out;
+}
+let connState = null;
+async function connStatus(force) { if (!cloud.on) return null; if (force || !connState || Date.now() - connState.at > 30000) { try { connState = { at: Date.now(), s: await connCall('status') }; } catch (e) { connState = { at: Date.now(), s: null, err: e.message }; } } return connState.s; }
+const mailOn = () => { const p = connState && connState.s && connState.s.providers; return p ? (p.gmail.connected ? 'gmail' : p.outlook.connected ? 'outlook' : '') : ''; };
+ICONS.folder = ICONS.folder || '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>';
+ICONS.card = ICONS.card || '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19M6 15h4"/>';
+const INTEG = [
+  { k: 'gcal', name: 'Google Calendar', ic: 'calendar', color: '#1a73e8', scope: 'me', what: 'Your projects and visits show up in your own Google Calendar, with phone reminders. Busy times show in the schedule.' },
+  { k: 'gdrive', name: 'Google Drive', ic: 'folder', color: '#0f9d58', scope: 'me', what: 'Save project photos to a “Tasquill” folder in your Drive with one tap from the photo checklist.' },
+  { k: 'gmail', name: 'Gmail', ic: 'mail', color: '#d93025', scope: 'me', what: 'Emails you send to customers from Tasquill go out from your own Gmail and land in your Sent folder.' },
+  { k: 'outlook', name: 'Outlook', ic: 'mail', color: '#0a64ad', scope: 'me', what: 'Same as Gmail, for Microsoft 365 / Outlook accounts.' },
+  { k: 'stripe', name: 'Stripe', ic: 'card', color: '#635bff', scope: 'co', roles: ['owner', 'admin', 'finance'], what: 'Customers pay invoices and deposits online by card or bank. Money goes to your company’s Stripe account.' },
+  { k: 'qbo', name: 'QuickBooks', ic: 'dollar', color: '#2ca01c', scope: 'co', roles: ['owner', 'admin', 'finance'], what: 'Read-only import of invoices, payments, bills and expenses for job costing. Nothing is written to QuickBooks.' },
+  { k: 'ghl', name: 'HighLevel', ic: 'sms', color: '#155eef', scope: 'co', roles: ['owner', 'admin'], what: 'Texts go out from the company number, and new HighLevel leads land in the pipeline.' },
+  { k: 'hubspot', name: 'HubSpot', ic: 'plug', color: '#ff7a59', scope: 'co', roles: ['owner', 'admin'], what: 'Import contacts and deals from HubSpot.' },
+];
+const integFor = () => INTEG.filter(x => x.scope === 'me' ? cloud.role !== 'customer' : (!cloud.on || x.roles.includes(cloud.role)));
+const iState = {};
+function integCard(x) {
+  const s = iState[x.k], on = s && s.connected, pill = !cloud.on ? '<span class="pill">Sign in</span>' : !s ? '<span class="pill">Checking…</span>' : s.error ? '<span class="pill bad">Error</span>' : on ? '<span class="pill ok">● Connected</span>' : s.configured === false ? '<span class="pill">Coming soon</span>' : '<span class="pill">Not connected</span>';
+  let acts = '';
+  if (cloud.on && s && !s.error) {
+    if (on) acts = `${s.extra || ''}<button class="btn ghost danger in-dis" data-act="integOff" data-k="${x.k}">Disconnect</button>`;
+    else if (s.configured === false) acts = cloud.platform ? `<span class="small muted">${esc(s.setup || '')}</span>` : '<span class="small muted">Tasquill is switching this on — the Connect button will appear here.</span>';
+    else acts = `<button class="btn primary in-con" data-act="integOn" data-k="${x.k}">${ico('plug')} Connect ${esc(x.name)}</button>`;
+  }
+  return `<div class="card in-card ${on ? 'on' : ''}" data-integ="${x.k}"><div class="card-b">
+    <div class="in-top"><span class="in-logo" style="background:${x.color}">${ico(x.ic)}</span><div style="flex:1;min-width:0"><div class="b in-name">${esc(x.name)}</div><div class="small muted">${x.scope === 'me' ? 'Your account' : 'Company account'}</div></div>${pill}</div>
+    <p class="small in-what">${x.what}</p>
+    ${on && s.account ? `<div class="small in-acct">${ico('check')} ${esc(s.account)}</div>` : ''}${s && s.error ? `<div class="auth-msg bad small">${esc(s.error)}</div>` : ''}
+    <div class="in-acts">${acts}</div></div></div>`;
+}
+ROUTES.integrations = () => {
+  const list = integFor(), me_ = list.filter(x => x.scope === 'me'), co = list.filter(x => x.scope === 'co');
+  return head('Integrations', 'Connect the tools you already use. One click to connect, one click to disconnect.') +
+    (!cloud.on ? '<div class="card mb"><div class="card-b small">Sign in to connect your accounts. In demo mode nothing is connected.</div></div>' : '') +
+    `<h3 class="in-h">Your accounts</h3><div class="in-grid">${me_.map(integCard).join('')}</div>` +
+    (co.length ? `<h3 class="in-h">Company accounts</h3><div class="in-grid">${co.map(integCard).join('')}</div>` : '') +
+    `<p class="small muted mt">Connections use each service’s own sign-in page — Tasquill never sees your passwords. Access tokens are stored encrypted on the server and can be removed any time with Disconnect.</p>`;
+};
+async function integLoad() {
+  if (!cloud.on || !$('.in-grid')) return;
+  const list = integFor(), set = (k, v) => { iState[k] = v; const el = $(`[data-integ="${k}"]`); if (el) el.outerHTML = integCard(INTEG.find(x => x.k === k)); };
+  const tasks = [];
+  if (list.some(x => ['gdrive', 'gmail', 'outlook'].includes(x.k))) tasks.push(connStatus(true).then(s => {
+    const P = s && s.providers;
+    ['gdrive', 'gmail', 'outlook'].forEach(k => {
+      if (!P) { set(k, { error: (connState && connState.err) || 'Not available yet' }); return; }
+      const p = P[k], google = k !== 'outlook';
+      set(k, { configured: p.configured, connected: p.connected, account: p.email ? `Connected as ${p.email}` : '', setup: google ? `Platform admin: save GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in Supabase secrets and add ${s.redirectUri} as a redirect URI in the Google OAuth client.` : `Platform admin: register an app in Microsoft Entra (redirect URI ${s.redirectUri}, delegated Mail.Send + User.Read + offline_access) and save MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET in Supabase secrets.`,
+        extra: k === 'gdrive' && p.folderUrl ? `<a class="btn" href="${esc(p.folderUrl)}" target="_blank" rel="noopener">${ico('folder')} Open folder</a>` : '' });
+    });
+  }));
+  tasks.push(gcalCall('status').then(s => { gcalState = { at: Date.now(), s }; set('gcal', { configured: s.configured, connected: s.connected, account: s.googleEmail ? `Connected as ${s.googleEmail}${s.lastSync ? ' · synced ' + new Date(s.lastSync).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}` : '', setup: 'Platform admin: save GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in Supabase secrets.', extra: '<button class="btn" data-act="gcalSync">↻ Sync now</button>' }); }).catch(e => set('gcal', { error: e.message })));
+  if (list.some(x => x.k === 'qbo')) tasks.push(qboCall('status').then(s => set('qbo', { configured: s.configured, connected: s.connected, account: s.connected ? `${s.companyName || s.realmId}${s.lastSync ? ' · synced ' + new Date(s.lastSync).toLocaleDateString('en-US') : ''}` : '', setup: 'Platform admin: save QBO_CLIENT_ID / QBO_CLIENT_SECRET / QBO_ENV in Supabase secrets.', extra: '<a class="btn" href="#/accounting">Open accounting</a>' })).catch(e => set('qbo', { error: e.message })));
+  if (list.some(x => ['stripe', 'hubspot'].includes(x.k))) tasks.push(cloud.sb.rpc('opsboss_keys_status').then(({ data: k, error }) => {
+    const st = k && k.stripe && k.stripe.secretKey, hs = k && k.hubspot && k.hubspot.token;
+    if (list.some(x => x.k === 'stripe')) set('stripe', error ? { error: error.message } : { configured: true, connected: !!st || !!(k && k.home), account: st ? `Key saved (…${String(st).slice(-4)})` : k && k.home ? 'Using the Nexis Power account' : '', manual: true });
+    if (list.some(x => x.k === 'hubspot')) set('hubspot', error ? { error: error.message } : { configured: true, connected: !!hs, account: hs ? `Private app token saved (…${String(hs).slice(-4)})` : '', manual: true });
+  }));
+  if (list.some(x => x.k === 'ghl')) set('ghl', { configured: true, connected: ghlOn(), account: ghlOn() ? 'Company number connected' : '', manual: true });
+  await Promise.all(tasks.map(t => t.catch(() => {})));
+}
+ROUTES['integrations:after'] = () => {
+  const q = new URLSearchParams(location.hash.split('?')[1] || ''), c = q.get('conn'), g = q.get('gcal');
+  if (c || g) {
+    const [k, st] = c ? c.split(':') : ['gcal', g], x = INTEG.find(i => i.k === k);
+    toast(st === 'connected' ? `${x ? x.name : 'Account'} connected ✓` : `${x ? x.name : 'Connection'} not connected: ${st}`);
+    history.replaceState(null, '', location.pathname + location.search + '#/integrations');
+  }
+  integLoad();
+};
+// Conectar / desconectar con un clic
+const MANUAL_GO = { stripe: '#/settings', hubspot: '#/settings', ghl: '#/settings' };
+ACT.integOn = async el => {
+  const k = el.dataset.k;
+  if (k === 'gcal') return ACT.gcalConnect(el);
+  if (k === 'qbo') return ACT.qboConnect(el);
+  if (MANUAL_GO[k]) { location.hash = MANUAL_GO[k]; toast(k === 'stripe' ? 'Paste your Stripe keys in “Integrations & keys”' : 'Set it up in Settings'); return; }
+  el.disabled = true; const t = el.innerHTML; el.textContent = 'Opening sign-in…';
+  try { const r = await connCall('connect', { provider: k, ret: 'integrations' }); location.href = r.url; }
+  catch (e) { toast(e.message); el.disabled = false; el.innerHTML = t; }
+};
+ACT.integOff = el => {
+  const k = el.dataset.k, x = INTEG.find(i => i.k === k);
+  if (k === 'gcal') return ACT.gcalDisconnect();
+  if (k === 'qbo') return ACT.qboDisconnect();
+  if (MANUAL_GO[k]) { location.hash = MANUAL_GO[k]; toast('Remove the key in Settings → Integrations & keys'); return; }
+  confirmDlg(`Disconnect ${x.name}? You can connect it again any time.`, async () => { try { await connCall('disconnect', { provider: k }); toast(`${x.name} disconnected`); connState = null; integLoad(); } catch (e) { toast(e.message); } });
+};
+{ const _gd = ACT.gcalDisconnect; ACT.gcalDisconnect = () => { _gd(); const ok = $('#cfYes'); if (ok) { const f = ok.onclick; ok.onclick = async () => { await f(); setTimeout(integLoad, 600); }; } }; }
+NAV_LABEL.integrations = 'Integrations'; NAV_ICON.integrations = 'plug';
+{ const g = NAV_GROUPS.find(x => x.k === 'team'); if (g && !g.items.includes('integrations')) g.items.splice(g.items.indexOf('settings') + 1, 0, 'integrations'); }
+['sub', 'sales', 'sales_manager', 'marketing', 'scheduler'].forEach(r => { if (ROLE_ALLOW[r] && !ROLE_ALLOW[r].includes('integrations')) ROLE_ALLOW[r].push('integrations'); });
+
+// Correo al cliente desde el Gmail/Outlook de la persona (o desde su app de correo si no hay ninguno conectado). Queda en el historial.
+const MAIL_QUICK = [
+  ['Following up', 'Hi {first},\n\nJust following up on your project. Let me know if you have any questions — happy to help.\n\nThanks,\n{me}\n{company}'],
+  ['Your proposal', 'Hi {first},\n\nI wanted to make sure you received your proposal. I’m happy to walk you through it whenever works for you.\n\nThanks,\n{me}\n{company}'],
+  ['Scheduling', 'Hi {first},\n\nWe’re ready to schedule your project. What days work best for you this week or next?\n\nThanks,\n{me}\n{company}'],
+];
+ACT.ctEmail = async el => {
+  const c = byId('customers', el.dataset.id); if (!c || !c.email) return;
+  if (cloud.on) await connStatus();
+  const via = mailOn(), fill = t => t.replace(/\{first\}/g, (c.name || '').split(' ')[0]).replace(/\{me\}/g, (repName() || '').split(' ')[0] || 'The team').replace(/\{company\}/g, db.settings.company || '');
+  modal({ title: `Email ${esc(c.name)}`, body: `<div class="small muted mb">To ${esc(c.email)} · ${via ? `from your ${via === 'gmail' ? 'Gmail' : 'Outlook'}` : `opens your email app${cloud.on ? ' — <a href="#/integrations" data-dismiss>connect Gmail or Outlook</a> to send from here' : ''}`}</div>
+    <div class="ct-quick">${MAIL_QUICK.map(([t], i) => `<button type="button" class="chip" data-m="${i}">${esc(t)}</button>`).join('')}</div>
+    <label class="f mt">Subject<input class="inp" id="emSub" placeholder="Subject"></label><label class="f mt">Message<textarea class="inp" id="emMsg" rows="7" placeholder="Tap a template above or write your message"></textarea></label>`,
+    foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="emSend">${ico('mail')} Send email</button>`,
+    onMount(bg, close) {
+      bg.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { const [t, m] = MAIL_QUICK[+b.dataset.m]; $('#emSub', bg).value = `${t} — ${db.settings.company || ''}`.replace(/ — $/, ''); $('#emMsg', bg).value = fill(m); } });
+      $('#emSend', bg).onclick = async () => {
+        const sub = $('#emSub', bg).value.trim(), msg = $('#emMsg', bg).value.trim(); if (!sub || !msg) { toast('Write a subject and a message'); return; }
+        if (via) { const b = $('#emSend', bg); b.disabled = true; b.textContent = 'Sending…'; try { await connCall('send_email', { to: c.email, subject: sub, text: msg, via, customerId: c.id }); commLog(c, 'email', `${sub}\n\n${msg}`, via); save(); close(); render(); toast('Email sent ✓'); } catch (e) { b.disabled = false; b.innerHTML = `${ico('mail')} Send email`; toast(e.message); } return; }
+        commLog(c, 'email', `${sub}\n\n${msg}`, 'mailto'); save(); close(); render(); location.href = `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(sub)}&body=${encodeURIComponent(msg)}`;
+      };
+    } });
+};
+// Fotos del proyecto a Google Drive
+{ const _pa2 = ROUTES['photos:after']; ROUTES['photos:after'] = async id => {
+  const ph = $('.page-head'), j = db.jobs.find(x => x.id === id);
+  if (cloud.on && ph && j && (j.reqPhotos || []).length && !$('#driveSave')) { const acts = ph.lastElementChild; if (acts && acts !== ph.firstElementChild) acts.insertAdjacentHTML('afterbegin', `<button class="btn" id="driveSave" data-act="driveSave" data-id="${j.id}">${ico('folder')} Save to Google Drive</button>`); }
+  return _pa2(id);
+}; }
+ACT.driveSave = async el => {
+  const s = await connStatus(); const p = s && s.providers && s.providers.gdrive;
+  if (!p || !p.connected) { modal({ title: 'Connect Google Drive', body: '<p>Connect your Google Drive once, then save project photos with one tap.</p>', foot: '<button class="btn" data-dismiss>Not now</button><a class="btn primary" href="#/integrations" data-dismiss>Go to Integrations</a>' }); return; }
+  el.disabled = true; const t = el.innerHTML; let total = 0, url = '';
+  try { for (let i = 0; i < 6; i++) { el.textContent = `Saving… ${total ? total + ' done' : ''}`; const r = await connCall('drive_upload', { jobId: el.dataset.id }); total += r.uploaded; url = r.folderUrl; if (!r.remaining || !r.uploaded) break; }
+    toast(total ? `${total} photo${total > 1 ? 's' : ''} saved to Google Drive ✓` : 'Everything is already in Google Drive');
+    if (url) modal({ title: 'Saved to Google Drive', body: `<p>${total ? `${total} photo${total > 1 ? 's were' : ' was'} copied` : 'The photos are already there'}.</p>`, foot: `<button class="btn" data-dismiss>Close</button><a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener" data-dismiss>${ico('folder')} Open folder</a>` });
+  } catch (e) { toast(e.message); }
+  el.disabled = false; el.innerHTML = t;
 };
 hydrateIcons();
 boot();
