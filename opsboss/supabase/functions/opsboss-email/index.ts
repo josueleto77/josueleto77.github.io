@@ -3,7 +3,7 @@
 //   RESEND_API_KEY (obligatorio) · EMAIL_FROM (opcional, solo para la empresa principal, p. ej. "Nexis Power <team@tasquill.com>").
 // Las demás empresas envían como "<Empresa> <team@tasquill.com>" y las respuestas van al correo de quien envía.
 // El dominio del remitente debe estar verificado en Resend.
-// Acciones: status (¿está configurado?) · send (envía y devuelve el link del portal) ·
+// Acciones: status (¿está configurado?) · send (envía y devuelve el link del portal) · send_cwo (work order al contratista) ·
 //   invite (owner/admin: crea la invitación y le manda al usuario el email con su link para crear la contraseña) ·
 //   company / reinvite (super-admin de Tasquill: crea una empresa nueva o reenvía el link a su dueño).
 // Autenticación: la sesión del usuario de Tasquill; técnicos y subcontratistas no envían propuestas.
@@ -186,6 +186,47 @@ Deno.serve(async (req) => {
       });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) return json({ error: 'provider', message: out?.message || `Resend ${r.status}` }, 502);
+      return json({ ok: true, id: out.id, link, to, from: fromAddr(s, home) });
+    }
+    // Work order para un contratista: email con el link privado para ver, aceptar y firmar.
+    if (action === 'send_cwo') {
+      if (!RESEND) return json({ error: 'not_configured' }, 400);
+      const to = String(p.to || '').split(/[,;]/).map((x) => x.trim()).filter(Boolean), cc = String(p.cc || '').split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+      if (!to.length || to.length > 3 || cc.length > 3 || ![...to, ...cc].every((x) => EMAIL.test(x))) return json({ error: 'bad_email' }, 400);
+      const base = String(p.base || '');
+      if (!/^https:\/\/[^\s"'<>]+\/contractor\.html$/.test(base)) return json({ error: 'bad_base' }, 400);
+      const w = await record(co, 'cwos', String(p.cwoId || ''));
+      if (!w) return json({ error: 'missing' }, 404);
+      if (w.status === 'cancelled') return json({ error: 'closed' }, 400);
+      const token = await rpc('opsboss_portal_link', auth, { p_kind: 'cwo', p_id: w.id });
+      const link = `${base}?t=${token}`;
+      const u = await caller(auth), pub = w.pub || {};
+      const color = /^#[0-9a-f]{3,8}$/i.test(String(s.brandColor || '')) ? String(s.brandColor) : '#4f46e5';
+      const logo = /^https:\/\/[^\s"'<>]+$/.test(String(s.logo || '')) ? String(s.logo) : '';
+      const subject = String(p.subject || `Work order ${w.number} — ${s.company || ''}`).slice(0, 200);
+      const message = String(p.message || '').slice(0, 5000);
+      const when = pub.start ? new Date(pub.start + 'T12:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : '';
+      const where = [pub.site?.address, pub.site?.city].filter(Boolean).join(', ');
+      const facts = [['Work', pub.title], ['Start', when], ['Location', where], ['Pay', pub.pay?.total ? money(pub.pay.total) : '']].filter((x) => x[1])
+        .map(([l, v]) => `<tr><td style="padding:6px 0;font-size:13px;color:#64748b;width:90px">${l}</td><td style="padding:6px 0;font-size:14px;font-weight:bold">${esc(v)}</td></tr>`).join('');
+      const html = `<!doctype html><html><body style="margin:0;background:#eef1f6;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f6;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden">
+<tr><td style="background:${color};padding:20px 28px;color:#ffffff;font-size:19px;font-weight:bold">${logo ? `<img src="${esc(logo)}" alt="${esc(s.company || '')}" height="34" style="display:block;max-height:34px">` : esc(s.company || '')}</td></tr>
+<tr><td style="padding:26px 28px 8px"><div style="font-size:11px;letter-spacing:1.5px;color:${color};font-weight:bold;text-transform:uppercase">Work order ${esc(w.number)}</div>
+<div style="font-size:15px;line-height:1.6;margin-top:12px">${esc(message).replace(/\n/g, '<br>')}</div></td></tr>
+<tr><td style="padding:8px 28px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f8fb;border-radius:12px;padding:12px 16px">${facts}</table></td></tr>
+<tr><td align="center" style="padding:20px 28px 8px"><a href="${esc(link)}" style="display:inline-block;background:${color};color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 30px;border-radius:12px">View &amp; accept the work order</a></td></tr>
+<tr><td align="center" style="padding:4px 28px 22px;font-size:12px;color:#64748b">Scope, photos, materials and pay are in the link. Or paste it in your browser:<br><a href="${esc(link)}" style="color:#475569;word-break:break-all">${esc(link)}</a></td></tr>
+<tr><td style="background:#f6f8fb;padding:14px 28px;font-size:11.5px;color:#8a93a5">${esc(s.company || '')}${s.phone ? ' · ' + esc(s.phone) : ''}${s.address ? ' · ' + esc(s.address) : ''}</td></tr>
+</table></td></tr></table></body></html>`;
+      const text = `${message}\n\nView and accept work order ${w.number}: ${link}\n\n${s.company || ''} ${s.phone || ''}`;
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: fromAddr(s, home), to, cc: cc.length ? cc : undefined, reply_to: u?.email || s.email || undefined, subject, html, text }),
+      });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ error: 'provider', message: out?.message || `Resend ${r.status}`, link }, 502);
       return json({ ok: true, id: out.id, link, to, from: fromAddr(s, home) });
     }
     return json({ error: 'action' }, 400);
