@@ -759,6 +759,8 @@ function customerModal(c) {
       { k: 'name', label: 'Full name', value: c.name, required: true }, { k: 'phone', label: 'Phone', type: 'tel', value: c.phone },
       { k: 'email', label: 'Email', type: 'email', value: c.email }, { k: 'source', label: 'Lead source', type: 'select', options: SOURCES, value: srcEN(c.source) },
       { k: 'address', label: 'Address', value: c.address, full: true }, { k: 'city', label: 'City', value: c.city }, { k: 'zip', label: 'ZIP code', value: c.zip },
+      { k: 'lang', label: 'Language', type: 'select', options: [['', '—'], ['en', 'English'], ['es', 'Spanish'], ['pt', 'Portuguese'], ['other', 'Other']], value: c.lang || '' }, { k: 'commPref', label: 'Preferred contact', type: 'select', options: [['', '—'], ['call', 'Phone call'], ['sms', 'Text'], ['email', 'Email'], ['whatsapp', 'WhatsApp']], value: c.commPref || '' },
+      { k: 'utility', label: 'Electric utility', type: 'select', options: [['', '—'], 'National Grid', 'Eversource', 'Unitil', 'Municipal (light plant)', 'Other'], value: c.utility || '' }, { k: 'gasUtility', label: 'Gas utility', value: c.gasUtility || '' },
       { k: 'notes', label: 'Notes', type: 'textarea', full: true, value: c.notes },
     ],
     onSave(v) { if (isNew) { const n = newCustomer(v); toast('Customer created'); setTimeout(() => location.hash = '#/customer/' + n.id); } else Object.assign(c, v); },
@@ -1361,7 +1363,7 @@ function projFinancials(j) {
     <div class="card"><div class="card-h"><h3>Purchase orders (${pos.length})</h3><button class="btn sm" data-act="newPO" data-job="${j.id}">＋ PO</button></div><div class="card-b">${pos.map(p => `<div class="list-item"><div style="flex:1"><div class="b small">${esc(p.number)} · ${esc(p.vendor)}</div><div class="small muted">${esc(p.category)} · ${money2(p.amount)} · billed ${money2(poBilled(p))}</div></div><span class="pill ${p.status === 'approved' ? 'ok' : p.status === 'pending' ? 'warn' : ''}">${p.status}</span></div>`).join('') || '<span class="muted small">No POs.</span>'}</div></div>
     <div class="card mt"><div class="card-h"><h3>Costs</h3><div class="row"><button class="btn sm" data-act="addCost" data-id="${j.id}">＋ Cost</button>${canRates() ? `<button class="btn sm" data-act="addLabor" data-id="${j.id}">＋ Labor</button>` : ''}</div></div><div class="card-b">
       ${lines.map(l => `<div class="list-item small"><div style="flex:1">${esc(l.bill.vendor)} ${esc(l.bill.number || '')} · ${esc(l.category)}</div><b>${money2(l.amount)}</b></div>`).join('')}
-      ${f.costs.map(c => `<div class="list-item small"><div style="flex:1">${esc(c.vendor || 'Direct')} · ${esc(c.category)}${c.note ? ' · ' + esc(c.note) : ''}<div class="muted">${c.date ? fDate(parseLocal(c.date)) : ''} · by ${esc(c.by || '')}</div></div><b>${money2(c.amount)}</b><button class="btn ghost sm danger" data-act="delCost" data-id="${j.id}" data-c="${c.id}">✕</button></div>`).join('')}
+      ${f.costs.map(c => `<div class="list-item small"><div style="flex:1">${esc(c.vendor || 'Direct')} · ${esc(c.category)}${c.qty && c.rate ? ` · ${c.qty} ${esc(c.unit || '')} × ${money2(c.rate)}` : ''}${c.orderId && soOf(j).find(o => o.id === c.orderId) ? ' · ' + esc(soName(j, soOf(j).find(o => o.id === c.orderId))) : ''}${c.phase ? ' · ' + esc(stageLabel(j, c.phase)) : ''}${c.note ? ' · ' + esc(c.note) : ''}${c.receipt ? ' · receipt ' + esc(c.receipt) : ''}<div class="muted">${c.date ? fDate(parseLocal(c.date)) : ''} · by ${esc(c.by || '')}</div></div><b>${money2(c.amount)}</b><button class="btn ghost sm danger" data-act="delCost" data-id="${j.id}" data-c="${c.id}">✕</button></div>`).join('')}
       ${canRates() ? f.labor.map(l => `<div class="list-item small"><div style="flex:1">Labor · ${esc((tech(l.techId) || {}).name || l.who || '')} · ${l.hours}h × ${money2(laborRateOf(j, l))}</div><b>${money2(num(l.hours) * laborRateOf(j, l))}</b></div>`).join('') : (f.labor.length ? `<div class="small muted">Labor: ${f.labor.reduce((s, l) => s + num(l.hours), 0)}h logged (rates restricted)</div>` : '')}
       ${!lines.length && !f.costs.length && !f.labor.length ? '<span class="muted small">No costs yet. Vendor bills from Purchasing land here automatically.</span>' : ''}
     </div></div>
@@ -8994,6 +8996,130 @@ Object.assign(INPUT, { ccAdv: el => { state.filters.ccAdv = el.checked; render()
 NAV_LABEL.command = 'Command center'; NAV_ICON.command = 'chart';
 { const g = NAV_GROUPS.find(x => x.k === 'reporting'); if (g && !g.items.includes('command')) g.items.unshift('command'); }
 ['tech', 'sales', 'office'].forEach(r => { ROLE_DENY[r] = ROLE_DENY[r] || []; if (!ROLE_DENY[r].includes('command')) ROLE_DENY[r].push('command'); });
+
+/* ═════════════ Estructura (Nexis Power CRM, pág. 2): entidad, órdenes por servicio, reparto de facturas, partidas de costo ═════════════
+   Un proyecto general (ID permanente, p. ej. NP-1042) puede tener varias órdenes por servicio: ROOF $15,000 + SOL $30,000 + ELEC $5,000 = contrato $50,000.
+   Cada factura se reparte entre las órdenes; no se puede cerrar el proyecto si el reparto queda incompleto o si se carga dos veces. */
+const SO_CODES = [['ROOF', 'Roofing', 'roofing'], ['SOL', 'Solar', 'solar'], ['HVAC', 'HVAC', 'hvac'], ['ELEC', 'Electrical', ''], ['GEN', 'General construction', ''], ['OTHER', 'Other', '']];
+const soOf = j => (j.orders = j.orders || []);
+const soName = (j, o) => `${j.number}-${o.code}${soOf(j).filter(x => x.code === o.code).length > 1 ? '-' + (soOf(j).filter(x => x.code === o.code).indexOf(o) + 1) : ''}`;
+const entities = () => { const e = db.settings.entities; return Array.isArray(e) && e.length ? e : [db.settings.company || 'Main company']; };
+const projEntity = j => j.entity || entities()[0];
+const allocOf = i => i.alloc || {};
+const allocSum = i => Object.values(allocOf(i)).reduce((s, v) => s + num(v), 0);
+const invSub = i => subtotal(i.items);
+// Facturas del proyecto que no están bien repartidas (solo cuando el proyecto tiene órdenes).
+function allocIssues(j) {
+  if (!soOf(j).length) return [];
+  const ids = new Set(soOf(j).map(o => o.id));
+  return projInvoices(j).filter(i => i.status !== 'void' && i.status !== 'draft').map(i => {
+    const a = allocOf(i), s = allocSum(i), bad = Object.keys(a).filter(k => num(a[k]) && !ids.has(k));
+    if (bad.length) return { i, why: 'allocated to an order that no longer exists' };
+    if (Math.abs(s - invSub(i)) > 0.009) return { i, why: s ? `allocated ${money2(s)} of ${money2(invSub(i))}` : 'not allocated to any order' };
+    return null; }).filter(Boolean);
+}
+function soStats(j) {
+  const invs = projInvoices(j).filter(i => i.status !== 'void' && i.status !== 'draft'), F = finOf(j);
+  const rows = soOf(j).map(o => { const billed = sumBy(invs, i => allocOf(i)[o.id]), cost = sumBy(j.fin.costs.filter(c => c.orderId === o.id), c => c.amount) + sumBy(billLines(j).filter(l => l.orderId === o.id), l => l.amount);
+    return { o, billed, unbilled: Math.max(0, num(o.price) - billed), cost, margin: num(o.price) - cost }; });
+  const total = sumBy(rows, r => r.o.price);
+  return { rows, total, diff: total - F.revenue, F };
+}
+function soCard(j) {
+  const S = soStats(j), iss = allocIssues(j);
+  return `<div class="card mb" id="soCard"><div class="card-h"><h3>Service orders</h3><div class="row">${!S.rows.length ? `<button class="btn sm" data-act="soSplit" data-id="${j.id}">Split contract by service</button>` : ''}<button class="btn sm" data-act="soAdd" data-id="${j.id}">＋ Order</button></div></div>
+  ${S.rows.length ? `<div class="table-wrap"><table class="pc-t so-t"><thead><tr><th>Order</th><th class="right">Contract</th><th class="right">Invoiced</th><th class="right">To invoice</th><th class="right">Direct cost</th><th></th></tr></thead><tbody>
+  ${S.rows.map(r => `<tr><td><b>${esc(soName(j, r.o))}</b><div class="small muted">${esc(r.o.title || (SO_CODES.find(c => c[0] === r.o.code) || [])[1] || '')}</div></td><td class="right" data-l="Contract">${money2(r.o.price)}</td><td class="right" data-l="Invoiced">${money2(r.billed)}</td><td class="right" data-l="To invoice">${money2(r.unbilled)}</td><td class="right" data-l="Direct cost">${money2(r.cost)}</td><td class="right"><button class="btn sm ghost" data-act="soEdit" data-id="${j.id}" data-o="${r.o.id}">Edit</button></td></tr>`).join('')}
+  </tbody><tfoot><tr><td class="b">Total</td><td class="right b ${Math.abs(S.diff) > 0.009 ? 'down' : ''}" data-l="Contract">${money2(S.total)}</td><td class="right b" data-l="Invoiced">${money2(sumBy(S.rows, r => r.billed))}</td><td class="right b" data-l="To invoice">${money2(sumBy(S.rows, r => r.unbilled))}</td><td class="right b" data-l="Direct cost">${money2(sumBy(S.rows, r => r.cost))}</td><td></td></tr></tfoot></table></div>
+  <div class="card-b small">${Math.abs(S.diff) > 0.009 ? `<div class="so-warn">⚠ Orders add up to ${money2(S.total)} but the contract is ${money2(S.F.revenue)} (difference ${money2(S.diff)}). Fix the orders so the contract total is counted once.</div>` : `<span class="up">✓ Orders add up to the contract (${money2(S.F.revenue)}).</span>`}
+  ${iss.length ? `<div class="so-warn mt">⚠ ${iss.length} invoice${iss.length > 1 ? 's are' : ' is'} not split across orders — the project cannot be closed: ${iss.map(x => `<a href="#/invoice/${x.i.id}">${esc(x.i.number)}</a> (${esc(x.why)})`).join(', ')}</div>` : ''}</div>`
+  : `<div class="card-b small muted">One project can hold several services (e.g. roof ${money(15000)} + solar ${money(30000)} + electrical ${money(5000)}). Each invoice is then split across the orders and costs can be charged to an order.</div>`}</div>`;
+}
+{ const _pf2 = projFinancials; projFinancials = j => { const h = _pf2(j); if (!canMoney()) return h; const k = h.indexOf('<div class="grid g-2-1">'); return k < 0 ? soCard(j) + h : h.slice(0, k) + soCard(j) + h.slice(k); }; }
+
+// Reparto de la factura entre órdenes, en la página de la factura.
+function allocCard(i) {
+  const j = i.jobId && db.jobs.find(x => x.id === i.jobId); if (!j || !soOf(j).length || !canMoney()) return '';
+  const a = allocOf(i), s = allocSum(i), sub = invSub(i), ok2 = Math.abs(s - sub) <= 0.009, lock = i.status === 'void';
+  return `<div class="card mt" id="allocCard"><div class="card-h"><h3>Split across service orders</h3>${lock ? '' : `<button class="btn sm" data-act="allocProp" data-id="${i.id}">Split by order value</button>`}</div><div class="card-b">
+    ${soOf(j).map(o => `<label class="row alloc-row"><span style="flex:1 1 130px;min-width:0"><b style="white-space:nowrap">${esc(soName(j, o))}</b><span class="small muted" style="display:block">contract ${money(o.price)}</span></span><input class="inp" type="number" step="0.01" style="flex:1 1 100px;min-width:0;max-width:160px;text-align:right" data-act-input="invAlloc" data-id="${i.id}" data-o="${o.id}" value="${a[o.id] != null ? a[o.id] : ''}" ${lock ? 'disabled' : ''}></label>`).join('')}
+    <div class="row mt" style="justify-content:space-between"><span class="small">Allocated <b>${money2(s)}</b> of ${money2(sub)} <span class="muted">(before tax)</span></span><span class="pill ${ok2 ? 'ok' : 'bad'}">${ok2 ? '✓ Complete' : s > sub ? `Over by ${money2(s - sub)}` : `Missing ${money2(sub - s)}`}</span></div>
+  </div></div>`;
+}
+{ const _ri = ROUTES.invoice; ROUTES.invoice = id => { const h = _ri(id), i = db.invoices.find(x => x.id === id); if (!i) return h; const c = allocCard(i); if (!c) return h; const k = h.lastIndexOf('<div class="row mt">'); return k < 0 ? h + c : h.slice(0, k) + c + h.slice(k); }; }
+// Cierre bloqueado si el reparto está incompleto.
+{ const _sa = ACT.stageAdvance; ACT.stageAdvance = el => { const j = projInit(byId('jobs', el.dataset.id)), f = flowOf(j); if (stageIdx(j) === f.length - 1) { const iss = allocIssues(j); if (iss.length) { modal({ title: 'Cannot close the project yet', body: `<p>These invoices are not fully split across the service orders. Split each one so the contract is counted once:</p>${iss.map(x => `<div class="list-item"><a class="b" href="#/invoice/${x.i.id}" data-dismiss>${esc(x.i.number)}</a><span class="small muted" style="flex:1;margin-left:8px">${esc(x.why)}</span></div>`).join('')}`, foot: '<button class="btn primary" data-dismiss>OK</button>' }); return; } } return _sa(el); }; }
+
+// Partidas de costo: proyecto, orden, fase, categoría, cantidad, unidad, tarifa, proveedor y comprobante.
+ACT.addCost = el => { const j = projInit(byId('jobs', el.dataset.id)), os = soOf(j);
+  form({ title: 'Add cost line', fields: [
+    { k: 'category', label: 'Category', type: 'select', options: COST_CATS, value: el.dataset.cat || 'Materials' },
+    ...(os.length ? [{ k: 'orderId', label: 'Service order', type: 'select', options: [['', 'Whole project'], ...os.map(o => [o.id, soName(j, o)])] }] : []),
+    { k: 'phase', label: 'Phase', type: 'select', options: [['', '—'], ...flowOf(j).map(s => [s[0], s[1]])], value: j.ops.stage },
+    { k: 'qty', label: 'Quantity', type: 'number', step: 'any' }, { k: 'unit', label: 'Unit', ph: 'sheet, hr, sq, ea…' }, { k: 'rate', label: 'Rate ($ per unit)', type: 'number', step: '0.01' },
+    { k: 'amount', label: 'Amount ($) — or leave blank to use quantity × rate', type: 'number', step: '0.01' },
+    { k: 'vendor', label: 'Vendor / paid to' }, { k: 'date', label: 'Date', type: 'date', value: ymd(new Date()) },
+    { k: 'receipt', label: 'Receipt # or link', full: true }, { k: 'note', label: 'Note', full: true }],
+    onSave(v) { const amt = v.amount ? num(v.amount) : num(v.qty) * num(v.rate); if (!amt) { toast('Enter an amount or quantity × rate'); return false; }
+      j.fin.costs.push({ id: uid(), category: v.category, orderId: v.orderId || '', phase: v.phase || '', qty: v.qty ? num(v.qty) : '', unit: v.unit, rate: v.rate ? num(v.rate) : '', amount: Math.round(amt * 100) / 100, vendor: v.vendor, date: v.date, receipt: v.receipt, note: v.note, by: me(), paid: true });
+      hist(j, `Cost ${v.category} ${money2(amt)} ${v.vendor || ''}`); } }); };
+
+// Costos compartidos: se reparten por horas, valor del contrato, cantidades o partes iguales, con la base documentada.
+ACT.sharedCost = () => {
+  const open = db.jobs.filter(divOK).filter(j => j.status !== 'cancelled' && !(j.ops && j.ops.closed));
+  modal({ title: 'Split a shared cost', wide: true, body: `<div class="form">
+    <label class="f">Description<input class="inp" id="scDesc" placeholder="e.g. Dumpster shared by two roofs, crane day"></label><label class="f">Vendor<input class="inp" id="scVendor"></label>
+    <label class="f">Category<select class="inp" id="scCat">${COST_CATS.map(c => `<option>${c}</option>`).join('')}</select></label><label class="f">Total amount ($)<input class="inp" id="scAmt" type="number" step="0.01"></label>
+    <label class="f">Date<input class="inp" id="scDate" type="date" value="${ymd(new Date())}"></label>
+    <label class="f">Basis<select class="inp" id="scBasis"><option value="hours">Crew hours logged</option><option value="value">Contract value</option><option value="qty">Quantities (enter below)</option><option value="equal">Equal parts</option></select></label>
+    <label class="f full">Receipt # or link<input class="inp" id="scRec"></label></div>
+    <div class="small b mt">Projects sharing it</div><div class="sc-list">${open.map(j => `<label class="row sc-row"><input type="checkbox" class="scPick" value="${j.id}"><span style="flex:1">${esc(j.number)} · ${esc(cust(j.customerId).name)} <span class="small muted">${money(finOf(j).revenue)} · ${sumBy(j.fin.labor, l => l.hours)} h</span></span><input class="inp scQty" data-id="${j.id}" type="number" step="any" placeholder="qty" style="width:90px"></label>`).join('') || '<div class="muted small">No open projects.</div>'}</div>
+    <div id="scPrev" class="small mt"></div>`,
+    foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="scSave">Split cost</button>',
+    onMount(bg, close) {
+      const calc = () => { const ids = $$('.scPick', bg).filter(x => x.checked).map(x => x.value), basis = $('#scBasis', bg).value, amt = num($('#scAmt', bg).value);
+        const w = ids.map(id => { const j = byId('jobs', id); return basis === 'hours' ? sumBy(j.fin.labor, l => l.hours) : basis === 'value' ? finOf(j).revenue : basis === 'qty' ? num(($$('.scQty', bg).find(x => x.dataset.id === id) || {}).value) : 1; });
+        const tot = w.reduce((a, b) => a + b, 0); let left = Math.round(amt * 100);
+        const parts = ids.map((id, k) => { const c = k === ids.length - 1 ? left : Math.round(amt * 100 * (tot ? w[k] / tot : 0)); left -= c; return { id, w: w[k], amt: c / 100 }; });
+        return { ids, basis, amt, parts, tot }; };
+      const show = () => { const c = calc(); $('#scPrev', bg).innerHTML = c.parts.length && c.tot ? c.parts.map(p => `${esc(byId('jobs', p.id).number)}: <b>${money2(p.amt)}</b> (${pct2(p.w / c.tot)})`).join(' · ') : (c.parts.length ? '<span class="down">The chosen basis is zero for these projects — pick another basis or enter quantities.</span>' : ''); };
+      bg.addEventListener('input', show); bg.addEventListener('change', show);
+      $('#scSave', bg).onclick = () => { const c = calc(), desc = $('#scDesc', bg).value.trim();
+        if (!desc || !c.amt || c.parts.length < 2 || !c.tot) { toast('Add a description, an amount and at least two projects with a basis above zero'); return; }
+        const gid = uid(), basisL = { hours: 'crew hours', value: 'contract value', qty: 'quantities', equal: 'equal parts' }[c.basis];
+        c.parts.forEach(p => { const j = projInit(byId('jobs', p.id)); j.fin.costs.push({ id: uid(), category: $('#scCat', bg).value, amount: p.amt, vendor: $('#scVendor', bg).value, date: $('#scDate', bg).value, receipt: $('#scRec', bg).value, shared: { id: gid, total: c.amt, basis: c.basis, share: c.tot ? p.w / c.tot : 0 }, note: `Shared: ${desc} · ${money2(c.amt)} split by ${basisL} (${pct2(c.tot ? p.w / c.tot : 0)})`, by: me(), paid: true }); hist(j, `Shared cost ${desc}: ${money2(p.amt)} (${basisL})`); });
+        close(); save(); render(); toast(`Split across ${c.parts.length} projects`); };
+    } });
+};
+{ const _rf = ROUTES.finance; ROUTES.finance = () => { const h = _rf(); return canMoney() ? h.replace('<div class="grid g4 mb">', `<div class="row mb"><button class="btn" data-act="sharedCost">⇆ Split a shared cost</button></div><div class="grid g4 mb">`) : h; }; }
+
+Object.assign(ACT, {
+  soAdd: el => { const j = projInit(byId('jobs', el.dataset.id)); const def = (SO_CODES.find(c => c[2] === j.division) || SO_CODES[0])[0];
+    form({ title: `New service order · ${j.number}`, fields: [{ k: 'code', label: 'Service', type: 'select', options: SO_CODES.map(c => [c[0], `${c[0]} — ${c[1]}`]), value: soOf(j).length ? 'ELEC' : def }, { k: 'title', label: 'Scope', full: true }, { k: 'price', label: 'Contract amount ($)', type: 'number', step: '0.01', required: true }],
+      onSave(v) { soOf(j).push({ id: uid(), code: v.code, title: v.title, price: num(v.price), createdAt: iso(new Date()), by: me() }); hist(j, `Service order ${v.code} ${money2(v.price)}`); } }); },
+  soEdit: el => { const j = byId('jobs', el.dataset.id), o = soOf(j).find(x => x.id === el.dataset.o); if (!o) return;
+    form({ title: `Edit ${soName(j, o)}`, fields: [{ k: 'code', label: 'Service', type: 'select', options: SO_CODES.map(c => [c[0], `${c[0]} — ${c[1]}`]), value: o.code }, { k: 'title', label: 'Scope', value: o.title, full: true }, { k: 'price', label: 'Contract amount ($)', type: 'number', step: '0.01', value: o.price, required: true }],
+      extraFoot: '<button class="btn danger" id="soDel" style="margin-right:auto">Delete</button>',
+      mount(bg) { $('#soDel', bg).onclick = () => { const used = db.invoices.some(i => num(allocOf(i)[o.id])) || j.fin.costs.some(c => c.orderId === o.id); if (used) { toast('This order has invoices or costs — move them first'); return; } j.orders = soOf(j).filter(x => x.id !== o.id); hist(j, `Service order ${o.code} deleted`); $('.modal-bg:last-child').remove(); save(); render(); }; },
+      onSave(v) { Object.assign(o, { code: v.code, title: v.title, price: num(v.price) }); hist(j, `Service order ${v.code} → ${money2(v.price)}`); } }); },
+  soSplit: el => { const j = projInit(byId('jobs', el.dataset.id)), F = finOf(j), def = (SO_CODES.find(c => c[2] === j.division) || SO_CODES[0])[0];
+    soOf(j).push({ id: uid(), code: def, title: j.title, price: Math.round(F.revenue * 100) / 100, createdAt: iso(new Date()), by: me() }); hist(j, `Service order ${def} created for the full contract`); save(); render(); toast('Order created — add the other services and adjust the amounts'); },
+  allocProp: el => { const i = db.invoices.find(x => x.id === el.dataset.id), j = db.jobs.find(x => x.id === i.jobId), os = soOf(j), tot = sumBy(os, o => o.price), sub = invSub(i); if (!tot) return;
+    let left = Math.round(sub * 100); i.alloc = {}; os.forEach((o, k) => { const c = k === os.length - 1 ? left : Math.round(sub * 100 * num(o.price) / tot); left -= c; i.alloc[o.id] = c / 100; }); save(); render(); },
+});
+INPUT.invAlloc = el => { const i = db.invoices.find(x => x.id === el.dataset.id); i.alloc = { ...allocOf(i) }; if (el.value === '') delete i.alloc[el.dataset.o]; else i.alloc[el.dataset.o] = Math.round(num(el.value) * 100) / 100; save(); render(); };
+
+// Entidad contratante (cada entidad legal separa sus operaciones) y estados paralelos: permisos y financiamiento.
+const FIN_ST = [['', '—'], ['applied', 'Applied'], ['approved', 'Approved'], ['docs', 'Documents pending'], ['partial', 'Partially funded'], ['funded', 'Funded'], ['declined', 'Declined']];
+INPUT.projEntity = el => { const j = byId('jobs', el.dataset.id); j.entity = el.value; hist(j, `Contracting entity: ${el.value}`); save(); };
+ACT.entitiesEdit = () => form({ title: 'Contracting entities', fields: [{ k: 'list', label: 'One legal entity per line', type: 'textarea', full: true, value: entities().join('\n') }], onSave(v) { db.settings.entities = v.list.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 20); } });
+{ const _ps = projSpecs; projSpecs = j => { const h = _ps(j); const ent = `<label class="f">Contracting entity<span class="row"><select class="inp" data-act-input="projEntity" data-id="${j.id}" style="flex:1">${[...new Set([...entities(), projEntity(j)])].map(e => `<option ${projEntity(j) === e ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select>${canAdmin() ? '<button class="btn sm ghost" type="button" data-act="entitiesEdit">Edit list</button>' : ''}</span></label>
+    <label class="f">Financing status<select class="inp" data-act-input="projFinancing" data-id="${j.id}" data-k="status">${FIN_ST.map(([k, v]) => `<option value="${k}" ${(j.financing.status || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`;
+  return h.replace('<label class="f">Who pays us', ent + '<label class="f">Who pays us'); }; }
+function permitState(j) { const ps = db.permits.filter(p => p.jobId === j.id); if (!ps.length) return ['Permits: none', '']; const open = ps.filter(p => !['passed', 'approved'].includes(p.status)); return open.length ? [`Permits: ${open.length} open`, ps.some(p => p.status === 'rejected') ? 'bad' : 'warn'] : ['Permits: approved', 'ok']; }
+function finState(j) { const f = j.financing || {}; if (!f.mode || f.mode === 'cash') return ['Financing: cash', '']; const s = FIN_ST.find(x => x[0] === (f.status || '')); return [`Financing: ${f.status ? s[1] : 'pending'}${f.payer ? ' · ' + f.payer : ''}`, f.status === 'funded' ? 'ok' : f.status === 'declined' ? 'bad' : 'warn']; }
+{ const _sum = projSummary; projSummary = j => { const h = _sum(j), ps = permitState(j), fs = finState(j); return h.replace('<span class="pill brand">Ops:', `<span class="pill ${ps[1]}">${esc(ps[0])}</span><span class="pill ${fs[1]}">${esc(fs[0])}</span>${entities().length > 1 ? `<span class="pill">${esc(projEntity(j))}</span>` : ''}<span class="pill brand">Ops:`); }; }
+CC_DIMS.push(['entity', 'Entity', projEntity]);
 hydrateIcons();
 boot();
 })();

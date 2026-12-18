@@ -1267,3 +1267,9 @@ body.pf-acting .topbar{top:40px}
 .cc-cash tr.neg td { background: rgba(220, 38, 38, .07); }
 .cc-cap td, .cc-cap th, .cc-mr td, .cc-cash td { white-space: nowrap; }
 @media (max-width: 640px) { .cc-dec { flex-wrap: wrap; } .cc-act { width: 100%; padding-left: 40px; } }
+/* Órdenes por servicio y reparto de facturas */
+.so-warn { padding: 8px 12px; border-radius: 10px; background: rgba(220, 38, 38, .08); }
+.alloc-row { padding: 6px 0; border-bottom: 1px solid var(--line); gap: 6px 10px; flex-wrap: wrap; }
+.sc-list { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; margin-top: 6px; }
+.sc-row { padding: 6px 0; gap: 8px; border-bottom: 1px solid var(--line); }
+.sc-row:last-child { border-bottom: 0; }
