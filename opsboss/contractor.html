@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Work order</title>
+<meta name="theme-color" content="#0b1220">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css?v=20261219d">
+<style>
+  :root{color-scheme:light}
+  body{background:#eef1f7;color:#0f172a}
+  .pwrap{max-width:860px;margin:0 auto;padding:24px 16px 80px}
+  .pcard{background:#fff;border:1px solid #e5e8ef;border-radius:16px;box-shadow:0 1px 2px rgba(15,23,42,.05),0 8px 24px rgba(15,23,42,.06);padding:24px;margin-bottom:16px}
+  .pcard h2{margin:0 0 6px;font-size:19px}
+  .muted{color:#64748b}
+  .sig{border:2px dashed #cbd5e1;border-radius:12px;background:#fafbff;touch-action:none;width:100%;height:170px;display:block}
+  .bigbtn{width:100%;justify-content:center;padding:14px;font-size:16px;border-radius:12px}
+  .done{text-align:center;padding:36px 24px}
+  .done .ic{width:60px;height:60px;border-radius:50%;background:#ecfdf5;color:#059669;display:grid;place-items:center;font-size:30px;margin:0 auto 12px}
+  .err{background:#fef2f2;color:#dc2626;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}
+  .okmsg{background:#ecfdf5;color:#047857;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}
+  input.inp,textarea.inp{background:#fff;color:#0f172a;width:100%}
+  .row2{display:flex;gap:10px;flex-wrap:wrap}.row2>*{flex:1}
+  .tbar{display:flex;justify-content:flex-end;margin-bottom:10px}
+  @media (max-width:560px){.pcard{padding:18px}}
+  @media print{.noprint{display:none!important}body{background:#fff}.pwrap{padding:0}}
+</style>
+</head>
+<body>
+<div class="pwrap" id="cwo"><div class="pcard"><p class="muted">Loading…</p></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js?v=20261219d"></script>
+<script src="cwo-view.js?v=20261219d"></script>
+<script src="contractor.js?v=20261219d"></script>
+</body>
+</html>

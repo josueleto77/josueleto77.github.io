@@ -219,7 +219,7 @@ function seed() {
 }
 
 function normalize(d) {
-  ['customers', 'leads', 'estimates', 'jobs', 'invoices', 'plans', 'permits', 'pricebook', 'techs', 'activity', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'comp', 'enrollments'].forEach(k => d[k] = d[k] || []);
+  ['customers', 'leads', 'estimates', 'jobs', 'invoices', 'plans', 'permits', 'pricebook', 'techs', 'activity', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'comp', 'enrollments', 'cwos'].forEach(k => d[k] = d[k] || []);
   migrateComp(d);
   if (!d.workflows) d.workflows = wfTemplates().slice(0, 6).map(t => wfFromTemplate(t));
   if (d.settings && migrateEn(d)) d._migrated = true;
@@ -278,7 +278,7 @@ function migrateEn(d) {
 
 /* ───────────── Nube (Supabase) ───────────── */
 const CFG = window.OPSBOSS_CONFIG || {};
-const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'portals', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'enrollments', 'compdocs'];
+const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'portals', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'enrollments', 'compdocs', 'cwos'];
 const TABLE = 'opsboss_records';
 // Marca de la app (Tasquill): pluma con check de tarea.
 const LOGO_GLYPH = '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><path d="M51 9C36 11 24 21 20 37l-2 8 8-2c15-4 24-16 25-34z" fill="#fff"/><path d="M48 12 21 43" stroke="#6d4ae6" stroke-width="2.4" stroke-linecap="round"/><path d="M30 24l6 1M26 30l6 1M36 19l5 0.5" stroke="#6d4ae6" stroke-width="2" stroke-linecap="round"/><path d="M19 45l-5 6" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="47" cy="49" r="6.5" fill="#fbbf24"/></svg>';
@@ -8439,6 +8439,253 @@ ACT.driveSave = async el => {
   } catch (e) { toast(e.message); }
   el.disabled = false; el.innerHTML = t;
 };
+
+/* ═════════════ Work orders para contratistas (dentro de Invoices) ═════════════
+   Se crean desde Invoices → "Contractor work orders" o desde el proyecto. Al enviarlos se arma "pub":
+   la foto exacta de lo que ve el contratista (nunca precios del cliente ni márgenes), se crea la orden de compra
+   (Subcontract) para que el costo cuente en el proyecto, y se manda el link privado para aceptar y firmar. */
+const CWO_ROLES = ['owner', 'admin', 'finance', 'ops', 'ops_manager', 'purchasing', 'office'];
+const cwoOn = () => !cloud.on || CWO_ROLES.includes(cloud.role);
+const CWO_ST = { draft: ['Draft', ''], sent: ['Sent', 'info'], viewed: ['Viewed', 'info'], accepted: ['Accepted', 'ok'], declined: ['Declined', 'bad'], in_progress: ['In progress', 'warn'], completed: ['Completed', 'ok'], paid: ['Paid', 'ok'], cancelled: ['Cancelled', ''] };
+const CWO_TRADES = ['Roofing', 'Solar install', 'Electrical', 'HVAC install', 'Ductwork', 'Insulation', 'Carpentry', 'Gutters', 'Siding', 'Painting', 'Dumpster / disposal', 'Other'];
+const CWO_DELIV = {
+  solar: ['Before, during and after photos uploaded', 'All conduit and wiring labeled per code', 'Roof penetrations flashed and sealed', 'Site clean, debris removed', 'Ready for inspection'],
+  hvac: ['Before and after photos uploaded', 'Equipment nameplate / serial photos', 'Line set insulated and sealed', 'System started and tested; readings recorded', 'Site clean, old equipment removed'],
+  roofing: ['Before, during and after photos uploaded', 'Decking photos before underlayment', 'Flashing, vents and drip edge photos', 'Magnet sweep of yard and driveway', 'Dumpster removed / debris hauled'],
+  '': ['Before and after photos uploaded', 'Site clean, debris removed', 'Walkthrough with our project manager'],
+};
+const CWO_REQS = ['Valid certificate of insurance on file (general liability + workers’ comp)', 'Valid license / registration for this trade', 'Follow OSHA safety rules (fall protection, PPE)'];
+const CWO_TERMS = 'Work must follow the scope, local code and manufacturer instructions. Any change in scope or price must be approved in writing by us before the work is done; unapproved extras are not paid. Payment is released after the close-out items are complete and approved. Contractor warrants workmanship for 1 year and will fix defects at no cost. Contractor is an independent business and is responsible for its crew, tools, taxes and insurance. Do not discuss prices or contracts with the homeowner — send questions to us.';
+const cwoTotal = w => sumBy((w.pay && w.pay.lines) || [], l => num(l.qty || 1) * num(l.rate));
+const cwoOf = j => (db.cwos || []).filter(w => w.jobId === j.id && w.status !== 'cancelled');
+const cwoPeople = () => db.techs.filter(t => t.contractor || /sub|contract/i.test(t.role || ''));
+const cwoUrl = token => location.origin + location.pathname.replace(/[^/]*$/, '') + 'contractor.html?t=' + token;
+const cwoHist = (w, text) => { (w.log = w.log || []).push({ at: iso(new Date()), text, by: me() }); };
+function cwoNew(jobId) {
+  const j = db.jobs.find(x => x.id === jobId), c = j ? cust(j.customerId) : null, n = 1000 + (db.cwos || []).length + 1;
+  const w = { id: uid(), number: 'WO-' + n, status: 'draft', createdAt: iso(new Date()), createdBy: me(), jobId: j ? j.id : '', contractorId: '', contractor: { name: '', company: '', email: '', phone: '' },
+    title: j ? (String(j.title || '').includes(String(c.name || '').split(' ').pop()) ? j.title : `${j.title || 'Project'} — ${c.name}`) : '', trade: j ? ({ solar: 'Solar install', hvac: 'HVAC install', roofing: 'Roofing' }[j.division] || '') : '',
+    start: j && j.start ? ymd(new Date(j.start)) : '', startTime: '07:30', due: '', days: j ? Math.max(1, Math.ceil(num(j.duration) / 8)) || 1 : 1,
+    scope: '', tasks: [], materials: [], photoIds: [], extraPhotos: [], pay: { lines: [{ desc: 'Labor — per scope', qty: 1, unit: 'job', rate: 0 }], retainage: 0, terms: 'Net 15 after close-out items are approved.' },
+    site: { contactName: c ? c.name : '', contactPhone: '', sharePhone: false }, access: '', safety: '', permit: '', deliverables: [...(CWO_DELIV[j ? j.division : ''] || CWO_DELIV[''])], requirements: [...CWO_REQS], terms: db.settings.cwoTerms || CWO_TERMS, notes: '', internal: '', log: [] };
+  if (j) { const pm = (db.permits || []).filter(p => p.jobId === j.id && p.number).map(p => `${p.type} ${p.number}`); if (pm.length) w.permit = pm.join(' · '); }
+  cwoHist(w, 'Work order created'); (db.cwos = db.cwos || []).unshift(w); save(); location.hash = '#/cwo/' + w.id;
+}
+// Fotos del proyecto disponibles para el work order.
+const cwoJobShots = j => j ? [...(j.reqPhotos || []).map(s => ({ ...s, src: 'req' })), ...(j.photos || []).map((d, i) => ({ id: 'p' + i, label: 'Photo ' + (i + 1), data: d, src: 'old' }))] : [];
+
+/* ── Lista (pestaña dentro de Invoices) ── */
+const cwoTabs = on => cwoOn() ? `<div class="tabs mb">${[['inv', 'Invoices & payments'], ['cwo', `Contractor work orders (${(db.cwos || []).filter(w => w.status !== 'cancelled').length})`]].map(([k, v]) => `<button data-act="tab" data-t="invw" data-v="${k}" class="${on === k ? 'on' : ''}">${v}</button>`).join('')}</div>` : '';
+function cwoList() {
+  const f = state.filters.cwo || 'open', all = (db.cwos || []).filter(w => !w.division || divOK(w));
+  const open = w => !['completed', 'paid', 'cancelled', 'declined'].includes(w.status);
+  const list = all.filter(w => f === 'all' || (f === 'open' ? open(w) : w.status === f)).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  const unpaid = all.filter(w => w.status === 'completed');
+  return `<div class="grid g4 mb">${kpi('Open work orders', all.filter(open).length)}${kpi('Waiting for contractor', all.filter(w => ['sent', 'viewed'].includes(w.status)).length, 'sent, not accepted yet')}${kpi('In the field', all.filter(w => ['accepted', 'in_progress'].includes(w.status)).length)}${kpi('Completed, to pay', money(sumBy(unpaid, cwoTotal)), unpaid.length + ' work orders')}</div>
+  <div class="card"><div class="toolbar">${[['open', 'Open'], ['all', 'All'], ['draft', 'Drafts'], ['completed', 'To pay'], ['paid', 'Paid']].map(([k, v]) => `<button class="btn sm ${f === k ? 'primary' : ''}" data-act="filt" data-f="cwo" data-v="${k}">${v}</button>`).join('')}<span style="flex:1"></span><button class="btn primary sm" data-act="cwoNew">＋ Work order</button></div>
+  <div class="table-wrap"><table><thead><tr><th>#</th><th>Contractor</th><th>Work</th><th>Project</th><th>Start</th><th class="right">Pay</th><th>Status</th></tr></thead><tbody>
+  ${list.map(w => { const j = db.jobs.find(x => x.id === w.jobId); return `<tr class="click" data-go="#/cwo/${w.id}"><td class="b">${esc(w.number)}</td><td>${esc(w.contractor.company || w.contractor.name || '—')}</td><td>${esc(w.title || '')}<div class="small muted">${esc(w.trade || '')}</div></td><td>${j ? esc(j.number) : '—'}</td><td>${w.start ? fDate(parseLocal(w.start)) : '—'}</td><td class="right b">${money2(cwoTotal(w))}</td><td>${pill(CWO_ST, w.status)}</td></tr>`; }).join('') || `<tr><td colspan="7" class="empty">No work orders yet. Create one to send a job to a contractor with the scope, photos, materials and pay.</td></tr>`}
+  </tbody></table></div></div>`;
+}
+{ const _inv = ROUTES.invoices; ROUTES.invoices = () => {
+  const tab = cwoOn() && state.tabs.invw === 'cwo' ? 'cwo' : 'inv';
+  if (tab === 'cwo') return head('Invoices & Payments', 'Contractor work orders: send the job, the photos and the pay — the contractor accepts and signs from their phone', `<button class="btn primary" data-act="cwoNew">＋ Work order</button>`) + cwoTabs('cwo') + cwoList();
+  const html = _inv(), i = html.indexOf('<div class="grid g4 mb">');
+  return i > 0 ? html.slice(0, i) + cwoTabs('inv') + html.slice(i) : html;
+}; }
+
+/* ── Editor / detalle ── */
+const cwoInp = (w, k, label, o = {}) => `<label class="f ${o.full ? 'full' : ''}">${label}${o.type === 'textarea' ? `<textarea class="inp" rows="${o.rows || 3}" data-act-input="cwoF" data-id="${w.id}" data-k="${k}" placeholder="${esc(o.ph || '')}">${esc(cwoGet(w, k) || '')}</textarea>` : o.options ? `<select class="inp" data-act-input="cwoF" data-id="${w.id}" data-k="${k}">${o.options.map(x => { const [v, l] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(v)}" ${String(cwoGet(w, k) || '') === String(v) ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>` : `<input class="inp" type="${o.type || 'text'}" ${o.step ? `step="${o.step}"` : ''} data-act-input="cwoF" data-id="${w.id}" data-k="${k}" value="${esc(cwoGet(w, k) ?? '')}" placeholder="${esc(o.ph || '')}">`}</label>`;
+const cwoGet = (w, k) => k.split('.').reduce((o, p) => o == null ? o : o[p], w);
+const cwoSet = (w, k, v) => { const ps = k.split('.'), last = ps.pop(); ps.reduce((o, p) => (o[p] = o[p] || {}), w)[last] = v; };
+const cwoListEd = (w, k, ph) => `<div class="cwo-led">${(w[k] || []).map((t, i) => `<div class="row cwo-li"><input class="inp" data-act-input="cwoLi" data-id="${w.id}" data-k="${k}" data-i="${i}" value="${esc(t)}"><button class="btn ghost sm danger" data-act="cwoLiDel" data-id="${w.id}" data-k="${k}" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}<div class="row cwo-li"><input class="inp" id="add-${k}" placeholder="${esc(ph)}"><button class="btn sm" data-act="cwoLiAdd" data-id="${w.id}" data-k="${k}">＋ Add</button></div></div>`;
+ROUTES.cwo = id => {
+  const w = (db.cwos || []).find(x => x.id === id); if (!w) return '<div class="empty">Work order not found</div>';
+  if (!cwoOn()) return head('Not available', '') + '<div class="card"><div class="empty">Work orders are managed by operations and finance.</div></div>';
+  const j = db.jobs.find(x => x.id === w.jobId), c = j ? cust(j.customerId) : null, total = cwoTotal(w), st = w.status, sent = !['draft'].includes(st);
+  const people = cwoPeople(), shots = cwoJobShots(j), sel = new Set(w.photoIds || []);
+  const lines = (w.pay.lines || []).map((l, i) => `<tr><td><input class="inp" data-act-input="cwoPay" data-id="${w.id}" data-i="${i}" data-f="desc" value="${esc(l.desc || '')}" placeholder="Description" aria-label="Description"></td><td data-l="Qty" style="width:80px"><input class="inp" type="number" step="0.01" data-act-input="cwoPay" data-id="${w.id}" data-i="${i}" data-f="qty" value="${esc(l.qty ?? 1)}"></td><td data-l="Unit" style="width:90px"><input class="inp" data-act-input="cwoPay" data-id="${w.id}" data-i="${i}" data-f="unit" value="${esc(l.unit || '')}" placeholder="job, sq, hr"></td><td data-l="Rate $" style="width:120px"><input class="inp" type="number" step="0.01" data-act-input="cwoPay" data-id="${w.id}" data-i="${i}" data-f="rate" value="${esc(l.rate ?? 0)}"></td><td class="right b" style="width:110px">${money2(num(l.qty || 1) * num(l.rate))}</td><td style="width:40px"><button class="btn ghost sm danger" data-act="cwoPayDel" data-id="${w.id}" data-i="${i}" aria-label="Remove">✕</button></td></tr>`).join('');
+  const mats = (w.materials || []).map((m, i) => `<tr><td><input class="inp" data-act-input="cwoMat" data-id="${w.id}" data-i="${i}" data-f="name" value="${esc(m.name || '')}" placeholder="Item" aria-label="Item"></td><td data-l="Qty" style="width:80px"><input class="inp" data-act-input="cwoMat" data-id="${w.id}" data-i="${i}" data-f="qty" value="${esc(m.qty ?? '')}" placeholder="Qty" aria-label="Qty"></td><td data-l="Unit" style="width:80px"><input class="inp" data-act-input="cwoMat" data-id="${w.id}" data-i="${i}" data-f="unit" value="${esc(m.unit || '')}" placeholder="Unit" aria-label="Unit"></td><td data-l="Supplied by" style="width:140px"><select class="inp" data-act-input="cwoMat" data-id="${w.id}" data-i="${i}" data-f="by"><option value="company" ${m.by !== 'contractor' ? 'selected' : ''}>We supply</option><option value="contractor" ${m.by === 'contractor' ? 'selected' : ''}>Contractor supplies</option></select></td><td><input class="inp" data-act-input="cwoMat" data-id="${w.id}" data-i="${i}" data-f="notes" value="${esc(m.notes || '')}" placeholder="color, model, where it is"></td><td style="width:40px"><button class="btn ghost sm danger" data-act="cwoMatDel" data-id="${w.id}" data-i="${i}" aria-label="Remove">✕</button></td></tr>`).join('');
+  const acts = [
+    `<button class="btn" data-act="cwoPreview" data-id="${w.id}">👁 Contractor view</button>`,
+    st !== 'cancelled' ? `<button class="btn primary" data-act="cwoSend" data-id="${w.id}">${sent ? '↻ Re-send link' : '➤ Send to contractor'}</button>` : '',
+    st === 'completed' ? `<button class="btn ok" data-act="cwoPaid" data-id="${w.id}">$ Mark paid</button>` : '',
+    ['accepted', 'in_progress'].includes(st) ? `<button class="btn ok" data-act="cwoSt" data-id="${w.id}" data-s="completed">✓ Mark completed</button>` : '',
+  ].join('');
+  return `<div class="small muted mb"><a href="#/invoices" data-act="tab" data-t="invw" data-v="cwo">Contractor work orders</a> / ${esc(w.number)}</div>` + head(`Work order ${esc(w.number)}`, `${j ? `<a href="#/job/${j.id}">${esc(j.number)}</a> · ${esc(c.name)} · ` : ''}${pill(CWO_ST, st)}${w.signedBy ? ` · ✍ signed by <b>${esc(w.signedBy)}</b>` : ''}`, acts) + `
+  ${st === 'declined' ? `<div class="auth-msg mb">The contractor declined${w.declineReason ? ': “' + esc(w.declineReason) + '”' : ''}. Pick another contractor and send it again.</div>` : ''}
+  ${w.completionNote ? `<div class="card mb"><div class="card-b"><b>Contractor’s completion note:</b> ${esc(w.completionNote)}</div></div>` : ''}
+  <div class="grid g-2-1">
+  <div>
+    <div class="card"><div class="card-h"><h3>Contractor & job</h3></div><div class="card-b"><div class="form-grid">
+      <label class="f">Contractor<select class="inp" data-act-input="cwoWho" data-id="${w.id}"><option value="">— Someone outside the team —</option>${people.map(t => `<option value="${t.id}" ${w.contractorId === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+      ${cwoInp(w, 'contractor.company', 'Company')}${cwoInp(w, 'contractor.name', 'Contact name')}${cwoInp(w, 'contractor.email', 'Email', { type: 'email' })}${cwoInp(w, 'contractor.phone', 'Mobile', { type: 'tel' })}
+      <label class="f">Project<select class="inp" data-act-input="cwoJob" data-id="${w.id}"><option value="">—</option>${projOptions().map(([v, l]) => `<option value="${v}" ${w.jobId === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      ${cwoInp(w, 'title', 'Work order title', { full: true, ph: 'e.g. Full tear-off and re-roof, 28 squares' })}
+      ${cwoInp(w, 'trade', 'Trade', { options: ['', ...CWO_TRADES] })}${cwoInp(w, 'start', 'Start date', { type: 'date' })}${cwoInp(w, 'startTime', 'Arrival time', { type: 'time' })}${cwoInp(w, 'due', 'Finish by', { type: 'date' })}${cwoInp(w, 'days', 'Estimated days', { type: 'number', step: '0.5' })}
+    </div></div></div>
+    <div class="card mt"><div class="card-h"><h3>Scope of work</h3></div><div class="card-b">${cwoInp(w, 'scope', 'What has to be done', { type: 'textarea', rows: 5, full: true, ph: 'Describe the job: areas, measurements, how it must be done, what is NOT included…' })}<div class="small b mt">Task checklist</div>${cwoListEd(w, 'tasks', 'e.g. Remove 2 layers of shingles down to deck')}</div></div>
+    <div class="card mt"><div class="card-h"><h3>Project photos (${sel.size + (w.extraPhotos || []).length} included)</h3><label class="btn sm">＋ Add photos<input type="file" accept="image/*" multiple hidden data-act-input="cwoPhotoAdd" data-id="${w.id}"></label></div><div class="card-b">
+      ${shots.length ? `<p class="small muted">Tap the photos the contractor should see.</p><div class="cwo-pick" id="cwoPick">${shots.map(s => `<button type="button" class="cwo-ph ${sel.has(s.id) ? 'on' : ''}" data-act="cwoPhoto" data-id="${w.id}" data-p="${esc(s.id)}" data-src="${s.src}" aria-pressed="${sel.has(s.id)}"><img alt="${esc(s.label || '')}" data-shot="${esc(s.id)}"><span>${esc(s.label || '')}</span></button>`).join('')}</div>` : '<p class="small muted">No project photos yet. Add some here, or pick a project with photos.</p>'}
+      ${(w.extraPhotos || []).length ? `<div class="small b mt">Added for this work order</div><div class="cwo-pick">${w.extraPhotos.map(p => `<div class="cwo-ph on"><img alt="${esc(p.label || '')}" data-xshot="${esc(p.id)}"><span>${esc(p.label || '')}</span><button class="btn ghost sm danger cwo-x" data-act="cwoPhotoDel" data-id="${w.id}" data-p="${p.id}" aria-label="Remove">✕</button></div>`).join('')}</div>` : ''}
+    </div></div>
+    <div class="card mt"><div class="card-h"><h3>Materials</h3>${j && (j.items || []).length ? `<button class="btn sm" data-act="cwoMatImport" data-id="${w.id}">⇩ From the project</button>` : ''}</div><div class="card-b"><div class="table-wrap"><table class="cwo-rows cwo-mat"><thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Supplied by</th><th>Notes</th><th></th></tr></thead><tbody>${mats || '<tr><td colspan="6" class="empty">No materials listed.</td></tr>'}</tbody></table></div><button class="btn sm mt" data-act="cwoMatAdd" data-id="${w.id}">＋ Material</button></div></div>
+    <div class="card mt"><div class="card-h"><h3>Site, access & safety</h3></div><div class="card-b"><div class="form-grid">
+      ${cwoInp(w, 'site.contactName', 'On-site contact')}${cwoInp(w, 'site.contactPhone', 'On-site contact phone', { ph: c && c.phone ? 'leave empty to keep the homeowner’s phone private' : '' })}
+      ${cwoInp(w, 'access', 'Access instructions', { type: 'textarea', full: true, ph: 'Gate / lockbox code, where to park, pets, which door, power and water access, dumpster spot…' })}
+      ${cwoInp(w, 'safety', 'Safety requirements', { type: 'textarea', full: true, rows: 2, ph: 'Fall protection, PPE, lockout/tagout, keep driveway clear…' })}
+      ${cwoInp(w, 'permit', 'Permit # (if any)', { full: true })}
+    </div></div></div>
+    <div class="card mt"><div class="card-h"><h3>Close-out & requirements</h3></div><div class="card-b"><div class="small b">Deliverables to get paid</div>${cwoListEd(w, 'deliverables', 'e.g. After photos of every roof plane')}<div class="small b mt">Contractor requirements</div>${cwoListEd(w, 'requirements', 'e.g. Lead-safe certified')}${cwoInp(w, 'terms', 'Terms', { type: 'textarea', rows: 5, full: true })}${cwoInp(w, 'notes', 'Notes for the contractor', { type: 'textarea', rows: 2, full: true })}</div></div>
+  </div>
+  <div>
+    <div class="card"><div class="card-h"><h3>Contractor pay</h3></div><div class="card-b"><div class="table-wrap"><table class="cwo-rows cwo-pay"><thead><tr><th>Description</th><th>Qty</th><th>Unit</th><th>Rate</th><th class="right">Amount</th><th></th></tr></thead><tbody>${lines}</tbody></table></div><button class="btn sm mt" data-act="cwoPayAdd" data-id="${w.id}">＋ Pay line</button>
+      <div class="calc-out mt"><div><div class="l">Total pay</div><div class="v">${money2(total)}</div></div></div>
+      ${j && finOf(j).revenue ? `<p class="small muted">${Math.round(total / finOf(j).revenue * 100)}% of the ${money(finOf(j).revenue)} project price · internal only, the contractor never sees it.</p>` : ''}
+      <div class="form-grid">${cwoInp(w, 'pay.retainage', 'Retainage %', { type: 'number', step: '1' })}${cwoInp(w, 'pay.terms', 'Payment terms', { full: true })}</div>
+      ${w.paidAt ? `<div class="auth-msg ok mt">Paid ${money2(w.paidAmount || total)} on ${fDate(w.paidAt)}${w.paidRef ? ' · ' + esc(w.paidRef) : ''}</div>` : ''}</div></div>
+    <div class="card mt"><div class="card-h"><h3>Internal notes</h3></div><div class="card-b">${cwoInp(w, 'internal', '', { type: 'textarea', rows: 3, full: true, ph: 'Only your team sees this' })}</div></div>
+    <div class="card mt"><div class="card-h"><h3>Activity</h3></div><div class="card-b">${(w.log || []).slice().reverse().map(l => `<div class="list-item small"><div style="flex:1">${esc(l.text)}<div class="muted">${fDate(l.at)}${l.by ? ' · ' + esc(l.by) : ''}</div></div></div>`).join('') || '<span class="muted small">Nothing yet.</span>'}</div></div>
+    <div class="row mt">${!['cancelled', 'paid'].includes(st) ? `<button class="btn sm danger" data-act="cwoCancel" data-id="${w.id}">Cancel work order</button>` : ''}<button class="btn sm" data-act="cwoDup" data-id="${w.id}">Duplicate</button></div>
+  </div></div>`;
+};
+ROUTES['cwo:after'] = async id => {
+  const w = (db.cwos || []).find(x => x.id === id); if (!w) return;
+  const j = db.jobs.find(x => x.id === w.jobId), shots = cwoJobShots(j).filter(s => s.src === 'req'), urls = shots.length ? await photoUrls(shots) : {};
+  cwoJobShots(j).forEach(s => { const im = document.querySelector(`#cwoPick img[data-shot="${CSS.escape(s.id)}"]`); if (im) im.src = s.data || urls[s.id] || ''; });
+  const xs = (w.extraPhotos || []).filter(p => p.path || p.data), xu = await photoUrls(xs);
+  xs.forEach(p => { const im = document.querySelector(`img[data-xshot="${CSS.escape(p.id)}"]`); if (im) im.src = xu[p.id] || ''; });
+};
+// Fotos que irán en el work order: [{id,label,path|data}]
+const cwoShots = w => { const j = db.jobs.find(x => x.id === w.jobId), sel = new Set(w.photoIds || []); return [...cwoJobShots(j).filter(s => sel.has(s.id)), ...(w.extraPhotos || [])]; };
+async function cwoPub(w, linkTtl) {
+  const j = db.jobs.find(x => x.id === w.jobId), c = j ? cust(j.customerId) : {}, shots = cwoShots(w);
+  let urls = {};
+  if (linkTtl && cloud.on) {
+    const withPath = shots.filter(s => s.path && !s.pending);
+    if (withPath.length) { const { data } = await cloud.sb.storage.from('opsboss-photos').createSignedUrls(withPath.map(s => s.path), linkTtl); (data || []).forEach((d, i) => { if (d.signedUrl) urls[withPath[i].id] = d.signedUrl; }); }
+    shots.filter(s => s.data).forEach(s => { urls[s.id] = s.data; });
+  } else urls = await photoUrls(shots);
+  const tech0 = db.techs.find(t => t.id === cloud.techId);
+  return { title: w.title, trade: w.trade, division: j ? j.division : '', contractor: { ...w.contractor }, project: j ? { number: j.number, title: j.title } : null,
+    site: { address: c.address || '', city: c.city || '', zip: c.zip || '', contactName: w.site.contactName || '', contactPhone: w.site.contactPhone || '' },
+    start: w.start, startTime: w.startTime, due: w.due, days: w.days, scope: w.scope, tasks: (w.tasks || []).filter(Boolean),
+    materials: (w.materials || []).filter(m => String(m.name || '').trim()).map(m => ({ name: m.name, qty: m.qty, unit: m.unit, by: m.by, notes: m.notes })),
+    photos: shots.filter(s => urls[s.id]).slice(0, 60).map(s => ({ label: s.label || '', url: urls[s.id] })),
+    pay: { lines: (w.pay.lines || []).map(l => ({ desc: l.desc, qty: num(l.qty || 1), unit: l.unit, rate: num(l.rate) })), total: cwoTotal(w), retainage: num(w.pay.retainage), terms: w.pay.terms },
+    access: w.access, safety: w.safety, permit: w.permit, deliverables: (w.deliverables || []).filter(Boolean), requirements: (w.requirements || []).filter(Boolean), terms: w.terms, notes: w.notes,
+    issuedBy: (tech0 && tech0.name) || me(), issuedAt: iso(new Date()) };
+}
+const cwoCompany = () => ({ name: db.settings.company, address: db.settings.address, phone: db.settings.phone, license: db.settings.license, logo: db.settings.logo });
+// La orden de compra (Subcontract) que hace contar el pago en el costo del proyecto.
+function cwoPO(w) {
+  if (!w.jobId) return;
+  let po = (db.pos || []).find(p => p.cwoId === w.id);
+  const amt = cwoTotal(w), vendor = w.contractor.company || w.contractor.name || 'Contractor';
+  if (!po) { po = { id: uid(), number: 'PO-' + (1000 + (db.pos || []).length + 1), cwoId: w.id, projectId: w.jobId, vendor, category: 'Subcontract', amount: amt, expected: w.start || '', desc: `Work order ${w.number} — ${w.title || ''}`, status: canApprove() ? 'approved' : 'pending', date: ymd(new Date()), createdBy: me(), approvedBy: canApprove() ? me() : '' }; (db.pos = db.pos || []).unshift(po); const j = db.jobs.find(x => x.id === w.jobId); if (j) { projInit(j); hist(j, `${po.number} ${po.status} — ${vendor} ${money2(amt)} (work order ${w.number})`); } }
+  else if (po.status !== 'cancelled') { po.amount = amt; po.vendor = vendor; po.projectId = w.jobId; po.expected = w.start || po.expected; }
+  w.poId = po.id;
+}
+
+/* ── Acciones ── */
+const cwoBy = el => (db.cwos || []).find(x => x.id === el.dataset.id);
+Object.assign(INPUT, {
+  cwoF: el => { const w = cwoBy(el); if (!w) return; const k = el.dataset.k, v = el.type === 'number' ? num(el.value) : el.value; cwoSet(w, k, v); save(); if (['pay.retainage'].includes(k)) render(); },
+  cwoLi: el => { const w = cwoBy(el); if (!w) return; w[el.dataset.k][+el.dataset.i] = el.value; save(); },
+  cwoPay: el => { const w = cwoBy(el); if (!w) return; const l = w.pay.lines[+el.dataset.i], f = el.dataset.f; l[f] = ['qty', 'rate'].includes(f) ? num(el.value) : el.value; save(); if (['qty', 'rate'].includes(f)) render(); },
+  cwoMat: el => { const w = cwoBy(el); if (!w) return; w.materials[+el.dataset.i][el.dataset.f] = el.value; save(); },
+  cwoWho: el => { const w = cwoBy(el); if (!w) return; const t = db.techs.find(x => x.id === el.value); w.contractorId = t ? t.id : ''; if (t) w.contractor = { name: t.name || '', company: t.company || w.contractor.company || '', email: t.email || '', phone: t.phone || '' }; save(); render(); },
+  cwoJob: el => { const w = cwoBy(el); if (!w) return; w.jobId = el.value; w.photoIds = []; const j = db.jobs.find(x => x.id === w.jobId); if (j) { w.division = j.division; if (!w.title) { const cn = cust(j.customerId).name || ''; w.title = String(j.title || '').includes(cn.split(' ').pop()) ? j.title : `${j.title || 'Project'} — ${cn}`; } } save(); render(); },
+  cwoPhotoAdd: async el => {
+    const w = cwoBy(el); if (!w) return; const files = [...el.files]; if (!files.length) return;
+    toast('Adding photos…');
+    for (const f of files) {
+      const id = uid(), label = f.name.replace(/\.[^.]+$/, '').slice(0, 60);
+      if (cloud.on) {
+        const blob = typeof phResize === 'function' ? await phResize(f) : f, path = cpath(`${w.jobId ? 'jobs/' + w.jobId : 'company'}/docs/cwo-${w.id}-${id}.jpg`);
+        const { error } = await cloud.sb.storage.from('opsboss-photos').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+        if (error) { toast('Could not upload ' + f.name); continue; }
+        (w.extraPhotos = w.extraPhotos || []).push({ id, label, path });
+      } else { const d = await compressImage(f); if (d) (w.extraPhotos = w.extraPhotos || []).push({ id, label, data: d }); }
+    }
+    save(); render(); toast('Photos added');
+  },
+});
+Object.assign(ACT, {
+  cwoNew: el => cwoNew(el.dataset.job || ''),
+  cwoLiAdd: el => { const w = cwoBy(el), inp = $('#add-' + el.dataset.k); if (!w || !inp || !inp.value.trim()) return; (w[el.dataset.k] = w[el.dataset.k] || []).push(inp.value.trim()); save(); render(); setTimeout(() => { const n = $('#add-' + el.dataset.k); if (n) n.focus(); }, 0); },
+  cwoLiDel: el => { const w = cwoBy(el); if (!w) return; w[el.dataset.k].splice(+el.dataset.i, 1); save(); render(); },
+  cwoPayAdd: el => { const w = cwoBy(el); if (!w) return; w.pay.lines.push({ desc: '', qty: 1, unit: '', rate: 0 }); save(); render(); },
+  cwoPayDel: el => { const w = cwoBy(el); if (!w) return; w.pay.lines.splice(+el.dataset.i, 1); save(); render(); },
+  cwoMatAdd: el => { const w = cwoBy(el); if (!w) return; (w.materials = w.materials || []).push({ name: '', qty: '', unit: '', by: 'company', notes: '' }); save(); render(); },
+  cwoMatDel: el => { const w = cwoBy(el); if (!w) return; w.materials.splice(+el.dataset.i, 1); save(); render(); },
+  cwoMatImport: el => { const w = cwoBy(el), j = w && db.jobs.find(x => x.id === w.jobId); if (!j) return; const have = new Set((w.materials || []).map(m => m.name)); let n = 0; (j.items || []).forEach(it => { if (!it.name || have.has(it.name)) return; (w.materials = w.materials || []).push({ name: it.name, qty: num(it.qty) || '', unit: it.unit || '', by: 'company', notes: '' }); n++; }); save(); render(); toast(n ? `${n} items added — remove what the contractor doesn’t handle` : 'Nothing new to add'); },
+  cwoPhoto: el => { const w = cwoBy(el); if (!w) return; const s = new Set(w.photoIds || []), p = el.dataset.p; s.has(p) ? s.delete(p) : s.add(p); w.photoIds = [...s]; save(); el.classList.toggle('on', s.has(p)); el.setAttribute('aria-pressed', s.has(p)); const h = el.closest('.card').querySelector('h3'); if (h) h.textContent = `Project photos (${s.size + (w.extraPhotos || []).length} included)`; },
+  cwoPhotoDel: el => { const w = cwoBy(el); if (!w) return; const p = (w.extraPhotos || []).find(x => x.id === el.dataset.p); w.extraPhotos = (w.extraPhotos || []).filter(x => x.id !== el.dataset.p); if (p && p.path && cloud.on) cloud.sb.storage.from('opsboss-photos').remove([p.path]).catch(() => {}); save(); render(); },
+  cwoPreview: async el => {
+    const w = cwoBy(el); if (!w) return;
+    const pub = await cwoPub(w, 0);
+    modal({ title: `What ${esc(w.contractor.company || w.contractor.name || 'the contractor')} will see`, wide: true, body: `<style>${window.TasquillCWO.css}</style><div class="cwo-prev">${window.TasquillCWO.html(pub, { number: w.number, status: w.status, signedBy: w.signedBy, acceptedAt: w.acceptedAt }, cwoCompany())}</div>`, foot: '<button class="btn" data-dismiss>Close</button><button class="btn primary" id="cwoPrint">⎙ Print / PDF</button>', onMount(bg) { $('#cwoPrint', bg).onclick = () => { const wn = window.open('', '_blank'); if (!wn) { toast('Allow pop-ups to print'); return; } wn.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Work order ${esc(w.number)}</title><style>body{font-family:Inter,Arial,sans-serif;margin:24px}${window.TasquillCWO.css}</style></head><body>${window.TasquillCWO.html(pub, { number: w.number, status: w.status }, cwoCompany())}<script>setTimeout(()=>print(),400)<\/script></body></html>`); wn.document.close(); }; } });
+  },
+  cwoSend: async el => {
+    const w = cwoBy(el); if (!w) return;
+    const miss = [!w.contractor.name && !w.contractor.company && 'the contractor', !w.title && 'a title', !String(w.scope || '').trim() && !(w.tasks || []).length && 'the scope of work', !cwoTotal(w) && 'the pay', !w.jobId && 'the project'].filter(Boolean);
+    if (miss.length) { modal({ title: 'Almost ready', body: `<p>Add ${miss.join(', ').replace(/, ([^,]*)$/, ' and $1')} before sending.</p>`, foot: '<button class="btn primary" data-dismiss>OK</button>' }); return; }
+    if (!cloud.on) { modal({ title: 'Sign in to send', body: '<p>Sending the private link requires the cloud account. You can still print the work order from “Contractor view”.</p>', foot: '<button class="btn primary" data-dismiss>OK</button>' }); return; }
+    el.disabled = true;
+    try {
+      w.pub = await cwoPub(w, 90 * 86400);
+      if (['draft', 'declined'].includes(w.status)) { w.status = 'sent'; w.sentAt = iso(new Date()); w.signedBy = ''; w.acceptedAt = ''; }
+      cwoPO(w); cwoHist(w, `Sent to ${w.contractor.company || w.contractor.name}`); save();
+      await sync();
+      const { data: token, error } = await cloud.sb.rpc('opsboss_portal_link', { p_kind: 'cwo', p_id: w.id });
+      if (error) throw error;
+      cwoShare(w, cwoUrl(token));
+    } catch (e) { toast('Could not create the link: ' + (e.message || e)); }
+    el.disabled = false; render();
+  },
+  cwoSt: el => { const w = cwoBy(el); if (!w) return; const s = el.dataset.s; confirmDlg(`Mark ${w.number} as ${CWO_ST[s][0].toLowerCase()}?`, () => { w.status = s; if (s === 'completed') w.completedAt = iso(new Date()); cwoHist(w, `Marked ${CWO_ST[s][0].toLowerCase()} in Tasquill`); }); },
+  cwoPaid: el => { const w = cwoBy(el); if (!w) return; const tot = cwoTotal(w); form({ title: `Pay ${w.number}`, saveLabel: 'Mark paid', fields: [{ k: 'amount', label: 'Amount ($)', type: 'number', step: '0.01', value: tot.toFixed(2), required: true }, { k: 'date', label: 'Date', type: 'date', value: ymd(new Date()) }, { k: 'ref', label: 'Check # / reference' }], onSave(v) { w.status = 'paid'; w.paidAt = iso(parseLocal(v.date, '12:00')); w.paidAmount = num(v.amount); w.paidRef = v.ref; cwoHist(w, `Paid ${money2(v.amount)}${v.ref ? ' · ' + v.ref : ''}`); const po = (db.pos || []).find(p => p.id === w.poId); if (po && !po.receivedAt) po.receivedAt = w.paidAt; toast('Marked paid ✓'); } }); },
+  cwoCancel: el => { const w = cwoBy(el); if (!w) return; confirmDlg(`Cancel work order ${w.number}? The contractor’s link stops working and its purchase order is cancelled.`, () => { w.status = 'cancelled'; cwoHist(w, 'Cancelled'); const po = (db.pos || []).find(p => p.id === w.poId); if (po) po.status = 'cancelled'; }); },
+  cwoDup: el => { const w = cwoBy(el); if (!w) return; const n = 1000 + db.cwos.length + 1, c = JSON.parse(JSON.stringify(w)); Object.assign(c, { id: uid(), number: 'WO-' + n, status: 'draft', createdAt: iso(new Date()), createdBy: me(), pub: null, poId: '', sentAt: '', signedBy: '', acceptedAt: '', declinedAt: '', declineReason: '', startedAt: '', completedAt: '', completionNote: '', paidAt: '', paidAmount: 0, paidRef: '', viewedAt: '', extraPhotos: [], log: [] }); cwoHist(c, `Duplicated from ${w.number}`); db.cwos.unshift(c); save(); location.hash = '#/cwo/' + c.id; toast('Copy created'); },
+});
+function cwoShare(w, url) {
+  const co = db.settings.company, first = String(w.contractor.name || '').split(' ')[0] || 'there', pub = w.pub || {};
+  const when = w.start ? fDate(parseLocal(w.start)) : 'the date in the work order';
+  const msg = `Hi ${first},\n\nWe have a job for you: ${w.title}. Start: ${when}. Pay: ${money2(cwoTotal(w))}.\nThe link has the full scope, photos, materials and site access. Please review it and accept with your signature.`;
+  const sms = `Hi ${first}, ${co} work order ${w.number}: ${w.title} — start ${when}, pay ${money2(cwoTotal(w))}. Review & accept: ${url}`;
+  const via = mailOn();
+  modal({ title: `Send ${w.number} to ${esc(w.contractor.company || w.contractor.name)}`, wide: true, body: `<p class="muted">The contractor doesn’t need an account. The link is private and lasts 90 days; you’ll see here when they open, accept, start and finish.</p>
+    <input class="inp" readonly value="${esc(url)}" onclick="this.select()">
+    <div class="form-grid mt"><label class="f">To<input class="inp" id="cwoTo" type="email" value="${esc(w.contractor.email || '')}" placeholder="contractor@email.com"></label><label class="f">Subject<input class="inp" id="cwoSub" value="${esc(`Work order ${w.number} — ${co}`)}"></label><label class="f full">Message<textarea class="inp" id="cwoMsg" rows="5">${esc(msg)}</textarea></label></div>
+    <div id="cwoOut"></div>`,
+    foot: `<button class="btn" data-act="portalCopy" data-url="${esc(url)}">Copy link</button>${w.contractor.phone ? `<a class="btn" href="sms:${esc(String(w.contractor.phone).replace(/[^\d+]/g, ''))}?&body=${encodeURIComponent(sms)}">💬 Text it</a>` : ''}<button class="btn primary" id="cwoMail">✉ Email it${via ? ` from ${via === 'gmail' ? 'Gmail' : 'Outlook'}` : ''}</button>`,
+    onMount(bg, close) {
+      $('#cwoMail', bg).onclick = async e => {
+        const to = $('#cwoTo', bg).value.trim(), subject = $('#cwoSub', bg).value.trim(), message = $('#cwoMsg', bg).value.trim(), out = $('#cwoOut', bg);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to)) { out.innerHTML = '<div class="auth-msg mt">Enter the contractor’s email.</div>'; return; }
+        e.target.disabled = true; e.target.textContent = 'Sending…';
+        const done = how => { if (!w.contractor.email) w.contractor.email = to; cwoHist(w, `Emailed to ${to}${how ? ' (' + how + ')' : ''}`); save(); close(); render(); toast('Work order sent ✓'); };
+        try {
+          if (via) { await connCall('send_email', { to, subject, text: `${message}\n\nView and accept: ${url}\n\n${co} ${db.settings.phone || ''}`, via }); done(via === 'gmail' ? 'Gmail' : 'Outlook'); return; }
+          const st = await emailCall('status').catch(() => ({}));
+          if (st.configured) { await emailCall('send_cwo', { to, subject, message, cwoId: w.id, base: location.origin + location.pathname.replace(/[^/]*$/, '') + 'contractor.html' }); done(''); return; }
+          location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${message}\n\n${url}`)}`; done('email app');
+        } catch (err) { e.target.disabled = false; e.target.textContent = '✉ Email it'; out.innerHTML = `<div class="auth-msg mt">${esc(err.message || err)}</div>`; }
+      };
+    } });
+}
+
+/* ── En el proyecto: sus work orders y botón para crear uno ── */
+{ const _job = ROUTES.job; ROUTES.job = id => {
+  const html = _job(id), j = db.jobs.find(x => x.id === id); if (!j || !cwoOn()) return html;
+  const ws = cwoOf(j);
+  const card = `<div class="card mb cwo-jobcard"><div class="card-h"><h3>Contractor work orders${ws.length ? ` (${ws.length})` : ''}</h3><button class="btn sm primary" data-act="cwoNew" data-job="${j.id}">＋ Work order</button></div>${ws.length ? `<div class="card-b">${ws.map(w => `<a class="list-item" href="#/cwo/${w.id}"><div style="flex:1"><div class="b">${esc(w.number)} · ${esc(w.contractor.company || w.contractor.name || 'No contractor yet')}</div><div class="small muted">${esc(w.title || '')}</div></div><b class="small">${money2(cwoTotal(w))}</b> ${pill(CWO_ST, w.status)}</a>`).join('')}</div>` : ''}</div>`;
+  const i = html.indexOf('<div class="tabs');
+  return i > 0 ? html.slice(0, i) + card + html.slice(i) : html + card;
+}; }
+NAV_LABEL.cwo = 'Work order'; if (typeof NAV_PARENT === 'object') NAV_PARENT.cwo = 'invoices';
+['tech', 'sales'].forEach(r => { if (ROLE_DENY[r] && !ROLE_DENY[r].includes('cwo')) ROLE_DENY[r].push('cwo'); });
 hydrateIcons();
 boot();
 })();

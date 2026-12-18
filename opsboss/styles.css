@@ -1206,3 +1206,22 @@ body.pf-acting .topbar{top:40px}
 .in-acts .btn{min-height:44px}
 .in-con{flex:1;justify-content:center}
 .ct-mail{background:color-mix(in srgb,var(--brand) 10%,var(--panel));color:var(--brand)}
+
+/* Work orders para contratistas */
+.cwo-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.cwo-ph{position:relative;display:block;padding:0;border:2px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface-2,#f1f5f9);cursor:pointer;text-align:left;font:inherit;color:inherit}
+.cwo-ph img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;opacity:.55;transition:opacity .15s}
+.cwo-ph span{display:block;font-size:11px;padding:4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cwo-ph.on{border-color:var(--primary,#4f46e5)}.cwo-ph.on img{opacity:1}
+.cwo-ph.on::after{content:'✓';position:absolute;top:6px;left:6px;width:22px;height:22px;border-radius:50%;background:var(--primary,#4f46e5);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:700}
+.cwo-x{position:absolute;top:4px;right:4px;padding:1px 6px;background:#fff}
+.cwo-led{display:flex;flex-direction:column;gap:6px;margin-top:6px}.cwo-li{gap:6px;flex-wrap:nowrap}.cwo-li .inp{flex:1;min-width:0}
+.cwo-rows .inp{min-width:0;width:100%;padding:6px 8px}
+.cwo-rows thead{display:none}.cwo-rows,.cwo-rows tbody{display:block}
+.cwo-rows tr{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid var(--border);align-items:center}
+.cwo-rows td{display:block;border:0;padding:0;width:auto!important}.cwo-rows td.empty{grid-column:1/-1}
+.cwo-mat tr{grid-template-columns:70px 80px 1fr auto}.cwo-mat td:nth-child(1),.cwo-mat td:nth-child(5){grid-column:1/-2}.cwo-mat td:nth-child(1){grid-row:1}.cwo-mat td:nth-child(6){grid-column:-2/-1;grid-row:1}
+.cwo-pay tr{grid-template-columns:1fr 1fr 1fr auto}.cwo-pay td:first-child{grid-column:1/-2}.cwo-pay td:nth-child(6){grid-column:-2/-1;grid-row:1}.cwo-pay td:nth-child(5){grid-column:1/-1;text-align:right}
+.cwo-prev{max-height:70vh;overflow:auto;border:1px solid var(--border);border-radius:16px}
+.cwo-jobcard .list-item{text-decoration:none;color:inherit;gap:8px}
+.cwo-rows td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--muted,#64748b);font-weight:600;margin-bottom:2px}
