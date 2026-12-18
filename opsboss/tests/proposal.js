@@ -11,7 +11,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   const DB = () => p.evaluate(() => JSON.parse(localStorage.getItem('opsboss.v1')));
   const sum = () => p.textContent('#qbNums');
   await p.evaluate(() => location.hash = '#/quote'); await p.waitForTimeout(300);
-  ok(/Proposal builder/.test(await p.textContent('#nav')), 'Proposal builder in the menu');
+  ok(/Proposals/.test(await p.textContent('#nav')) && !/Estimates|Proposal builder/.test(await p.textContent('#nav')), 'Proposals in the menu (Estimates and the separate builder entry are gone)');
   // Solar: 20 × 440 W at $3.50/W = $30,800; rep commission (3.50 − 3.10) × 8,800 = $3,520
   let s = await sum();
   ok(/\$30,800/.test(s), 'solar 8.8 kW at $3.50/W = $30,800');
@@ -44,7 +44,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   await p.click('[data-act=qbSave]'); await p.waitForTimeout(200);
   ok(!(await DB()).estimates.some(e => e.proposal), 'needs a customer before saving');
   const cid = (await DB()).customers[0].id;
-  await p.selectOption('[data-q=customerId]', cid); await p.waitForTimeout(250);
+  await p.$eval('[data-q=customerId]', (s, v) => { s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); }, cid); await p.waitForTimeout(250);
   await p.fill('[data-q=discount]', '250'); await p.fill('[data-q=notes]', 'Price includes the tree trimming we discussed.'); await p.waitForTimeout(150);
   const tot = await p.textContent('.qb-tot b');
   // Preview modal

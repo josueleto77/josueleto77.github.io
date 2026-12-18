@@ -3,6 +3,7 @@
 //   { action: 'summarize', jobId }                       → resumen del expediente, riesgos, próximas acciones, datos faltantes
 //   { action: 'extract', jobId, kind, mediaType, data }  → extrae datos de un documento (PDF o foto) para revisión
 //   { action: 'draft', jobId, kind, lang?, instruction? } → borrador de mensaje al cliente (no se envía)
+//   { action: 'help', messages[], route }               → ayuda para usar el app según el rol (Tas.ai)
 //   { action: 'briefing', role, signals[] }              → resumen del día: prioridades ordenadas y borradores de
 //                                                          seguimiento para aprobar. Las señales las arma la app con lo que
 //                                                          la persona ya puede ver (solo nombre de pila, etapa, días, montos).
@@ -110,6 +111,31 @@ async function projectContext(co: string, jobId: string, role: string) {
   return { job, ctx };
 }
 
+
+// Ayuda: el asistente conoce el app y responde según el rol de quien pregunta.
+const HELP_MODEL = MODEL;
+const HELP_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['answer', 'steps', 'page'],
+  properties: { answer: { type: 'string' }, steps: { type: 'array', items: { type: 'string' } }, page: { type: 'string' } },
+};
+const ROLE_NAMES: Record<string, string> = { owner: 'Owner / CEO', admin: 'Admin', finance: 'Finance', ops: 'Operations', ops_manager: 'Operations manager', office: 'Office', purchasing: 'Purchasing', sales: 'Sales rep', sales_manager: 'Sales manager', marketing: 'Marketing', scheduler: 'Scheduler', tech: 'Technician', sub: 'Subcontractor' };
+const APP_GUIDE = `Tasquill is a CRM and operations app for solar, battery, roofing and HVAC contractors. Web and phone. Pages (route in brackets):
+- Home [home]: today's to-do list (overdue and urgent first), quick numbers, and project shortcuts.
+- Schedule [schedule]: day, week and map views of appointments and installs. Sales reps and technicians see only their own calendar; Ops, admins and owners see the whole team. "Connect Google Calendar" syncs a person's calendar in one click.
+- Pipeline [pipeline]: deals by stage, drag to move. Open a deal [deal] to see contact, documents, timeline, tasks, and log calls/texts/visits.
+- Leads [leads]: list of leads. New lead: Create → Lead. Search the customer by name, phone or email; an existing contact fills in by itself. "New customer" creates the contact (name, phone, email, address) and links it. Pick the opportunity type: Solar (Solar System, Solar Battery, Removal and Reinstall, EV Charger, Solar and Battery, Solar Plus Electric, Solar and EV Charger, Solar and Roof, Solar Service), Roof (Reroof Simple, Reroof with Plywood, Special Roof, Repairs, Flat Roof) or HVAC (Heat Pumps, Air Handler, Ducted System, Service, Maintenance, Repairs, Water Heater).
+- Customers / Contacts [customers]: open a contact [customer] and use the big Call and Text buttons. Calls use the person's phone; texts go out from the company number when HighLevel is connected. Both are saved to the history.
+- Proposals [estimates]: all proposals. New proposal opens the builder [quote]: search the customer, tap the services (Solar, Roofing, HVAC, Battery, EV Charger, Electric Upgrade), pick the proposal color, check the price, Save proposal, then "Customer proposal" to send or print. Proposals are not used in the Nexis Power internal workspace.
+- Jobs / Projects [jobs]: each project [job] has tabs for overview, schedule, materials, photos, documents, permits and money (money only for roles allowed to see it).
+- Field work orders [field]: technicians open their job, take the required photos on the checklist and complete the work order.
+- Tasks [tasks]: follow-ups. Tick tasks (or Select all) to Mark complete, Assign, Archive or Delete them together; archived tasks can be restored.
+- Inbox: My work [mywork], Tasks [tasks], Notifications [alerts]. The Chats panel (chat icon, top right) shows conversations with customers.
+- Money (finance roles): Invoices [invoices], Finance [finance], QuickBooks [accounting], Purchasing [purchasing], Commissions [commissions]; sales reps see My commissions [mycomm].
+- Team [team]: invite people by email and choose their role (owners/admins). Settings [settings]: company details, logo, integrations, AI.
+- Phone: bottom bar Home, Schedule, Inbox, Jobs, Contacts; "More" (top left) opens the full menu; the round button (bottom right) opens this assistant.
+- Sign-in problems: "Forgot password?" on the sign-in screen, or "Continue with Google"; an admin can resend the invitation. Without internet you can keep working; changes sync when back online.
+What each role sees: Sales reps — only their own contacts, deals, appointments, proposals and messages. Technicians and subcontractors — only what is scheduled on their own calendar and their assigned projects, photos and documents. Ops and owners — everything for their role, including photos, documents and tasks. Customers never see costs, margins or commissions.`;
+
 const SYSTEM = (company: string) => `You are the operations assistant inside Tasquill for ${company || 'the company'}, a home-services contractor (solar, batteries, HVAC/heat pumps, roofing).
 You prepare drafts for the team; a person reviews and decides. Rules:
 - Use only the facts in the data you are given. If something is unknown or missing, say so plainly instead of guessing.
@@ -167,7 +193,8 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   const auth = req.headers.get('Authorization');
   const me = await whoami(auth);
-  if (!me || me.role === 'sub') return json({ error: 'unauthorized' }, 401);
+  const pre: Rec = await req.clone().json().catch(() => ({}));
+  if (!me || (me.role === 'sub' && pre.action !== 'help')) return json({ error: 'unauthorized' }, 401);
   const role = me.role, co = me.co;
   if (!API_KEY) return json({ error: 'not_configured', message: 'Add the ANTHROPIC_API_KEY secret in Supabase → Edge Functions → Secrets.' }, 400);
   const [settings] = await rows(co, 'settings', '&id=eq.main');
@@ -188,8 +215,35 @@ Deno.serve(async (req) => {
   let body: Rec = {};
   try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400); }
   const { action, jobId } = body;
-  if (!['summarize', 'extract', 'draft', 'briefing'].includes(action)) return json({ error: 'unknown_action' }, 400);
+  if (!['summarize', 'extract', 'draft', 'briefing', 'help'].includes(action)) return json({ error: 'unknown_action' }, 400);
   const client = new Anthropic({ apiKey: API_KEY });
+  // Ayuda: conversación corta sobre cómo usar el app. No lee datos de clientes.
+  if (action === 'help') {
+    const hist = (Array.isArray(body.messages) ? body.messages : []).slice(-10).map((m: Rec) => ({ role: m.role === 'assistant' ? 'assistant' as const : 'user' as const, content: String(m.content || '').slice(0, 1500) })).filter((m) => m.content);
+    if (!hist.length || hist[hist.length - 1].role !== 'user') return json({ error: 'bad_request', message: 'Ask a question first.' }, 400);
+    while (hist.length && hist[0].role !== 'user') hist.shift();
+    const page = String(body.route || '').replace(/[^a-z]/gi, '').slice(0, 30);
+    const started = new Date().toISOString();
+    const run: Rec = { id: 'ai-' + crypto.randomUUID().slice(0, 12), kind: 'ai.help', system: 'Claude', ts: started, by: email, status: 'ok', attempts: 1 };
+    try {
+      const response = await client.beta.messages.create({
+        model: HELP_MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        output_config: { effort: 'low', format: { type: 'json_schema', schema: HELP_SCHEMA } },
+        system: `You are Tas.ai, the in-app helper of Tasquill for ${settings.company || 'the company'}. You help people use the app; you do not look up or change customer data.\n<app_guide>\n${APP_GUIDE}\n</app_guide>\n<user_role>${ROLE_NAMES[role] || role}</user_role>\n<current_page>${page || 'home'}</current_page>\nRules: answer in the language the person writes in (English or Spanish usually). Use simple words for people who are not good with software. "answer" is one or two short sentences. "steps" are 1-6 short tap-by-tap steps (empty if not needed), naming buttons exactly as in the guide. "page" is the single route from the guide where they should go (e.g. "customers"), or "" if none. Only describe what this role can see and do; if they ask for something their role cannot do, say who can (e.g. "Ask an admin"). If the guide does not cover it, say you are not sure and suggest the Support button. Never invent features, prices or policies.`,
+        messages: hist,
+      });
+      run.detail = `help · ${response.usage.input_tokens} in / ${response.usage.output_tokens} out tokens · ${response.model}`;
+      if (response.stop_reason === 'refusal') { run.status = 'warning'; await logRun(co, run); return json({ error: 'refused', message: 'I can’t help with that one. Try asking another way.' }, 422); }
+      const text = response.content.filter((b) => b.type === 'text').map((b) => (b as Anthropic.Beta.Messages.BetaTextBlock).text).join('');
+      let result: Rec; try { result = JSON.parse(text); } catch { run.status = 'error'; await logRun(co, run); return json({ error: 'parse', message: 'The answer could not be read. Try again.' }, 502); }
+      result.steps = (Array.isArray(result.steps) ? result.steps : []).slice(0, 8).map((x: unknown) => String(x).slice(0, 300));
+      await logRun(co, run);
+      return json({ ok: true, action, model: response.model, generatedAt: started, result });
+    } catch (e) {
+      run.status = 'error'; run.detail = e instanceof Anthropic.APIError ? `Claude API error ${e.status}` : (e as Error).message.slice(0, 300);
+      await logRun(co, run); return json({ error: 'ai', message: run.detail }, 502);
+    }
+  }
   let schema: Rec, content: Anthropic.Beta.Messages.BetaContentBlockParam[], effort: 'low' | 'medium' | 'high' = 'medium';
 
   // Resumen del día: no usa un proyecto, usa las señales de la persona.

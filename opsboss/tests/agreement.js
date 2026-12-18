@@ -18,7 +18,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   // Build and save a solar + roof proposal
   await p.click('[data-act=qbSvc][data-k=roofing]'); await p.waitForTimeout(200); await p.fill('[data-q="roofing.sq"]', '24'); await p.waitForTimeout(100);
   const d0 = await DB(), cust = d0.customers.find(c => c.email) || d0.customers[0];
-  await p.selectOption('[data-q=customerId]', cust.id); await p.waitForTimeout(200);
+  await p.$eval('[data-q=customerId]', (s, v) => { s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); }, cust.id); await p.waitForTimeout(200);
   await p.click('[data-act=qbSave]'); await p.waitForTimeout(400);
   let e = (await DB()).estimates.find(x => x.proposal);
   const ag = e.proposal.pub.agreement;

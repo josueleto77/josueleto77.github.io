@@ -523,7 +523,7 @@ const ROLE_DENY = {
   ops: ['accounting', 'commissions', 'audit'], purchasing: ['accounting', 'commissions', 'audit'],
   ops_manager: ['accounting', 'commissions', 'audit'],
 };
-const routeAllowed = r => { if (r === 'companies' || r === 'platform') return cloud.on && (cloud.platform || cloud.superadmin); if (r === 'mydocs') return !cloud.on || ['tech', 'sub'].includes(cloud.role); if (r === 'compdocs') return !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'finance'].includes(cloud.role); if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
+const routeAllowed = r => { if (PROP_ROUTES.includes(r) && !propsOn()) return false; if (r === 'companies' || r === 'platform') return cloud.on && (cloud.platform || cloud.superadmin); if (r === 'mydocs') return !cloud.on || ['tech', 'sub'].includes(cloud.role); if (r === 'compdocs') return !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'finance'].includes(cloud.role); if (r === 'setup') return !cloud.on || ['owner', 'admin'].includes(cloud.role); if (r === 'mycomm') return cloud.on ? cloud.role === 'sales' || (!!cloud.techId && !['tech', 'sub'].includes(cloud.role)) : false; if (!cloud.on || !cloud.role) return true; const a = roleAllowList(); if (a) return a.includes(r); return !(ROLE_DENY[cloud.role] || []).includes(r); };
 function render() {
   leadTaskIdx = null;
   const [route, id] = (location.hash.slice(2).split('?')[0] || 'home').split('/');
@@ -697,8 +697,10 @@ function leadModal(l, pipe) {
     title: isNew ? 'New Lead' : 'Lead: ' + esc(l.title),
     fields: [
       { k: 'customerId', label: 'Customer', type: 'select', options: [['__new', '＋ New customer…'], ...custOptions()], value: l.customerId || '__new' },
-      { k: 'newName', label: 'Name (if new)', value: '' }, { k: 'newPhone', label: 'Phone (if new)', value: '' },
-      { k: 'title', label: 'Opportunity', value: l.title, required: true, ph: 'e.g. 8 kW solar system' },
+      { k: 'newName', label: 'Name (if new)', value: '' }, { k: 'newPhone', label: 'Phone (if new)', type: 'tel', value: '' },
+      { k: 'newEmail', label: 'Email (if new)', type: 'email', value: '' }, { k: 'newAddress', label: 'Address (if new)', value: '' },
+      { k: 'category', label: 'Opportunity type', type: 'select', options: [['', 'Choose…'], ...OPP_FLAT], value: l.category || '' },
+      { k: 'title', label: 'Opportunity', value: l.title, required: true, ph: 'Filled in from the type — change it if you like' },
       { k: 'division', label: 'Division', type: 'select', options: divOptions(), value: l.division },
       { k: 'value', label: 'Estimated value ($)', type: 'number', value: l.value },
       { k: 'pipeKey', label: 'Pipeline', type: 'select', options: Object.entries(PIPELINES).map(([k, v]) => [k, v.name]), value: leadPipe(l) },
@@ -707,10 +709,10 @@ function leadModal(l, pipe) {
       { k: 'next', label: 'Next follow-up', type: 'date', value: l.next },
       { k: 'notes', label: 'Notes', type: 'textarea', full: true, value: l.notes },
     ],
-    extraFoot: isNew ? '' : `<button class="btn danger" id="ldDel" style="margin-right:auto">Delete</button>${leadPipe(l) === 'marketing' ? `<button class="btn" id="ldToSales">→ Move to ${DIV[l.division] ? DIV[l.division].name : 'Sales'} Pipeline</button>` : ''}<button class="btn" id="ldEst">→ Create estimate</button>`,
+    extraFoot: isNew ? '' : `<button class="btn danger" id="ldDel" style="margin-right:auto">Delete</button>${leadPipe(l) === 'marketing' ? `<button class="btn" id="ldToSales">→ Move to ${DIV[l.division] ? DIV[l.division].name : 'Sales'} Pipeline</button>` : ''}<button class="btn" id="ldEst">→ Create proposal</button>`,
     onSave(v, bg) {
-      if (v.customerId === '__new') { if (!v.newName) { toast('Enter the new customer\'s name'); return false; } const c = newCustomer({ name: v.newName, phone: v.newPhone, source: v.source }); v.customerId = c.id; }
-      delete v.newName; delete v.newPhone;
+      if (v.customerId === '__new') { if (!v.newName) { toast('Enter the new customer\'s name'); return false; } const c = newCustomer({ name: v.newName, phone: v.newPhone, email: v.newEmail, ...splitAddr(v.newAddress), source: v.source }); v.customerId = c.id; }
+      delete v.newName; delete v.newPhone; delete v.newEmail; delete v.newAddress; if (!v.category) delete v.category;
       const pk2 = v.pipeKey; delete v.pipeKey; v.pipeline = PIPELINES[pk2] && !PIPELINES[pk2].marketing ? pk2 : (l.pipeline || '');
       const prevStage = l.stage; const needNow = v.stage !== prevStage ? stageNeeds({ ...l, ...v }, v.stage) : []; if (needNow.length) { toast(`“${esc(stageOptionsForPipe(pk2).find(x => x[0] === v.stage)?.[1] || v.stage)}” needs: ${needNow.map(k => STAGE_FIELDS[k][0]).join(', ')}. Move it from the board or the deal panel to fill them in.`); return false; } if (v.stage === 'lost' && prevStage !== 'lost') { const r = prompt('Why was this lead lost? (required)'); if (!r || !r.trim()) { toast('A lost reason is required'); return false; } l.lostReason = r.trim(); } Object.assign(l, v);
       if (isNew) { l.stageAt = l.createdAt; db.leads.unshift(l); log(`New lead: ${cust(l.customerId).name} (${DIV[l.division].name})`); toast('Lead created'); emit('lead.created', 'lead', l);
@@ -721,6 +723,7 @@ function leadModal(l, pipe) {
   });
   const dSel = $('[name=division]', m.el), sSel = $('[name=stage]', m.el);
   const pSel = $('[name=pipeKey]', m.el);
+  leadFormUX(m.el, l, isNew);
   // Nuevo deal: se pueden adjuntar los documentos de su pipeline desde aquí; se suben al guardar.
   const docBox = isNew ? document.createElement('div') : null;
   const drawDocBox = () => {
@@ -739,7 +742,7 @@ function leadModal(l, pipe) {
     $('#ldDel', m.el).onclick = () => { m.close(); confirmDlg('Delete this lead?', () => { db.leads = db.leads.filter(x => x.id !== l.id); }); };
     const toSales = $('#ldToSales', m.el);
     if (toSales) toSales.onclick = () => { m.close(); l.stage = 'new'; l.pipeline = l.pipeline && PIPELINES[l.pipeline] && !PIPELINES[l.pipeline].marketing ? l.pipeline : ''; l.stageAt = iso(new Date()); const pn = PIPELINES[leadPipe(l)].name; log(`Lead "${l.title}" moved to ${pn}`); emit('lead.stage', 'lead', l, { to: 'new' }); save(); state.filters.pipe = leadPipe(l); render(); toast('Moved to ' + pn); };
-    $('#ldEst', m.el).onclick = () => { m.close(); const e = createEstimate({ customerId: l.customerId, division: l.division, title: l.title }); l.stage = 'proposal'; l.estimateId = e.id; save(); location.hash = '#/estimate/' + e.id; };
+    { const b = $('#ldEst', m.el); if (b) { if (!propsOn()) b.remove(); else b.onclick = () => { m.close(); QB = null; location.hash = '#/quote?lead=' + l.id; }; } }
   }
 }
 
@@ -2059,7 +2062,7 @@ ROUTES.tasks = () => {
 /* ───────────── Búsqueda / paleta de comandos ───────────── */
 function openPalette() {
   const pages = NAV.filter(n => n[0] !== 'sec').map(n => ({ label: n[2], type: 'Page', go: '#/' + n[0] }));
-  const actions = [['New lead', 'newLead'], ['New customer', 'newCustomer'], ['New estimate', 'newEstimate'], ['New job', 'newJob'], ['New invoice', 'newInvoice']].map(([label, act]) => ({ label: '＋ ' + label, type: 'Action', act }));
+  const actions = [['New lead', 'newLead'], ['New customer', 'newCustomer'], ['New proposal', 'newEstimate'], ['New job', 'newJob'], ['New invoice', 'newInvoice']].map(([label, act]) => ({ label: '＋ ' + label, type: 'Action', act }));
   const records = () => [
     ...db.customers.map(c => ({ label: c.name, sub: `${c.phone} · ${c.address}, ${c.city}`, type: 'Customer', go: '#/customer/' + c.id, hay: [c.name, c.phone, c.email, c.address, c.city, ...(c.equipment || []).map(e => e.serial), ...(c.properties || []).map(p => p.address)].join(' ') })),
     ...db.jobs.map(j => ({ label: `${j.number} · ${j.title}`, sub: cust(j.customerId).name, type: 'Job', go: '#/job/' + j.id })),
@@ -4434,7 +4437,7 @@ function pvDrawer() {
       ${l.notes ? `<div class="pv-hist"><div class="small muted">Description</div><div class="small" style="white-space:pre-wrap">${esc(l.notes)}</div></div>` : ''}
       ${(l.history || []).slice(0, 30).map(h => `<div class="pv-hist"><div class="small muted">${esc(h.by || '')} · ${h.ts ? new Date(h.ts).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</div><div class="small" style="white-space:pre-wrap">${esc(h.text)}</div></div>`).join('')}
     </div>
-    <div class="pv-df"><button class="btn sm" data-act="pvEdit" data-id="${l.id}">Edit all fields</button>${leadPipe(l) !== 'marketing' ? `<button class="btn sm primary" data-act="qbFromLead" data-id="${l.id}">✦ Build proposal</button><button class="btn sm" data-act="pvEst" data-id="${l.id}">→ Create estimate</button>` : ''}</div>
+    <div class="pv-df"><button class="btn sm" data-act="pvEdit" data-id="${l.id}">Edit all fields</button>${leadPipe(l) !== 'marketing' ? `<button class="btn sm primary" data-act="qbFromLead" data-id="${l.id}">✦ Build proposal</button><button class="btn sm" data-act="pvEst" data-id="${l.id}">→ Create proposal</button>` : ''}</div>
   </aside>`;
 }
 ROUTES.pipeline = () => {
@@ -5560,7 +5563,7 @@ ROUTES.deal = id => {
   const right = `<div class="deal-side">
     ${box('Contact', '', `<a class="deal-contact b" href="#/customer/${c.id}"><span class="deal-av sm">${initials(c.name)}</span>${esc(c.name)}</a>${c.phone ? `<a class="deal-cline" href="tel:${esc(c.phone)}"><span>✆</span>${esc(c.phone)}</a>` : ''}${c.email ? `<a class="deal-cline" href="mailto:${esc(c.email)}"><span>@</span>${esc(c.email)}</a>` : ''}${c.address ? `<a class="deal-cline" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([c.address, c.city, c.zip].filter(Boolean).join(', '))}"><span>⌖</span>${esc([c.address, c.city].filter(Boolean).join(', '))}</a>` : ''}${on ? `<div class="small muted mt">Owner: ${esc(on)}</div>` : ''}`)}
     ${box('Open tasks', tasks.length, tasks.map(t => `<label class="check pv-task ${t.due && t.due < ymd(new Date()) ? 'late' : ''}"><input type="checkbox" data-act="dealTaskDone" data-id="${t.id}"><span>${esc(t.title)}${t.due ? ` <span class="small muted">· ${shortDay(t.due)}</span>` : ''}</span></label>`).join('') || '<div class="small muted">No open tasks.</div>')}
-    ${box('Estimates', ests.length, ests.map(e => `<a class="home-row" href="#/estimate/${e.id}"><div style="flex:1;min-width:0"><div class="b home-main">${esc(e.number || '')} · ${esc(e.title || '')}</div></div>${pill(EST_ST, e.status)}</a>`).join('') || '<div class="small muted">None yet.</div>', leadPipe(l) !== 'marketing' ? `<button class="btn sm ghost" data-act="pvEst" data-id="${l.id}" title="Create estimate">＋</button>` : '')}
+    ${box('Proposals', ests.length, ests.map(e => `<a class="home-row" href="#/estimate/${e.id}"><div style="flex:1;min-width:0"><div class="b home-main">${esc(e.number || '')} · ${esc(e.title || '')}</div></div>${pill(EST_ST, e.status)}</a>`).join('') || '<div class="small muted">None yet.</div>', leadPipe(l) !== 'marketing' ? `<button class="btn sm ghost" data-act="pvEst" data-id="${l.id}" title="Create proposal">＋</button>` : '')}
     ${box('Projects', jobs.length, jobs.map(j => { projInit(j); const f = flowOf(j), i = j.ops.closed ? f.length : Math.max(0, stageIdx(j)), pc = f.length ? Math.round(i / f.length * 100) : 0; return `<a class="home-row" href="#/job/${j.id}" style="display:block"><div class="b small">${esc(j.number || '')} · ${esc(j.title || '')}</div><div class="small muted">${j.ops.closed ? '✓ Complete' : f[i] ? `Step ${i + 1} of ${f.length}: ${esc(f[i][1])}` : ''}</div><div class="progress mt"><div style="width:${pc}%;background:var(--ok)"></div></div></a>`; }).join('') || '<div class="small muted">No project yet.</div>')}
     ${box('Documents', `${dealDocTypes(dealDocDiv(l)).filter(t => (l.docs || []).some(d => d.cat === t)).length}/${dealDocTypes(dealDocDiv(l)).length}`, docsCard('lead', l, true).replace(/<h4>Documents[^<]*<span class="muted">[^<]*<\/span><\/h4>/, ''))}
     ${others.length ? box('Other deals', others.length, others.map(o => `<a class="home-row" href="#/deal/${o.id}"><div style="flex:1;min-width:0"><div class="b home-main">${esc(o.title || '')}</div><div class="small muted">${esc(leadStageName(o))}</div></div><b class="small">${money(o.value)}</b></a>`).join('')) : ''}
@@ -6369,7 +6372,7 @@ function qbSave(go) {
   const pub = qbPub(q, c), items = c.sv.flatMap(s => s.items).map(it => ({ id: uid(), ...it, price: Math.round(it.price * 100) / 100, cost: Math.round(it.cost * 100) / 100 }));
   if (c.bundle) items.push({ id: uid(), name: 'Bundle savings (multiple services)', qty: 1, price: -c.bundle, cost: 0 });
   if (c.extra) items.push({ id: uid(), name: 'Special savings', qty: 1, price: -c.extra, cost: 0 });
-  const title = c.sv.map(s => s.div === 'solar' ? `Solar ${kw(s.W)} kW` : s.div === 'roofing' ? `Roof replacement ${s.sq} sq` : `Heat pumps ${s.heads} zone${s.heads === 1 ? '' : 's'}`).join(' + ');
+  const title = c.sv.map(s => s.div === 'solar' ? `Solar ${kw(s.W)} kW` : s.div === 'roofing' ? `Roof replacement ${s.sq} sq` : `Heat pumps ${s.heads} zone${s.heads === 1 ? '' : 's'}`).concat((q.extras || []).filter(x => !(x === 'battery' && c.sv.some(s => s.div === 'solar' && num(q.solar && q.solar.batteries)))).map(x => QB_EXTRA_LABEL[x] || x)).join(' + ');
   let e = q.id && db.estimates.find(x => x.id === q.id);
   if (e && e.status === 'approved') { toast('This proposal is already signed — start a new one to change it'); return null; }
   if (!e) { e = createEstimate({ customerId: q.customerId, division: c.sv[0].div, title, items }); q.id = e.id; }
@@ -6719,7 +6722,7 @@ const libFind = (div, text) => { const t = String(text || '').toLowerCase(); ret
 const fillCo = (v, co) => typeof v === 'string' ? v.replace(/\{company\}/g, co) : Array.isArray(v) ? v.map(x => fillCo(x, co)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillCo(x, co)])) : v;
 function propV2(q, c, pub) {
   const P = c.P, coName = db.settings.company || 'Our company', C = coProfile(), T = brandTheme();
-  pub.theme = { ...T, logo: phAbs(T.logo) };
+  pub.theme = { ...T, ...(q && q.color ? { accent: q.color } : {}), logo: phAbs(T.logo || db.settings.logo || '') };
   pub.co = fillCo({ headline: C.headline, place: C.place, intro: C.intro, stats: lines2(C.stats), creds: C.creds, lic: C.lic, photo: phAbs(C.photo), photoCap: C.photoCap, reviews: lines2(C.reviews) }, coName);
   const rn = repName(); pub.rep = { name: rn, email: cloud.on && cloud.user ? cloud.user.email : '', phone: ((db.techs.find(t => t.id === cloud.techId) || {}).phone) || '' };
   const work = d => { const y = { roofing: C.workRoofing, solar: C.workSolar, hvac: C.workHvac }[d]; return { years: y || '', title: 'If our installation fails, we fix it', body: y ? `Every ${d === 'roofing' ? 'roof' : d === 'solar' ? 'system' : 'system'} we install is backed by a ${y}-year workmanship warranty from the date of completion. It covers defects in the installation, on top of the manufacturer’s warranty on the materials.` : 'Your installation is backed by our workmanship warranty, as set out in your agreement, on top of the manufacturer’s warranty on the materials.', bullets: [...(y ? [`${y} years from completion`] : []), 'Covers installation defects', 'One local team to call, no runaround', 'Manufacturer claims coordinated by ' + coName], fine: 'Workmanship warranty terms are set out in your agreement. It doesn’t cover damage from storms, hail, falling objects, foot traffic, alterations by others or lack of maintenance. Manufacturer warranties cover manufacturing defects and are governed by the manufacturer’s written warranty.' }; };
@@ -7268,7 +7271,7 @@ function hmMobile() {
   const newLeads = (db.leads || []).filter(l => leadCat(l) === 'new');
   const tile = (l, v, href, sub) => `<a class="hm-tile" href="${href}"><span class="l">${l}</span><span class="v">${v}</span>${sub ? `<span class="s">${sub}</span>` : ''}</a>`;
   const tiles = [tile('Jobs today', jobsToday.length, '#/schedule', jobsToday.filter(j => j.status === 'completed').length + ' done'),
-    tile('Estimates', estOpen.length, '#/estimates', 'open'),
+    propsOn() ? tile('Proposals', estOpen.length, '#/estimates', 'open') : '',
     invOpen ? tile('Invoices', invOpen.length, '#/invoices', money(invOpen.reduce((s, i) => s + invBal(i), 0)) + ' due') : tile('Customers', (db.customers || []).length, '#/customers', ''),
     tile('New leads', newLeads.length, '#/leads', 'not contacted')].join('');
   const sched = jobsToday.slice().sort((a, b) => new Date(a.start) - new Date(b.start)).slice(0, 6).map(j => `<a class="hm-mrow" href="#/job/${j.id}"><span class="hm-time">${fT(j.start)}</span><span class="mid"><b>${esc(cust(j.customerId).name || j.title || j.number)}</b><span class="small muted">${esc(j.title || '')}${(j.techIds || []).length ? ' · ' + j.techIds.map(id => (tech(id) || {}).name).filter(Boolean).map(esc).join(', ') : ' · Unassigned'}</span></span>${ico('chev')}</a>`).join('');
@@ -7517,7 +7520,7 @@ function schCol(dayDate, jobs, drop, from) {
   return `<div class="sch-col ${today ? 'today' : ''} ${we ? 'weekend' : ''}" data-sdrop="${drop}" aria-label="${esc(fDay(dayDate))}">${schLayout(jobs).map(it => schBlock(it, from)).join('')}${today && nh >= SCH_H0 && nh <= SCH_H1 ? `<div class="sch-now" style="top:${(nh - SCH_H0) * SCH_PX}px" aria-hidden="true"></div>` : ''}</div>`;
 }
 const schVisible = j => { const H = SCH().hide, ids = j.techIds || []; return !ids.length || ids.some(id => !H[id]); };
-const schTechs = () => db.techs.filter(t => (state.div === 'all' || !t.division || t.division === state.div) && t.active !== false);
+let schTechs = () => db.techs.filter(t => (state.div === 'all' || !t.division || t.division === state.div) && t.active !== false);
 function schRange() { const S = SCH(); if (S.view === 'week') { const a = state.week, b = addDays(a, 6); return a.getMonth() === b.getMonth() ? `${a.toLocaleDateString('en-US', { month: 'long' })} ${a.getDate()} – ${b.getDate()}, ${b.getFullYear()}` : `${a.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${b.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`; } return parseLocal(S.day).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }); }
 ROUTES.schedule = () => {
   const S = SCH(), techs = schTechs(), jobs = db.jobs.filter(divOK).filter(j => j.status !== 'cancelled');
@@ -7922,6 +7925,236 @@ function gcalReturn() {
   return out;
 }; }
 { const _rg = render; render = function () { const r = _rg.apply(this, arguments); try { gcalReturn(); } catch (e) { /* ignore */ } return r; }; }
+
+/* ═════════════ Mejoras fase 1: tipos de oportunidad, contactos, proposals, roles, calendario, móvil y Tas.ai ═════════════ */
+const OPP_CATS = {
+  solar: ['Solar', ['Solar System', 'Solar Battery', 'Removal and Reinstall', 'EV Charger', 'Solar and Battery', 'Solar Plus Electric', 'Solar and EV Charger', 'Solar and Roof', 'Solar Service']],
+  roofing: ['Roof', ['Reroof Simple', 'Reroof with Plywood', 'Special Roof', 'Repairs', 'Flat Roof']],
+  hvac: ['HVAC', ['Heat Pumps', 'Air Handler', 'Ducted System', 'Service', 'Maintenance', 'Repairs', 'Water Heater']],
+};
+const OPP_FLAT = Object.entries(OPP_CATS).flatMap(([d, [, list]]) => list.map(x => [d + ':' + x, x]));
+const oppLabel = v => { const [d, x] = String(v || '').split(':'); return x && OPP_CATS[d] ? `${OPP_CATS[d][0]} · ${x}` : ''; };
+const oppOptionsHTML = cur => `<option value="">Choose…</option>` + Object.entries(OPP_CATS).map(([d, [g, list]]) => `<optgroup label="${g}">${list.map(x => `<option value="${d}:${esc(x)}" ${cur === d + ':' + x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</optgroup>`).join('');
+// "12 Main St, Boston, MA 02110" → calle, ciudad y ZIP.
+function splitAddr(s) {
+  const t = String(s || '').trim(); if (!t) return {};
+  const parts = t.split(',').map(x => x.trim()).filter(Boolean), zip = (/\b(\d{5})(?:-\d{4})?\b/.exec(t) || [])[1] || '';
+  return { address: parts[0] || t, city: parts.length > 1 ? parts[1].replace(/\b\d{5}(-\d{4})?\b/, '').trim() : '', zip };
+}
+
+// Buscador de contactos: escribe nombre, teléfono o email; elige uno o crea uno nuevo.
+function custPicker(box, { value, onPick, placeholder }) {
+  const cur = value && value !== '__new' ? db.customers.find(c => c.id === value) : null;
+  box.classList.add('cp');
+  box.innerHTML = `<div class="cp-in"><span class="cp-ic">${ico('search')}</span><input class="inp" type="search" autocomplete="off" placeholder="${placeholder || 'Search by name, phone or email…'}" value="${cur ? esc(cur.name) : ''}" aria-label="Customer"></div><div class="cp-list" role="listbox" hidden></div>`;
+  const inp = $('input', box), list = $('.cp-list', box), digits = x => String(x || '').replace(/\D/g, '');
+  let items = [], sel = 0;
+  const draw = () => {
+    const q = inp.value.trim().toLowerCase(), qd = digits(q);
+    const hits = q ? db.customers.filter(c => (c.name || '').toLowerCase().includes(q) || (c.email || '').toLowerCase().includes(q) || (qd.length >= 3 && digits(c.phone).includes(qd))).slice(0, 8) : db.customers.slice(0, 6);
+    items = [...hits.map(c => ({ c })), { neu: true }]; sel = Math.min(sel, items.length - 1);
+    list.innerHTML = items.map((x, i) => x.neu ? `<button type="button" class="cp-it new ${i === sel ? 'on' : ''}" data-i="${i}">${ico('userPlus')}<span><b>New customer${q ? ` “${esc(inp.value.trim())}”` : ''}</b><span class="small muted">Add their details below</span></span></button>` : `<button type="button" class="cp-it ${i === sel ? 'on' : ''}" data-i="${i}"><span class="av">${esc((x.c.name || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase())}</span><span><b>${esc(x.c.name)}</b><span class="small muted">${esc([x.c.phone, x.c.email, x.c.city].filter(Boolean).join(' · '))}</span></span></button>`).join('');
+    list.hidden = false;
+  };
+  const pick = x => { if (!x) return; list.hidden = true; if (x.neu) { const q = inp.value.trim(); onPick('__new', q); } else { inp.value = x.c.name; onPick(x.c.id, ''); } };
+  inp.addEventListener('focus', draw); inp.addEventListener('input', () => { sel = 0; draw(); });
+  inp.addEventListener('keydown', e => { if (list.hidden) return; if (e.key === 'ArrowDown') { sel = Math.min(items.length - 1, sel + 1); draw(); e.preventDefault(); } else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); } else if (e.key === 'Enter') { e.preventDefault(); pick(items[sel]); } else if (e.key === 'Escape') { list.hidden = true; e.stopPropagation(); } });
+  list.addEventListener('mousedown', e => e.preventDefault());
+  list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pick(items[+b.dataset.i]); });
+  inp.addEventListener('blur', () => setTimeout(() => { list.hidden = true; }, 120));
+  return { input: inp };
+}
+const custCard = c => !c ? '' : `<div class="cp-card"><div class="b">${esc(c.name)}</div>${c.phone ? `<div class="small">${ico('phone')} ${esc(c.phone)}</div>` : ''}${c.email ? `<div class="small">${ico('mail')} ${esc(c.email)}</div>` : ''}${c.address || c.city ? `<div class="small">${ico('pin')} ${esc([c.address, c.city, c.zip].filter(Boolean).join(', '))}</div>` : ''}<div class="small muted">Details filled in from the contact.</div></div>`;
+
+// Formulario de lead: contacto existente (se rellena solo) o nuevo (crea el contacto) y tipo de oportunidad.
+function leadFormUX(root, l, isNew) {
+  const fld = n => $(`[name="${n}"]`, root), lab = n => { const f = fld(n); return f && f.closest('label'); };
+  const sel = fld('customerId'); if (!sel) return;
+  const newL = ['newName', 'newPhone', 'newEmail', 'newAddress'].map(lab).filter(Boolean);
+  const host = document.createElement('div'); host.className = 'f full cp-host';
+  host.innerHTML = '<span class="cp-lbl">Customer</span><div class="cp-box"></div><div class="cp-sum"></div>';
+  const sl = lab('customerId'); sl.style.display = 'none'; sl.parentNode.insertBefore(host, sl);
+  const show = id => {
+    sel.value = id; const isN = id === '__new';
+    newL.forEach(x => { x.style.display = isN ? '' : 'none'; });
+    $('.cp-sum', host).innerHTML = isN ? '' : custCard(db.customers.find(c => c.id === id));
+  };
+  custPicker($('.cp-box', host), { value: sel.value, onPick(id, q) {
+    show(id);
+    if (id === '__new' && q) { const isPhone = /^[\d\s()+.-]{7,}$/.test(q), isMail = /@/.test(q); fld(isPhone ? 'newPhone' : isMail ? 'newEmail' : 'newName').value = q; (fld(isPhone || isMail ? 'newName' : 'newPhone')).focus(); }
+  } });
+  show(sel.value || '__new');
+  newL.forEach(x => x.querySelector('.inp, input') && (x.querySelector('input').placeholder = ''));
+  // Tipo de oportunidad agrupado por Solar / Roof / HVAC
+  const cat = fld('category'), title = fld('title'), dSel = fld('division'), pSel = fld('pipeKey');
+  if (cat) {
+    cat.innerHTML = oppOptionsHTML(l.category || '');
+    let auto = l.category ? String(l.category).split(':')[1] : '';
+    cat.addEventListener('change', () => {
+      const [d, x] = cat.value.split(':'); if (!d) return;
+      if (title && (!title.value.trim() || title.value === auto)) title.value = x; auto = x;
+      if (dSel && dSel.value !== d && [...dSel.options].some(o => o.value === d)) { dSel.value = d; }
+      if (pSel && PIPELINES[d] && pSel.value !== d && !(PIPELINES[pSel.value] && PIPELINES[pSel.value].division === d)) { pSel.value = d; pSel.onchange && pSel.onchange(); }
+      else if (dSel && dSel.onchange) dSel.onchange();
+    });
+    const cl = lab('category'); const tl = lab('title'); if (cl && tl && cl.nextSibling !== tl) tl.parentNode.insertBefore(cl, tl);
+  }
+}
+
+/* ── Proposals sustituye a Estimates. Nexis Power (empresa interna) cotiza fuera de Tasquill. ── */
+function propsOn() { return !(cloud.on && cloud.company && cloud.company.home); }
+const PROP_ROUTES = ['estimates', 'estimate', 'quote', 'proposal'];
+NAV_LABEL.estimates = 'Proposals';
+NAV_GROUPS.forEach(g => { g.items = g.items.filter(r => r !== 'quote'); });
+NAV_PARENT.quote = 'estimates'; NAV_PARENT.proposal = 'estimates';
+{ const _est = ROUTES.estimates; ROUTES.estimates = () => _est().replace('<h1>Estimates</h1>', '<h1>Proposals</h1>').replace('Good / Better / Best proposals with financing', 'Every proposal you have drafted, sent or signed').replace('<button class="btn primary" data-act="newEstimate">＋ Estimate</button>', `<button class="btn primary" data-act="newEstimate">${ico('plus')} New proposal</button>`); }
+{ const _e = ROUTES.estimate; ROUTES.estimate = id => _e(id).replace(/>Estimates<\/a>/g, '>Proposals</a>').replace('Estimate not found', 'Proposal not found'); }
+ACT.newEstimate = el => { if (!propsOn()) { toast('Proposals are not used in this workspace'); return; } QB = null; const c = el && el.dataset && el.dataset.cust; location.hash = '#/quote' + (c ? '?customer=' + c : ''); };
+ACT.pvEst = el => { const l = db.leads.find(x => x.id === el.dataset.id); if (!l) return; PV().open = ''; QB = null; location.hash = '#/quote?lead=' + l.id; };
+function propsMenus() {
+  $$('[data-new="estimate"]').forEach(b => { b.hidden = !propsOn(); const t = [...b.childNodes].find(n => n.nodeType === 3 && /Estimate|Proposal/.test(n.textContent)); if (t) t.textContent = 'Proposal'; });
+}
+
+// Constructor de proposals: contacto con buscador, tipo de servicio de opción múltiple y color del proposal.
+const QB_EXTRA = [['battery', 'Battery'], ['ev', 'EV Charger'], ['electric', 'Electric Upgrade']];
+const QB_EXTRA_LABEL = Object.fromEntries(QB_EXTRA);
+const QB_COLORS = ['#6d4ae6', '#0f62fe', '#0e7c66', '#d97706', '#c0262d', '#111827'];
+{ const _qa = ROUTES['quote:after']; ROUTES['quote:after'] = id => { _qa && _qa(id); qbUX(); }; }
+function qbUX() {
+  const root = $('#view'), q = QB; if (!root || !q) return;
+  const sel = $('select[data-q="customerId"]', root);
+  if (sel && !sel.dataset.cp) {
+    sel.dataset.cp = '1'; const lab = sel.closest('label'); lab.style.display = 'none';
+    const host = document.createElement('div'); host.className = 'f cp-host'; host.style.cssText = 'flex:1;min-width:240px';
+    host.innerHTML = '<span class="cp-lbl">Customer</span><div class="cp-box"></div><div class="cp-sum"></div>';
+    lab.parentNode.insertBefore(host, lab);
+    const c0 = db.customers.find(c => c.id === q.customerId); $('.cp-sum', host).innerHTML = c0 ? custCard(c0) : '';
+    custPicker($('.cp-box', host), { value: q.customerId, placeholder: 'Search a customer or add a new one…', onPick(cid, typed) {
+      if (cid !== '__new') { q.customerId = cid; const y = scrollY; render(); scrollTo(0, y); return; }
+      form({ title: 'New customer', fields: [{ k: 'name', label: 'Full name', required: true, value: /\d{5,}|@/.test(typed) ? '' : typed }, { k: 'phone', label: 'Phone', type: 'tel', value: /^[\d\s()+.-]{7,}$/.test(typed) ? typed : '' }, { k: 'email', label: 'Email', type: 'email', value: /@/.test(typed) ? typed : '' }, { k: 'address', label: 'Address', full: true, ph: 'Street, city, ZIP' }], saveLabel: 'Add customer', onSave(v) { const c = newCustomer({ name: v.name, phone: v.phone, email: v.email, ...splitAddr(v.address), source: 'Proposal' }); q.customerId = c.id; toast('Customer added ✓'); } });
+    } });
+  }
+  const svcRow = $('[data-act="qbSvc"]', root) && $('[data-act="qbSvc"]', root).parentNode;
+  if (svcRow && !$('[data-act="qbExtra"]', svcRow)) {
+    svcRow.insertAdjacentHTML('beforeend', QB_EXTRA.map(([k, l]) => { const on = (q.extras || []).includes(k); return `<button class="qb-chip ${on ? 'on' : ''}" data-act="qbExtra" data-k="${k}" aria-pressed="${on}">${on ? '✓ ' : ''}${l}</button>`; }).join(''));
+    const top = svcRow.closest('.qb-top');
+    if (top && !$('.qb-colors', top)) top.insertAdjacentHTML('beforeend', `<div class="qb-colors"><div class="small muted" style="margin-bottom:4px">Proposal color</div><div class="row" style="gap:6px">${QB_COLORS.map(c => `<button class="qb-sw ${(q.color || '') === c ? 'on' : ''}" data-act="qbColor" data-c="${c}" style="background:${c}" aria-label="Color ${c}" aria-pressed="${(q.color || '') === c}"></button>`).join('')}<label class="qb-sw qb-sw-custom ${q.color && !QB_COLORS.includes(q.color) ? 'on' : ''}" title="Pick any color"><input type="color" value="${esc(q.color || '#6d4ae6')}" data-act-input="qbColorPick" aria-label="Pick any color"></label>${q.color ? '<button class="btn sm ghost" data-act="qbColor" data-c="">Brand default</button>' : ''}</div></div>`);
+  }
+}
+ACT.qbExtra = el => { const q = QB, k = el.dataset.k; q.extras = q.extras || []; q.extras = q.extras.includes(k) ? q.extras.filter(x => x !== k) : [...q.extras, k]; if (k === 'battery' && q.extras.includes('battery') && q.svc && !q.svc.solar && !q.svc.roofing && !q.svc.hvac) q.svc.solar = true; if (k === 'battery' && q.solar) q.solar.batteries = q.extras.includes('battery') ? Math.max(1, num(q.solar.batteries)) : 0; const y = scrollY; render(); scrollTo(0, y); };
+ACT.qbColor = el => { QB.color = el.dataset.c || ''; const y = scrollY; render(); scrollTo(0, y); };
+INPUT.qbColorPick = el => { QB.color = el.value; const y = scrollY; render(); scrollTo(0, y); };
+
+/* ── Sales reps: solo contactos, deals, calendario, proposals y mensajes ── */
+ROLE_ALLOW.sales = ['home', 'pipeline', 'deal', 'leads', 'lead', 'customers', 'customer', 'schedule', 'estimates', 'estimate', 'quote', 'proposal', 'inbox', 'mywork', 'tasks', 'alerts', 'mycomm'];
+
+/* ── Calendario: reps y técnicos ven solo su calendario; Ops y CEOs ven el de todo el equipo ── */
+const ownCalOnly = () => cloud.on && ['sales', 'tech', 'sub'].includes(cloud.role);
+{ const _st = schTechs; schTechs = () => { const all = _st(); return ownCalOnly() ? all.filter(t => t.id === cloud.techId) : all; }; }
+
+/* ── Contactos: llamar y enviar SMS en un toque, guardado en el historial ── */
+const SMS_QUICK = ['Hi {first}, this is {me} from {company}. Do you have a minute to talk?', 'Hi {first}, I’m on my way — see you soon.', 'Hi {first}, I’m running about 15 minutes late. Sorry about that!', 'Hi {first}, just following up on your proposal. Any questions I can answer?', 'Hi {first}, please give me a call back when you can.'];
+function commLog(c, kind, text, via) {
+  if (!c) return; const by = (tech(cloud.techId) || {}).name || me();
+  c.log = [{ ts: iso(new Date()), by, kind, text: kind === 'call' ? (text || 'Called ' + (c.phone || '')) : `${via === 'highlevel' ? 'Text from the company number' : 'Text'}: ${text}` }, ...(c.log || [])].slice(0, 500);
+  log(`${kind === 'call' ? 'Call to' : 'Text sent to'} ${c.name}`);
+}
+const contactBar = c => !c || !c.phone ? '' : `<div class="ct-bar"><button class="btn ct-call" data-act="ctCall" data-id="${c.id}">${ico('phone')}<span>Call</span></button><button class="btn ct-text" data-act="ctText" data-id="${c.id}">${ico('sms')}<span>Text</span></button><span class="small muted ct-from">${ghlOn() ? 'Texts go out from the company number (HighLevel). Calls use your phone.' : 'Calls and texts use your phone.'} Both are saved to the history.</span></div>`;
+ACT.ctCall = el => { const c = byId('customers', el.dataset.id); if (!c || !c.phone) return; commLog(c, 'call', '', 'phone'); save(); setTimeout(render, 400); location.href = 'tel:' + c.phone.replace(/[^\d+]/g, ''); };
+ACT.ctText = el => {
+  const c = byId('customers', el.dataset.id); if (!c || !c.phone) return;
+  const fill = t => t.replace('{first}', (c.name || '').split(' ')[0]).replace('{me}', (repName() || 'your rep').split(' ')[0]).replace('{company}', db.settings.company || 'our team');
+  modal({ title: `Text ${esc(c.name)}`, body: `<div class="small muted mb">To ${esc(c.phone)}${ghlOn() ? ' · from the company number' : ''}</div><div class="ct-quick">${SMS_QUICK.map((t, i) => `<button type="button" class="chip" data-q="${i}">${esc(fill(t).slice(0, 48))}${fill(t).length > 48 ? '…' : ''}</button>`).join('')}</div><textarea class="inp" id="ctMsg" rows="4" placeholder="Tap a message above or write your own">${esc(fill(SMS_QUICK[0]))}</textarea>`,
+    foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="ctSend">${ico('sms')} Send text</button>`,
+    onMount(bg, close) {
+      bg.addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (b) $('#ctMsg', bg).value = fill(SMS_QUICK[+b.dataset.q]); });
+      $('#ctSend', bg).onclick = async () => {
+        const txt = $('#ctMsg', bg).value.trim(); if (!txt) { toast('Write a message first'); return; }
+        if (ghlOn()) { const b = $('#ctSend', bg); b.disabled = true; b.textContent = 'Sending…'; try { await ghlSend(c, 'SMS', txt, db.settings.company); commLog(c, 'sms', txt, 'highlevel'); save(); close(); render(); toast('Text sent ✓'); } catch (e) { b.disabled = false; b.textContent = 'Send text'; toast('HighLevel: ' + e.message); } return; }
+        commLog(c, 'sms', txt, 'phone'); save(); close(); render(); location.href = `sms:${c.phone.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(txt)}`;
+      };
+    } });
+};
+{ const _c = ROUTES.customer; ROUTES.customer = id => { const html = _c(id), c = byId('customers', id); if (!c) return html; const bar = contactBar(c); const i = html.indexOf('<div class="card'); return bar && i > 0 ? html.slice(0, i) + bar + html.slice(i) : html; }; }
+{ const _d = ROUTES.deal; ROUTES.deal = id => { const html = _d(id), l = db.leads.find(x => x.id === id), c = l && byId('customers', l.customerId); if (!c) return html; const bar = contactBar(c); const i = html.indexOf('<div class="card'); return bar && i > 0 ? html.slice(0, i) + bar + html.slice(i) : html; }; }
+
+/* ── Ayuda: asistente que conoce el app (Tas.ai cuando la IA está conectada; guía integrada si no) ── */
+const HELP_KB = [
+  { k: 'call phone llamar', q: 'How do I call a customer?', a: ['Open Customers (or the deal).', 'Tap the big green “Call” button.', 'Your phone dials the customer, and the call is saved to their history.'], go: 'customers' },
+  { k: 'text sms message mensaje', q: 'How do I text a customer?', a: ['Open the customer or the deal.', 'Tap “Text”.', 'Pick a ready-made message or write your own, then tap “Send text”.', 'With HighLevel connected it goes out from the company number. It is saved to the history either way.'], go: 'customers' },
+  { k: 'lead deal new nuevo create', q: 'How do I add a new lead?', a: ['Tap “Create” → Lead (or “New lead” on the Pipeline).', 'Search the customer by name, phone or email. If they exist, their details fill in by themselves.', 'If not, choose “New customer” and add name, phone, email and address — the contact is created and linked.', 'Pick the opportunity type (Solar, Roof or HVAC) and save.'], go: 'pipeline' },
+  { k: 'proposal quote cotizacion propuesta price', q: 'How do I make a proposal?', a: ['Open Proposals → “New proposal” (or “Create proposal” from a deal).', 'Search the customer — their details fill in.', 'Tap the services: Solar, Roofing, HVAC, Battery, EV Charger, Electric Upgrade.', 'Choose a proposal color, check the price and tap “Save proposal”.', 'Open “Customer proposal” to send or print it.'], go: 'estimates', roles: ['owner', 'admin', 'sales', 'sales_manager', 'ops', 'ops_manager', 'office', 'finance'] },
+  { k: 'calendar schedule google cita appointment', q: 'How do I see my appointments or connect Google Calendar?', a: ['Open Schedule.', 'Reps and technicians see only their own calendar; Ops and owners see the whole team.', 'Tap “Connect Google Calendar” to sync your appointments.'], go: 'schedule' },
+  { k: 'photo photos foto camera camara', q: 'How do I take project photos?', a: ['Open the project from your schedule or Jobs.', 'Tap the camera button and take the photos on the checklist.', 'They upload to the project right away and Ops sees them.'], go: 'field', roles: ['tech', 'sub', 'owner', 'admin', 'ops', 'ops_manager', 'office', 'scheduler'] },
+  { k: 'task tasks tarea complete assign archive', q: 'How do I complete or assign many tasks at once?', a: ['Open Tasks.', 'Tick the tasks (or “Select all”).', 'Use the bar on top: Mark complete, Assign, Archive or Delete.'], go: 'tasks' },
+  { k: 'commission comision pay', q: 'Where do I see my commissions?', a: ['Open Money → My commissions.', 'You see each deal, what is earned and what was paid.'], go: 'mycomm', roles: ['sales'] },
+  { k: 'invite user team usuario invitar', q: 'How do I invite someone to the team?', a: ['Open Team.', 'Tap “Invite”, enter their email and choose their role.', 'They get an email with a link to join.'], go: 'team', roles: ['owner', 'admin'] },
+  { k: 'password login sign contraseña', q: 'I can’t sign in', a: ['On the sign-in screen tap “Forgot password?” and follow the email.', 'Or use “Continue with Google” if your work email is a Google account.', 'Still stuck? Ask your admin to resend your invitation.'] },
+  { k: 'offline sync internet', q: 'What happens without internet?', a: ['You can keep working; changes are saved on the device.', 'They sync automatically when you are back online (see the dot next to the bell).'] },
+];
+const aiOn = () => typeof aiReady === 'function' && aiReady();
+const helpForRole = () => HELP_KB.filter(h => !h.roles || !cloud.on || h.roles.includes(cloud.role));
+function helpLocal(q) {
+  const words = String(q || '').toLowerCase().split(/[^a-záéíóúñ0-9]+/).filter(w => w.length > 2);
+  let best = null, score = 0;
+  helpForRole().forEach(h => { const hay = (h.k + ' ' + h.q).toLowerCase(); const s = words.filter(w => hay.includes(w) || hay.includes(w.slice(0, 5))).length; if (s > score) { score = s; best = h; } });
+  return best;
+}
+const helpState = { msgs: [] };
+function openHelp() {
+  const ai = aiOn(), name = ai ? 'Tas.ai' : 'Help';
+  const m = modal({ title: `<span class="tas-t">${ico(ai ? 'sparkle' : 'bot')} ${name}</span>`, wide: false, body: `<div class="hb" id="hb"><div class="hb-log" id="hbLog" aria-live="polite"></div><div class="hb-sug" id="hbSug"></div><form class="hb-f" id="hbF"><input class="inp" id="hbQ" autocomplete="off" placeholder="Ask anything about Tasquill…" aria-label="Your question"><button class="btn primary" type="submit" aria-label="Send">${ico('play')}</button></form></div>` });
+  m.el.querySelector('.modal').classList.add('hb-modal');
+  const log = $('#hbLog', m.el), sug = $('#hbSug', m.el);
+  const bubble = (who, html) => { log.insertAdjacentHTML('beforeend', `<div class="hb-m ${who}">${html}</div>`); log.scrollTop = log.scrollHeight; };
+  const stepsHTML = (a, go) => `<ol class="hb-steps">${a.map(s => `<li>${esc(s)}</li>`).join('')}</ol>${go && routeAllowed(go) ? `<a class="btn sm" href="#/${go}" data-dismiss>Take me there →</a>` : ''}`;
+  const first = (cloud.user && cloud.user.email || '').split('@')[0];
+  bubble('bot', `Hi${first ? ' ' + esc(first) : ''}! I’m ${name}. Tell me what you’re trying to do and I’ll walk you through it step by step.${ai ? '' : ' <span class="small muted">(Built-in guide — connect AI in Settings for open questions.)</span>'}`);
+  sug.innerHTML = helpForRole().slice(0, 5).map((h, i) => `<button type="button" class="chip" data-h="${HELP_KB.indexOf(h)}">${esc(h.q)}</button>`).join('');
+  sug.addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (!b) return; const h = HELP_KB[+b.dataset.h]; bubble('me', esc(h.q)); bubble('bot', stepsHTML(h.a, h.go)); });
+  $('#hbF', m.el).onsubmit = async ev => {
+    ev.preventDefault(); const inp = $('#hbQ', m.el), q = inp.value.trim(); if (!q) return; inp.value = ''; bubble('me', esc(q));
+    if (ai) {
+      helpState.msgs.push({ role: 'user', content: q }); helpState.msgs = helpState.msgs.slice(-10);
+      const wait = document.createElement('div'); wait.className = 'hb-m bot muted'; wait.textContent = 'Thinking…'; log.appendChild(wait);
+      try { const r = await aiCall({ action: 'help', messages: helpState.msgs, route: (location.hash.slice(2).split('?')[0] || 'home').split('/')[0] }); wait.remove(); const res = r.result || {}; helpState.msgs.push({ role: 'assistant', content: [res.answer, ...(res.steps || [])].join('\n') }); bubble('bot', `${res.answer ? `<p>${esc(res.answer)}</p>` : ''}${(res.steps || []).length ? stepsHTML(res.steps, ROUTES[res.page] ? res.page : '') : ''}`); return; }
+      catch (e) { wait.remove(); const h = helpLocal(q); bubble('bot', h ? `<p class="small muted">AI isn’t available right now (${esc(e.message)}). Here’s the guide:</p>${stepsHTML(h.a, h.go)}` : `AI isn’t available right now: ${esc(e.message)}`); return; }
+    }
+    const h = helpLocal(q);
+    bubble('bot', h ? `<p><b>${esc(h.q)}</b></p>${stepsHTML(h.a, h.go)}` : `I don’t have a guide for that yet. Try different words, or tap Support to write to us.<div class="mt"><button class="btn sm" data-act="chatSupport">${ico('help')} Support</button></div>`);
+  };
+  setTimeout(() => { const i = $('#hbQ', m.el); i && i.focus(); }, 50);
+  return m;
+}
+ACT.openHelp = () => openHelp();
+ACT.chatAi = () => openHelp();
+
+/* ── Móvil: el "+" es el chatbot y "More" pasa arriba a la izquierda. Botón Tas.ai cuando la IA está conectada ── */
+ICONS.bot = '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5"/><circle cx="12" cy="4" r="1"/><path d="M9 14h.01M15 14h.01M9.5 17h5"/><path d="M2 13v3M22 13v3"/>';
+function fabSetup() {
+  const fab = $('#fab'); if (fab && !fab.dataset.bot) {
+    fab.dataset.bot = '1'; fab.removeAttribute('aria-haspopup');
+    fab.addEventListener('click', e => { e.stopImmediatePropagation(); const fm = $('#fabMenu'); if (fm) fm.classList.remove('open'); openHelp(); }, true);
+    let lp; fab.addEventListener('touchstart', () => { lp = setTimeout(() => { fab.classList.add('tip-on'); setTimeout(() => fab.classList.remove('tip-on'), 1500); }, 450); }, { passive: true }); fab.addEventListener('touchend', () => clearTimeout(lp));
+  }
+  if (fab) { const ai = aiOn(); fab.innerHTML = ico(ai ? 'sparkle' : 'bot'); fab.classList.toggle('tas', ai); fab.setAttribute('aria-label', ai ? 'Tas.ai assistant' : 'Help assistant'); fab.dataset.tip = ai ? 'Tas.ai' : 'Help'; fab.title = ai ? 'Tas.ai' : 'Help'; }
+  const mb = $('#menuBtn'); if (mb) { mb.classList.add('more-btn'); mb.setAttribute('aria-label', 'More: open the full menu'); if (!$('.more-l', mb)) mb.insertAdjacentHTML('beforeend', '<span class="more-l">More</span>'); }
+  const tr = $('.topbar .top-right'); if (tr) {
+    let tb = $('#tasAiBtn'); const ai = aiOn();
+    if (ai && !tb) { tr.insertAdjacentHTML('afterbegin', `<button class="icon-btn tas-btn" id="tasAiBtn" data-act="openHelp" aria-label="Tas.ai" data-tip="Tas.ai">${ico('sparkle')}</button>`); }
+    else if (!ai && tb) tb.remove();
+  }
+}
+{ const _rn = renderNav; renderNav = function () {
+  _rn();
+  const tb = $('#tabbar'); if (tb) {
+    const more = $('[data-tab-more]', tb); if (more) more.remove();
+    const active = (location.hash.slice(2).split('?')[0] || 'home').split('/')[0];
+    const extra = ['customers', 'pipeline', 'estimates'].find(r => navOK(r) && !$(`a[href="#/${r}"]`, tb));
+    if (extra && $$('a', tb).length < 5) tb.insertAdjacentHTML('beforeend', `<a href="#/${extra}" class="${active === extra || NAV_PARENT[active] === extra ? 'on' : ''}">${ico(NAV_ICON[extra] || 'users')}<span>${extra === 'customers' ? 'Contacts' : NAV_LABEL[extra] || extra}</span></a>`);
+  }
+  propsMenus(); fabSetup();
+}; }
 
 hydrateIcons();
 boot();

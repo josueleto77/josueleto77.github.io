@@ -33,7 +33,7 @@ const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode
   assert(cols.includes('Called') && cols.includes('Utility approval'), 'board shows the edited stages: ' + cols.join(' > '));
   await p.click('.hs-add'); await p.waitForTimeout(150); await p.click('.hs-dd [data-act="newLead"]'); await p.waitForTimeout(200);
   assert(await p.$eval('[name=pipeKey]', s => s.value) === bat.key, 'new lead defaults to the open pipeline');
-  await p.selectOption('[name=customerId]', { index: 2 }); await p.fill('[name=title]', '13.5 kWh Powerwall'); await p.selectOption('[name=stage]', st[3][0]); await p.click('[data-save]'); await p.waitForTimeout(300);
+  await p.$eval('[name=customerId]', s => { s.value = s.options[2].value; s.dispatchEvent(new Event('change', { bubbles: true })); }); await p.fill('[name=title]', '13.5 kWh Powerwall'); await p.selectOption('[name=stage]', st[3][0]); await p.click('[data-save]'); await p.waitForTimeout(300);
   d = await DB(); const lead = d.leads.find(l => l.title === '13.5 kWh Powerwall');
   assert(lead && lead.pipeline === bat.key && lead.stage === st[3][0], 'lead saved in the custom pipeline and stage');
   assert(/13\.5 kWh Powerwall/.test(await p.textContent('.kanban')), 'lead appears on the custom board');
