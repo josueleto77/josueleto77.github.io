@@ -6,7 +6,7 @@
 //   { action: 'sync' }        → copia a cada calendario conectado los proyectos agendados y las citas asignadas a esa
 //                               persona (de 7 días atrás a 120 adelante): crea, actualiza o borra eventos. Idempotente.
 //   { action: 'busy', from, to } → horas ocupadas en Google de cada persona conectada (sin contar los eventos de Tasquill)
-// GET ?code=…&state=…  → regreso de Google; guarda el token y vuelve a Tasquill (Settings).
+// GET ?code=…&state=…  → regreso de Google; guarda el token y vuelve a la página donde la persona hizo clic en Connect.
 // Secretos: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET; APP_URL opcional. Tokens en opsboss_integrations (key "gcal:<userId>"),
 // que solo lee el service role. La persona se vincula a su ficha de equipo por correo (Team → Login email).
 
@@ -18,6 +18,7 @@ const CSECRET = Deno.env.get('GOOGLE_CLIENT_SECRET') ?? '';
 const APP_URL = Deno.env.get('APP_URL') ?? 'https://tasquill.com/';
 const REDIRECT = `${SB_URL}/functions/v1/opsboss-gcal`;
 const TZ = 'America/New_York';
+const RETURN_TO = ['settings', 'schedule', 'setup', 'home', 'mydocs'];
 const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.freebusy'];
 const H = { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json' };
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS' };
@@ -114,10 +115,12 @@ Deno.serve(async (req) => {
   try {
     // Regreso de Google
     if (req.method === 'GET') {
-      const back = (s: string) => Response.redirect(`${APP_URL}#/settings?gcal=${encodeURIComponent(s)}`, 302);
+      // state = uid.ts.ret.sig — ret is the page the person clicked "Connect" on, so they land back there.
+      const [uid, ts, ret0, sig] = String(url.searchParams.get('state') || '').split('.');
+      const ret = RETURN_TO.includes(ret0) ? ret0 : 'settings';
+      const back = (s: string) => Response.redirect(`${APP_URL}#/${ret}?gcal=${encodeURIComponent(s)}`, 302);
       if (url.searchParams.get('error')) return back(url.searchParams.get('error')!);
-      const [uid, ts, sig] = String(url.searchParams.get('state') || '').split('.');
-      if (!uid || !sig || sig !== await sign(uid + '.' + ts) || Date.now() - Number(ts) > 15 * 60_000) return back('invalid_state');
+      if (!uid || !sig || sig !== await sign(uid + '.' + ts + '.' + ret0) || Date.now() - Number(ts) > 15 * 60_000) return back('invalid_state');
       const t = await token({ grant_type: 'authorization_code', code: url.searchParams.get('code') || '', redirect_uri: REDIRECT });
       const info = JSON.parse(atob(String(t.id_token || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/') || 'e30='));
       const mr = await fetch(`${SB_URL}/rest/v1/opsboss_members?user_id=eq.${uid}&select=company_id`, { headers: H });
@@ -136,7 +139,9 @@ Deno.serve(async (req) => {
 
     if (body.action === 'status') {
       const mine = await cfgGet(co, who.id);
-      const out: Rec = { configured, connected: !!mine?.refresh, googleEmail: mine?.googleEmail || '', lastSync: mine?.lastSync || '', lastError: mine?.lastError || '' };
+      const emails = [who.email, String(mine?.googleEmail || '').toLowerCase()].filter(Boolean);
+      const linked = (await rows(co, 'techs')).some((t: Rec) => emails.includes(String(t.email || '').toLowerCase()));
+      const out: Rec = { configured, connected: !!mine?.refresh, linked, googleEmail: mine?.googleEmail || '', lastSync: mine?.lastSync || '', lastError: mine?.lastError || '' };
       if (['owner', 'admin', 'ops', 'ops_manager', 'office', 'scheduler'].includes(who.role)) {
         const mem = await fetch(`${SB_URL}/rest/v1/opsboss_members?company_id=eq.${co}&select=user_id,email,name`, { headers: H }).then((r) => r.json());
         const conn = new Map((await cfgList(co)).map((x: Rec) => [x.key.slice(5), x.value]));
@@ -147,7 +152,8 @@ Deno.serve(async (req) => {
     if (!configured) return json({ error: 'not_configured', message: 'Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Supabase → Edge Functions → Secrets.' }, 400);
 
     if (body.action === 'connect') {
-      const ts = String(Date.now()), state = `${who.id}.${ts}.${await sign(who.id + '.' + ts)}`;
+      const ret = RETURN_TO.includes(String(body.ret || '')) ? String(body.ret) : 'settings';
+      const ts = String(Date.now()), state = `${who.id}.${ts}.${ret}.${await sign(who.id + '.' + ts + '.' + ret)}`;
       const q = new URLSearchParams({ client_id: CID, redirect_uri: REDIRECT, response_type: 'code', scope: SCOPES.join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', login_hint: who.email, state });
       return json({ url: 'https://accounts.google.com/o/oauth2/v2/auth?' + q });
     }
@@ -163,7 +169,8 @@ Deno.serve(async (req) => {
     const members: Rec[] = await fetch(`${SB_URL}/rest/v1/opsboss_members?company_id=eq.${co}&select=user_id,email`, { headers: H }).then((r) => r.json());
     const techs = await rows(co, 'techs');
     const people = list.filter((x: Rec) => x.value?.refresh).map((x: Rec) => {
-      const uid = x.key.slice(5), m = members.find((y) => y.user_id === uid), t = m && techs.find((y: Rec) => String(y.email || '').toLowerCase() === String(m.email || '').toLowerCase());
+      const uid = x.key.slice(5), m = members.find((y) => y.user_id === uid), ge = String(x.value?.googleEmail || '').toLowerCase(),
+        t = techs.find((y: Rec) => { const e = String(y.email || '').toLowerCase(); return !!e && ((m && e === String(m.email || '').toLowerCase()) || e === ge); });
       return { uid, c: x.value as Rec, techId: t?.id || '', name: t?.name || m?.email || '' };
     }).filter((p) => p.techId);
 
