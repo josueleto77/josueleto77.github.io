@@ -24,7 +24,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.click('[data-act=photoPack][data-v=survey]'); await p.waitForTimeout(300);
   ok(/Main electrical panel/.test(await p.textContent('#view')), 'site survey checklist shown');
   const inp = await p.$('[data-act-input=reqPhoto][data-pack=survey]');
-  await inp.setInputFiles({ name: 'front.png', mimeType: 'image/png', buffer: PNG }); await p.waitForTimeout(1500);
+  await inp.setInputFiles({ name: 'front.png', mimeType: 'image/png', buffer: PNG }); await p.waitForSelector('.pe-save'); await p.click('.pe-save'); await p.waitForTimeout(1500);
   let d = await DB(); let j = d.jobs.find(x => x.id === 'pj1');
   ok(j.reqPhotos.some(s => s.pack === 'survey' && s.label === 'Front of house (address visible)'), 'photo saved to the project in the Site survey package');
   await p.click('[data-act=photoPack][data-v=hvac]'); await p.waitForTimeout(300);

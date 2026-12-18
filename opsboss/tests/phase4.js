@@ -54,7 +54,7 @@ const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode
   // take every required photo via the real UI
   await go('#/photos/' + jid);
   const png = path.join(os.tmpdir(), 'p4.png'); await p.screenshot({ path: png, clip: { x: 0, y: 0, width: 50, height: 50 } });
-  let guard = 0; while ((await p.$$('[data-act-input="reqPhoto"]')).length && guard++ < 40) { const inputs = await p.$$('label.btn.primary [data-act-input="reqPhoto"]'); if (!inputs.length) break; await inputs[0].setInputFiles(png); await p.waitForTimeout(350); }
+  let guard = 0; while ((await p.$$('[data-act-input="reqPhoto"]')).length && guard++ < 40) { const inputs = await p.$$('label.btn.primary [data-act-input="reqPhoto"]'); if (!inputs.length) break; await inputs[0].setInputFiles(png); await p.waitForSelector('.pe-save'); await p.click('.pe-save'); await p.waitForTimeout(350); }
   await go('#/wo/' + jid); await p.click('[data-act="jobStatus"][data-s="completed"]'); await p.waitForTimeout(400);
   d = await DB(); j = d.jobs.find(x => x.id === jid);
   assert(j.status === 'completed', 'job completed');
