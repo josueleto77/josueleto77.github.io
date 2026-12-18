@@ -1225,3 +1225,33 @@ body.pf-acting .topbar{top:40px}
 .cwo-prev{max-height:70vh;overflow:auto;border:1px solid var(--border);border-radius:16px}
 .cwo-jobcard .list-item{text-decoration:none;color:inherit;gap:8px}
 .cwo-rows td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--muted,#64748b);font-weight:600;margin-bottom:2px}
+/* Costo y ganancia por proyecto · reporte semanal */
+.pc-kpis { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.pc-t td .btn { margin-left: 4px; }
+.pc-t tfoot td { border-top: 2px solid var(--line); }
+.pc-bars { display: grid; gap: 6px; }
+.pc-bar { display: grid; grid-template-columns: 120px 1fr 90px; gap: 10px; align-items: center; font-size: 13px; }
+.pc-bar b { text-align: right; }
+.pc-bar .progress div { background: var(--brand); }
+.pr-trend tr.on td { background: var(--brand-soft, rgba(79,70,229,.07)); }
+.pr-spark { height: 4px; background: var(--line); border-radius: 3px; margin-bottom: 3px; overflow: hidden; }
+.pr-spark div { height: 100%; }
+@media (max-width: 640px) { .pc-bar { grid-template-columns: 90px 1fr 70px; } }
+.pc-t th, .pc-t td { padding-left: 8px; padding-right: 8px; white-space: nowrap; }
+.pc-t td:first-child { white-space: normal; min-width: 170px; }
+.pc-l { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pc-add { margin-left: auto; display: inline-flex; gap: 4px; }
+.pc-add .btn { padding: 2px 8px; font-size: 12px; }
+.pr-trend td, .pr-trend th { padding-top: 6px; padding-bottom: 6px; white-space: nowrap; }
+.pr-trend .pr-spark { width: 90px; margin-left: auto; }
+@media (max-width: 760px) { .pc-hint { display: none; } }
+@media (max-width: 640px) {
+  .pc-t thead { display: none; }
+  .pc-t, .pc-t tbody, .pc-t tfoot { display: block; }
+  .pc-t tr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .pc-t td { border: 0 !important; padding: 0 !important; text-align: left !important; }
+  .pc-t td:first-child { grid-column: 1 / -1; min-width: 0; margin-bottom: 4px; }
+  .pc-t td:empty { display: none; }
+  .pc-t td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+}
+@media (max-width: 760px) { .pr-kpis { grid-template-columns: 1fr 1fr !important; gap: 8px; } .pr-kpis .kpi .v, .pr-kpis .v { font-size: 20px; } }
