@@ -1255,3 +1255,15 @@ body.pf-acting .topbar{top:40px}
   .pc-t td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
 }
 @media (max-width: 760px) { .pr-kpis { grid-template-columns: 1fr 1fr !important; gap: 8px; } .pr-kpis .kpi .v, .pr-kpis .v { font-size: 20px; } }
+/* Command center */
+.cc-dec { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.cc-dec:last-child { border-bottom: 0; }
+.cc-n { width: 28px; height: 28px; border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-weight: 700; flex: none; }
+.cc-body { flex: 1; min-width: 0; }
+.cc-meta { margin-top: 3px; }
+.cc-act { flex: none; }
+.cc-stale { color: var(--bad, #b91c1c); }
+.cc-alert { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: rgba(220, 38, 38, .08); color: var(--text); }
+.cc-cash tr.neg td { background: rgba(220, 38, 38, .07); }
+.cc-cap td, .cc-cap th, .cc-mr td, .cc-cash td { white-space: nowrap; }
+@media (max-width: 640px) { .cc-dec { flex-wrap: wrap; } .cc-act { width: 100%; padding-left: 40px; } }
