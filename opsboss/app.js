@@ -8815,6 +8815,185 @@ NAV_LABEL.profit = 'Weekly profit'; NAV_ICON.profit = 'chart';
 // Cada lunes: aviso de que el reporte de la semana pasada está listo (solo para roles con dinero).
 { const _aa = alertsAll; alertsAll = () => { const out = _aa(); try { if (profitOn() && db.jobs.length) { const wk = wkOf(addDays(new Date(), -7)), rows = weekRows(wk), R = weekSum(rows), key = 'wkprofit:' + wk, k = (db.alerts || []).find(a => a.kind === 'ack' && a.ackKey === key);
   out.push({ level: 1, key, kind: 'Weekly profit', sev: 'info', title: `Weekly profit ready — week of ${fDate(parseLocal(wk))}: ${money(R.profit)} on ${money(R.revenue)} (${pct2(R.pct)})`, text: profitDivs().map(d => `${DIV[d].name} ${money(weekSum(rows.filter(r => r.div === d)).profit)}`).join(' · '), href: '#/profit', age: 0, acked: !!(k && (!k.until || k.until > iso(new Date()))) }); } } catch (e) { } return out; }; }
+
+/* ═════════════ Command center (pantalla de dirección · Nexis Power CRM, pág. 1, 3 y 4) ═════════════
+   Dónde se pierde margen, qué dinero se puede cobrar hoy y quién debe intervenir. Cada indicador abre sus proyectos.
+   Solo roles con dinero (canMoney). El saldo de caja y las entradas manuales viven en settings privados (owner/admin/finance). */
+if (!PRIVATE_SETTINGS.includes('cashPlan')) PRIVATE_SETTINGS.push('cashPlan');
+const cashPlan = () => { const c = db.settings.cashPlan = db.settings.cashPlan || {}; c.entries = c.entries || []; if (c.probOverdue == null) c.probOverdue = 70; return c; };
+const projCity = j => { const c = cust(j.customerId), p = (c.properties || []).find(x => x.id === j.propertyId); return ((p && p.city) || c.city || '').trim() || 'Unknown'; };
+const projRep = j => { if (j.salesRep) return j.salesRep; const l = db.leads.find(x => x.customerId === j.customerId && x.stage === 'won' && (!x.division || x.division === j.division)) || db.leads.find(x => x.customerId === j.customerId); return (l && leadOwner(l)) || 'Unassigned'; };
+const projCrew = j => (j.techIds || []).map(t => (tech(t) || {}).name).filter(Boolean).join(', ') || 'No crew';
+const isDone = j => j.status === 'completed' || (j.ops && j.ops.closed);
+const ccJobs = () => db.jobs.filter(divOK).filter(j => j.status !== 'cancelled');
+const finPayer = i => { const j = db.jobs.find(x => x.id === i.jobId); return i.payer || (j && j.financing && j.financing.mode !== 'cash' && j.financing.payer) || ''; };
+
+// 13 semanas: saldo inicial + cobros probables − salidas por fecha. Escenario adverso: financiador paga 14 días tarde, materiales +5%.
+function cash13(adverse) {
+  const cp = cashPlan(), wk0 = weekStart(new Date()), W = [...Array(13)].map((_, i) => ({ s: addDays(wk0, i * 7), in: 0, out: 0, inR: [], outR: [], byProj: {} }));
+  const idx = d => { const i = Math.floor((sod(d) - wk0) / (7 * DAY)); return i < 0 ? 0 : i; };
+  const put = (d, dir, amt, row, projId) => { const w = W[idx(d)]; if (!w || !amt) return; w[dir] += amt; w[dir + 'R'].push(row); if (dir === 'out' && projId) w.byProj[projId] = num(w.byProj[projId]) + amt; };
+  const today = sod(new Date()), prob = num(cp.probOverdue) / 100;
+  db.invoices.filter(i => !['void', 'draft'].includes(i.status) && invBal(i) > 0.009 && !i.disputed).forEach(i => {
+    let d = parseLocal(i.due), amt = invBal(i), note = '';
+    if (d < today) { amt *= prob; note = ` · overdue, ${Math.round(prob * 100)}% likely`; }
+    if (adverse && finPayer(i)) { d = addDays(d < today ? today : d, 14); note += ' · financier +14 d'; }
+    put(d, 'in', amt, drillRow(`${i.number} · ${cust(i.customerId).name}`, `due ${fDate(parseLocal(i.due))}${note}`, money(amt), '#/invoice/' + i.id));
+  });
+  // Trabajo terminado sin facturar: se espera cobrarlo ~3 semanas después de facturarlo.
+  ccJobs().filter(isDone).forEach(j => { const F = finOf(j); if (F.unbilled > 0.009) put(addDays(today, adverse && j.financing && j.financing.mode !== 'cash' ? 35 : 21), 'in', F.unbilled * prob, drillRow(`${j.number} · not invoiced yet`, `${cust(j.customerId).name} · assumed 3 weeks after invoicing`, money(F.unbilled * prob), '#/job/' + j.id)); });
+  apRows().forEach(r => { const d = parseLocal(r.due), row = drillRow(`${r.vendor} ${r.num || ''}`, `bill due ${fDate(d)}${r.projects ? ' · ' + r.projects : ''}`, money(r.bal), r.href), bl = r.src === 'Tasquill' && (db.bills || []).find(b => !b.paidAt && b.vendor === r.vendor && (b.number || '') === (r.num || ''));
+    if (!bl) { put(d, 'out', r.bal, row, ''); return; } const w = W[idx(d)]; if (!w) return; w.out += r.bal; w.outR.push(row); (bl.lines || []).forEach(l => { if (l.projectId) w.byProj[l.projectId] = num(w.byProj[l.projectId]) + num(l.amount); }); });
+  (db.pos || []).filter(p => p.status === 'approved').forEach(p => {
+    let rem = Math.max(0, num(p.amount) - poBilled(p)); if (rem < 0.01) return;
+    const mat = ['Materials', 'Equipment'].includes(p.category); if (adverse && mat) rem *= 1.05;
+    const d = p.expected ? addDays(parseLocal(p.expected), 30) : addDays(today, 30), j = db.jobs.find(x => x.id === p.projectId);
+    put(d, 'out', rem, drillRow(`${p.number || 'PO'} · ${p.vendor || ''}`, `${j ? j.number + ' · ' : ''}${p.category || ''} · committed, paid ~30 d after delivery${adverse && mat ? ' · +5%' : ''}`, money(rem), '#/purchasing'), p.projectId);
+  });
+  if (canRates()) ccJobs().forEach(j => commsOf(j).filter(c => c.status === 'approved').forEach(c => put(addDays(today, 7), 'out', num(c.amount), drillRow(`Commission · ${c.rep}`, j.number, money(c.amount), '#/job/' + j.id), j.id)));
+  cp.entries.forEach(e => { const d = parseLocal(e.date); if (d < today && !e.done) return; put(d, e.dir === 'in' ? 'in' : 'out', num(e.amount), drillRow(e.note || (e.dir === 'in' ? 'Planned inflow' : 'Planned outflow'), `manual · ${fDate(d)}`, money(e.amount), '#/command'), ''); });
+  let bal = num(cp.opening); W.forEach(w => { bal += w.in - w.out; w.bal = bal; });
+  const neg = W.find(w => w.bal < 0), low = Math.min(...W.map(w => w.bal));
+  return { W, opening: num(cp.opening), asOf: cp.asOf, neg, need: low < 0 ? -low : 0, low, stale: !cp.asOf || daysSince(cp.asOf) > 7 };
+}
+
+// Trabajo sin facturar: listo para facturar vs. le falta firma, fotos o inspección.
+function unbilledWork() {
+  return ccJobs().map(j => ({ j, F: finOf(j) })).filter(x => x.F.unbilled > 0.009 && (isDone(x.j) || (() => { const ii = flowOf(x.j).findIndex(s => s[0] === 'install'); return ii >= 0 && stageIdx(x.j) > ii; })()))
+    .map(x => { const miss = handoverStatus(x.j).filter(i => !i.ok && ['signoff', 'photos', 'inspections'].includes(i.key)); return { ...x, miss, ready: !miss.length, days: Math.max(0, daysSince(doneAt(x.j) || x.j.ops.stageAt || x.j.start || x.j.createdAt)) }; })
+    .sort((a, b) => b.F.unbilled - a.F.unbilled || b.days - a.days);
+}
+// Cobros bloqueados: vencidos o en disputa, agrupados por quien paga (cliente, banco, programa o financiador).
+function blockedCollections() {
+  const g = {};
+  db.invoices.filter(i => !['void', 'draft'].includes(i.status) && invBal(i) > 0.009 && (invStatus(i) === 'overdue' || i.disputed)).forEach(i => {
+    const p = finPayer(i), k = p || cust(i.customerId).name || 'Customer';
+    const x = g[k] = g[k] || { payer: k, kind: p ? 'Financier / program' : 'Customer', invs: [], bal: 0 };
+    x.invs.push(i); x.bal += invBal(i);
+  });
+  return Object.values(g).map(x => { const c = x.invs.map(i => i.collect || {}).sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')))[0] || {}; return { ...x, due: x.invs.map(i => i.due).sort()[0], last: c, missing: x.invs.map(i => (i.collect || {}).missing || (i.disputed ? 'Dispute: ' + (i.disputeReason || 'open') : '')).filter(Boolean)[0] || '', owner: c.owner || '' }; }).sort((a, b) => b.bal - a.bal);
+}
+// Margen en riesgo: original (presupuesto firmado) vs. vigente (con cambios aprobados) vs. previsto (costo al terminar).
+function marginRisk() {
+  return ccJobs().filter(j => !isDone(j) || daysSince(doneAt(j)) < 60).map(j => { const F = finOf(j), f = j.fin;
+    const origPrice = f.budget ? num(f.budget.price) : F.base, origCost = f.budget ? num(f.budget.cost) : F.baseCost;
+    const orig = origPrice - origCost, cur = F.revenue - F.revisedCost, fc = F.gross;
+    return { j, F, orig, origPct: origPrice ? orig / origPrice : 0, cur, curPct: F.revenue ? cur / F.revenue : 0, fc, fcPct: F.pct, risk: cur - fc }; })
+    .filter(x => x.risk > 0.5 && x.F.revenue > 0).sort((a, b) => b.risk - a.risk);
+}
+function marginWhy(j) {
+  const F = finOf(j), bud = (j.fin.budget && j.fin.budget.byCat) || {}, out = [];
+  COST_CATS.forEach(c => { const b = num(bud[c]), a = num(F.byCat[c]) + num(F.byCat['__c_' + c]); if (a - b > 0.5 && (b || a)) out.push({ c, b, a, over: a - b }); });
+  return out.sort((x, y) => y.over - x.over);
+}
+// Capacidad real: horas disponibles por oficio vs. horas confirmadas y tentativas; bloqueos de permisos y entregas.
+function realCapacity(weeks = 6) {
+  const R = { ...ALERT_DEFAULTS, ...(db.settings.alertRules || {}) }, wk0 = weekStart(new Date());
+  const crews = db.techs.filter(t => !t.contractor && t.active !== false), trades = [...new Set(crews.map(t => t.trade || 'other'))];
+  return [...Array(weeks)].map((_, i) => { const s = addDays(wk0, i * 7), e = addDays(s, 7), inW = d => d && new Date(d) >= s && new Date(d) < e;
+    const conf = ccJobs().filter(j => !isDone(j) && j.start && inW(j.start)), tent = ccJobs().filter(j => !isDone(j) && !j.start && j.expectedInstall && inW(parseLocal(j.expectedInstall)));
+    const blk = [...conf, ...tent].filter(j => db.permits.some(p => p.jobId === j.id && !['passed', 'approved'].includes(p.status)) || (db.pos || []).some(p => p.projectId === j.id && p.status === 'approved' && !p.receivedAt && ['Materials', 'Equipment'].includes(p.category)));
+    const by = trades.map(tr => { const ts = crews.filter(t => (t.trade || 'other') === tr), cap = ts.length * num(R.dayCapacity) * 5;
+      const hrs = js => sumBy(js.filter(j => (j.techIds || []).some(id => ts.some(t => t.id === id)) || (!(j.techIds || []).length && TRADES.some(x => x[0] === tr && x[2] === j.division))), j => num(j.duration) || 8);
+      return { tr, name: tradeName(tr) || 'Other crew', cap, conf: hrs(conf), tent: hrs(tent) }; });
+    return { s, conf, tent, blk, by, cap: sumBy(by, b => b.cap), hConf: sumBy(by, b => b.conf), hTent: sumBy(by, b => b.tent) }; });
+}
+const CC_DIMS = [['division', 'Service', j => DIV[j.division] ? DIV[j.division].name : 'Other'], ['rep', 'Sales rep', projRep], ['city', 'Municipality', projCity], ['source', 'Channel', projSource], ['crew', 'Crew', projCrew]];
+function profitBy(dim, jobs) {
+  const f = (CC_DIMS.find(d => d[0] === dim) || CC_DIMS[0])[2], g = {};
+  jobs.forEach(j => { const k = f(j), F = finOf(j); const x = g[k] = g[k] || { k, n: 0, rev: 0, gross: 0, rows: [] }; x.n++; x.rev += F.revenue; x.gross += F.gross; x.rows.push(pRow({ j, F })); });
+  return Object.values(g).map(x => ({ ...x, pct: x.rev ? x.gross / x.rev : 0 })).sort((a, b) => b.gross - a.gross);
+}
+// Las cinco decisiones con mayor impacto en caja o margen: importe, responsable, vencimiento y una acción.
+function topDecisions(C) {
+  const out = [], today = ymd(new Date());
+  if (C.neg) out.push({ amt: C.need, kind: 'Cash', title: `Cash goes negative the week of ${fDate(C.neg.s)}`, sub: `Lowest balance ${money(C.low)} in the next 13 weeks`, owner: 'Finance', due: ymd(C.neg.s), act: `<button class="btn sm primary" data-act="ccScroll" data-k="cc-cash">Open cash plan</button>` });
+  unbilledWork().forEach(x => out.push({ amt: x.F.unbilled, kind: 'Unbilled', title: `${x.j.number} — ${money(x.F.unbilled)} not invoiced`, sub: x.ready ? `Ready to invoice · waiting ${x.days} d` : 'Needs ' + x.miss.map(m => m.label.toLowerCase()).join(', '), owner: ownerName(x.j) || 'Finance', due: ymd(addDays(new Date(doneAt(x.j) || Date.now()), 2)), act: x.ready ? `<button class="btn sm ok" data-act="invoiceJob" data-id="${x.j.id}">$ Invoice</button>` : `<a class="btn sm" href="#/job/${x.j.id}">Open</a>` }));
+  blockedCollections().forEach(b => out.push({ amt: b.bal, kind: 'Collection', title: `${b.payer} owes ${money(b.bal)}`, sub: `${b.invs.length} invoice${b.invs.length > 1 ? 's' : ''} · oldest due ${fDate(parseLocal(b.due))}${b.missing ? ' · missing ' + b.missing : ''}`, owner: b.owner || 'Finance', due: b.last.next || today, act: `<button class="btn sm" data-act="ccContact" data-ids="${b.invs.map(i => i.id).join(',')}">✆ Log contact</button>` }));
+  marginRisk().forEach(m => out.push({ amt: m.risk, kind: 'Margin', title: `${m.j.number} margin down ${money(m.risk)}`, sub: `${pct2(m.curPct)} contracted → ${pct2(m.fcPct)} forecast`, owner: ownerName(m.j) || 'Operations', due: today, act: `<button class="btn sm" data-act="ccWhy" data-id="${m.j.id}">Review</button>` }));
+  (db.pos || []).filter(p => p.status === 'pending').forEach(p => out.push({ amt: num(p.amount), kind: 'Approval', title: `PO ${p.number || ''} · ${p.vendor || ''} waiting approval`, sub: money(p.amount), owner: 'Owner / Admin', due: today, act: `<a class="btn sm" href="#/purchasing">Approve</a>` }));
+  ccJobs().forEach(j => (j.fin && j.fin.changeOrders || []).filter(c => c.status === 'pending').forEach(c => out.push({ amt: num(c.price), kind: 'Approval', title: `Change order ${c.number || ''} on ${j.number}`, sub: `${money(c.price)} · margin effect ${money(num(c.price) - num(c.cost))}`, owner: 'Owner / Admin', due: today, act: `<a class="btn sm" href="#/job/${j.id}">Decide</a>` })));
+  return out.sort((a, b) => b.amt - a.amt).slice(0, 5);
+}
+
+ROUTES.command = () => {
+  if (!canMoney()) return head('Not available', '') + '<div class="card"><div class="empty">The command center is for owners, finance and operations.</div></div>';
+  DR = {};
+  const adverse = !!state.filters.ccAdv, C = cash13(adverse), U = unbilledWork(), B = blockedCollections(), M = marginRisk(), K = realCapacity(), T = topDecisions(C);
+  const dim = state.filters.ccDim || 'division', svc = state.filters.ccSvc || '', per = state.filters.ccPer || '90';
+  const since = per === 'all' ? 0 : Date.now() - num(per) * DAY;
+  const pj = ccJobs().filter(j => (!svc || j.division === svc) && new Date(signDate(j)).getTime() >= since), PB = profitBy(dim, pj), tRev = sumBy(PB, x => x.rev), tGross = sumBy(PB, x => x.gross);
+  const uReady = U.filter(x => x.ready), cap0 = K.slice(0, 2), capPct = sumBy(cap0, w => w.cap) ? sumBy(cap0, w => w.hConf) / sumBy(cap0, w => w.cap) : 0;
+  const cp = cashPlan(), priv = canRates();
+  return head('Command center', 'Where margin is leaking, what can be collected today and who has to act', `<a class="btn sm" href="#/boards">Team dashboards</a>`) + `
+  <div class="card mb cc-top"><div class="card-h"><h3>Today’s 5 decisions</h3><span class="small muted">largest impact on cash or margin first</span></div><div class="card-b">
+    ${T.map((d, i) => `<div class="cc-dec"><div class="cc-n">${i + 1}</div><div class="cc-body"><div class="b">${esc(d.title)}</div><div class="small muted">${esc(d.sub)}</div><div class="small cc-meta"><span class="pill ${d.kind === 'Cash' || d.kind === 'Margin' ? 'bad' : d.kind === 'Approval' ? 'warn' : 'info'}">${d.kind}</span> <b>${money(d.amt)}</b> · owner ${esc(d.owner)} · due ${fDate(parseLocal(d.due))}</div></div><div class="cc-act">${d.act}</div></div>`).join('') || '<div class="muted">Nothing urgent. ✓</div>'}
+  </div></div>
+  <div class="grid g3 mb cc-tiles">
+    ${tile('13-week cash · low point', money(C.low), C.neg ? `negative the week of ${fDate(C.neg.s)} · need ${money(C.need)}` : 'stays positive', 'cc-t1', C.W.flatMap(w => w.outR), C.neg ? 'down' : '')}
+    ${tile('Unbilled work', money(sumBy(U, x => x.F.unbilled)), `${uReady.length} ready to invoice · ${U.length - uReady.length} waiting on paperwork`, 'cc-t2', U.map(x => drillRow(`${x.j.number} · ${x.j.title}`, x.ready ? `ready · ${x.days} d waiting` : 'needs ' + x.miss.map(m => m.label).join(', '), money(x.F.unbilled), '#/job/' + x.j.id)))}
+    ${tile('Blocked collections', money(sumBy(B, b => b.bal)), `${B.length} payer${B.length === 1 ? '' : 's'} · overdue or disputed`, 'cc-t3', B.flatMap(b => b.invs.map(iRow)), B.length ? 'down' : '')}
+    ${tile('Margin at risk', money(sumBy(M, m => m.risk)), `${M.length} project${M.length === 1 ? '' : 's'} below contracted margin`, 'cc-t4', M.map(m => drillRow(`${m.j.number} · ${m.j.title}`, `${pct2(m.curPct)} → ${pct2(m.fcPct)}`, money(m.risk), '#/job/' + m.j.id)), M.length ? 'down' : '')}
+    ${tile('Real capacity · next 2 weeks', pct(capPct), `${sumBy(cap0, w => w.hConf)} h confirmed + ${sumBy(cap0, w => w.hTent)} h tentative of ${sumBy(cap0, w => w.cap)} h`, 'cc-t5', cap0.flatMap(w => [...w.conf, ...w.tent].map(j => drillRow(`${j.number} · ${j.title}`, `${j.start ? 'confirmed ' + fDate(j.start) : 'tentative ' + fDate(parseLocal(j.expectedInstall))}${w.blk.includes(j) ? ' · blocked' : ''}`, `${num(j.duration) || 8} h`, '#/job/' + j.id))))}
+    ${tile('Aggregate margin', pct2(tRev ? tGross / tRev : 0), `${money(tGross)} profit ÷ ${money(tRev)} sales`, 'cc-t6', pj.map(j => pRow({ j, F: finOf(j) })))}
+  </div>
+
+  <div class="card mb" id="cc-cash"><div class="card-h"><h3>Cash · 13 weeks</h3><div class="row">
+    <label class="check small"><input type="checkbox" data-act-input="ccAdv" ${adverse ? 'checked' : ''}> Adverse scenario <span class="muted">(financier pays 14 d late · materials +5%)</span></label>
+    ${priv ? `<button class="btn sm" data-act="ccOpening">Opening balance</button><button class="btn sm" data-act="ccEntry">＋ Planned in/out</button>` : ''}</div></div>
+    <div class="card-b small ${C.stale ? 'cc-stale' : 'muted'}">${priv ? `Opening balance <b>${money(C.opening)}</b>${C.asOf ? ` as of ${fDate(parseLocal(C.asOf))}${cp.by ? ' by ' + esc(cp.by) : ''}` : ''}. ${C.stale ? '⚠ Finance updates it every Friday — it is out of date.' : ''} Overdue invoices count at ${num(cp.probOverdue)}%.` : 'Opening balance and planned entries are visible to owner and finance only; this view starts at $0.'}
+    ${C.neg ? `<div class="cc-alert">First negative week: <b>${fDate(C.neg.s)}</b> · minimum needed to cover it: <b>${money(C.need)}</b>${(() => { const top = Object.entries(C.neg.byProj).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, v]) => { const j = db.jobs.find(x => x.id === id); return j ? `<a href="#/job/${j.id}">${esc(j.number)}</a> ${money(v)}` : ''; }).filter(Boolean); return top.length ? ` · largest outflows that week: ${top.join(', ')}` : ''; })()}</div>` : ''}</div>
+    <div class="table-wrap"><table class="cc-cash"><thead><tr><th>Week of</th><th class="right">Probable in</th><th class="right">Out</th><th class="right">Net</th><th class="right">Balance</th></tr></thead><tbody>
+    ${C.W.map((w, i) => `<tr class="${w === C.neg ? 'neg' : ''}"><td>${fDate(w.s)}${i === 0 ? ' <span class="small muted">(+ overdue)</span>' : ''}</td><td class="right">${w.inR.length ? drillLink('cci' + i, 'Probable in · week of ' + fDate(w.s), w.inR, money(w.in)) : money(0)}</td><td class="right">${w.outR.length ? drillLink('cco' + i, 'Out · week of ' + fDate(w.s), w.outR, money(w.out)) : money(0)}</td><td class="right ${w.in - w.out < 0 ? 'down' : ''}">${money(w.in - w.out)}</td><td class="right b ${w.bal < 0 ? 'down' : ''}">${money(w.bal)}</td></tr>`).join('')}
+    </tbody></table></div>
+    ${priv && cp.entries.length ? `<div class="card-b"><div class="small b mb">Planned entries</div>${cp.entries.map(e => `<div class="list-item small"><span class="pill ${e.dir === 'in' ? 'ok' : 'warn'}">${e.dir === 'in' ? 'In' : 'Out'}</span><div style="flex:1">${esc(e.note || '')}<div class="muted">${fDate(parseLocal(e.date))}</div></div><b>${money(e.amount)}</b><button class="btn ghost sm danger" data-act="ccEntryDel" data-id="${e.id}">✕</button></div>`).join('')}</div>` : ''}
+  </div>
+
+  <div class="grid g2 mb">
+    <div class="card"><div class="card-h"><h3>Unbilled work</h3><span class="small muted">by amount and days waiting</span></div><div class="card-b">
+      ${U.map(x => `<div class="list-item"><span class="pill ${x.ready ? 'ok' : 'warn'}">${x.ready ? 'Ready' : 'Needs docs'}</span><div style="flex:1;min-width:0"><a class="b" href="#/job/${x.j.id}">${esc(x.j.number)} · ${esc(cust(x.j.customerId).name)}</a><div class="small muted">${x.days} d waiting${x.ready ? '' : ' · needs ' + x.miss.map(m => esc(m.label.toLowerCase())).join(', ')}</div></div><b>${money(x.F.unbilled)}</b>${x.ready ? `<button class="btn sm ok" data-act="invoiceJob" data-id="${x.j.id}">$ Invoice</button>` : ''}</div>`).join('') || '<div class="muted small">Nothing waiting to be invoiced. ✓</div>'}
+    </div></div>
+    <div class="card"><div class="card-h"><h3>Blocked collections</h3><span class="small muted">by customer, bank, program or financier</span></div><div class="card-b">
+      ${B.map(b => `<div class="list-item"><div style="flex:1;min-width:0"><div class="b">${esc(b.payer)} <span class="small muted">· ${b.kind}</span></div><div class="small muted">${b.invs.map(i => `<a href="#/invoice/${i.id}">${esc(i.number)}</a>`).join(', ')} · oldest due ${fDate(parseLocal(b.due))}</div><div class="small">Last contact: ${b.last.ts ? `${fDate(b.last.ts)} · ${esc(b.last.note || '')}` : '<span class="down">none</span>'}${b.missing ? ` · missing <b>${esc(b.missing)}</b>` : ''} · next: ${esc(b.owner || 'unassigned')}${b.last.next ? ' by ' + fDate(parseLocal(b.last.next)) : ''}</div></div><div class="right"><b>${money(b.bal)}</b><div><button class="btn sm" data-act="ccContact" data-ids="${b.invs.map(i => i.id).join(',')}">✆ Log contact</button></div></div></div>`).join('') || '<div class="muted small">No overdue or disputed balances. ✓</div>'}
+    </div></div>
+  </div>
+
+  <div class="card mb"><div class="card-h"><h3>Margin at risk</h3><span class="small muted">original vs. contracted vs. forecast · sorted by dollars at risk</span></div><div class="table-wrap"><table class="cc-mr"><thead><tr><th>Project</th><th class="right">Original</th><th class="right">Contracted</th><th class="right">Forecast</th><th class="right">At risk</th><th>Reviewer</th><th></th></tr></thead><tbody>
+    ${M.map(m => `<tr><td><a class="b" href="#/job/${m.j.id}">${esc(m.j.number)}</a><div class="small muted">${esc(cust(m.j.customerId).name)} · ${DIV[m.j.division] ? DIV[m.j.division].name : ''}</div></td><td class="right">${money(m.orig)}<div class="small muted">${pct2(m.origPct)}</div></td><td class="right">${money(m.cur)}<div class="small muted">${pct2(m.curPct)}</div></td><td class="right ${m.fc < 0 ? 'down' : ''}">${money(m.fc)}<div class="small muted">${pct2(m.fcPct)}</div></td><td class="right b down">${money(m.risk)}</td><td class="small">${esc(ownerName(m.j) || 'Unassigned')}</td><td><button class="btn sm" data-act="ccWhy" data-id="${m.j.id}">Why?</button></td></tr>`).join('') || '<tr><td colspan="7" class="empty">Every project is at or above its contracted margin. ✓</td></tr>'}
+  </tbody></table></div></div>
+
+  <div class="card mb"><div class="card-h"><h3>Real capacity · next 6 weeks</h3><span class="small muted">${num(({ ...ALERT_DEFAULTS, ...(db.settings.alertRules || {}) }).dayCapacity)} h/day per person · tentative dates are kept apart from confirmed installs</span></div><div class="table-wrap"><table class="cc-cap"><thead><tr><th>Week of</th>${(K[0] ? K[0].by : []).map(b => `<th class="right">${esc(b.name)}</th>`).join('')}<th class="right">Total</th><th class="right">Blocked</th></tr></thead><tbody>
+    ${K.map((w, i) => `<tr><td>${fDate(w.s)}</td>${w.by.map(b => `<td class="right ${b.conf > b.cap ? 'down b' : ''}">${b.conf} h<span class="small muted"> + ${b.tent} tent.</span><div class="small muted">of ${b.cap} h</div></td>`).join('')}<td class="right b">${w.hConf} h<div class="small muted">+ ${w.hTent} h tentative · ${w.cap ? pct(w.hConf / w.cap) : '—'}</div></td><td class="right">${w.blk.length ? drillLink('ccb' + i, 'Blocked · week of ' + fDate(w.s), w.blk.map(j => drillRow(`${j.number} · ${j.title}`, 'permit or material delivery pending', '', '#/job/' + j.id)), w.blk.length + ' project' + (w.blk.length > 1 ? 's' : '')) : '<span class="muted">—</span>'}</td></tr>`).join('')}
+  </tbody></table></div></div>
+
+  <div class="card mb"><div class="card-h"><h3>Profitability</h3><div class="row">
+    <select class="inp sm" data-act-input="ccDim">${CC_DIMS.map(([k, l]) => `<option value="${k}" ${dim === k ? 'selected' : ''}>By ${l.toLowerCase()}</option>`).join('')}</select>
+    <select class="inp sm" data-act-input="ccSvc"><option value="">All services</option>${Object.entries(DIV).map(([k, d]) => `<option value="${k}" ${svc === k ? 'selected' : ''}>${d.name}</option>`).join('')}</select>
+    <select class="inp sm" data-act-input="ccPer">${[['30', 'Signed last 30 days'], ['90', 'Signed last 90 days'], ['365', 'Signed last 12 months'], ['all', 'All projects']].map(([k, l]) => `<option value="${k}" ${per === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+    <div class="table-wrap"><table><thead><tr><th>${esc((CC_DIMS.find(d => d[0] === dim) || CC_DIMS[0])[1])}</th><th class="right">Projects</th><th class="right">Sales</th><th class="right">Profit</th><th class="right">Margin</th></tr></thead><tbody>
+    ${PB.map((x, i) => `<tr><td class="b">${drillLink('ccp' + i, x.k, x.rows, esc(x.k))}</td><td class="right">${x.n}</td><td class="right">${money(x.rev)}</td><td class="right b ${x.gross < 0 ? 'down' : 'up'}">${money(x.gross)}</td><td class="right">${pct2(x.pct)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No projects in this period.</td></tr>'}
+    </tbody><tfoot><tr><td class="b">Aggregate</td><td class="right b">${pj.length}</td><td class="right b">${money(tRev)}</td><td class="right b">${money(tGross)}</td><td class="right b">${pct2(tRev ? tGross / tRev : 0)}</td></tr></tfoot></table></div>
+    <div class="card-b small muted">Aggregate margin = total profit ÷ total sales of the group (not an average of percentages). Open projects use their forecast.</div></div>`;
+};
+Object.assign(ACT, {
+  ccScroll: el => { const t = document.getElementById(el.dataset.k); if (t) t.scrollIntoView({ behavior: 'smooth' }); },
+  ccOpening: () => { const cp = cashPlan(); form({ title: 'Opening cash balance', fields: [{ k: 'opening', label: 'Bank balance today ($)', type: 'number', step: '0.01', value: cp.opening ?? '', required: true }, { k: 'asOf', label: 'As of', type: 'date', value: ymd(new Date()) }, { k: 'probOverdue', label: 'Chance of collecting overdue invoices (%)', type: 'number', value: cp.probOverdue }], onSave(v) { Object.assign(cp, { opening: num(v.opening), asOf: v.asOf || ymd(new Date()), by: me(), probOverdue: Math.max(0, Math.min(100, num(v.probOverdue))) }); log(`Cash opening balance ${money(v.opening)}`); } }); },
+  ccEntry: () => { const cp = cashPlan(); form({ title: 'Planned cash entry', fields: [{ k: 'dir', label: 'Type', type: 'select', options: [['out', 'Money out (payroll, rent, loan, taxes…)'], ['in', 'Money in (loan, deposit, refund…)']] }, { k: 'amount', label: 'Amount ($)', type: 'number', step: '0.01', required: true }, { k: 'date', label: 'Date', type: 'date', value: ymd(addDays(new Date(), 7)), required: true }, { k: 'note', label: 'Description', full: true, required: true }], onSave(v) { cp.entries.push({ id: uid(), ...v, amount: Math.abs(num(v.amount)), by: me() }); } }); },
+  ccEntryDel: el => { const cp = cashPlan(); confirmDlg('Delete this planned entry?', () => { cp.entries = cp.entries.filter(e => e.id !== el.dataset.id); }); },
+  ccContact: el => { const ids = el.dataset.ids.split(','), invs = ids.map(id => db.invoices.find(i => i.id === id)).filter(Boolean); if (!invs.length) return; const c0 = invs[0].collect || {};
+    form({ title: `Collection follow-up · ${invs.map(i => i.number).join(', ')}`, fields: [{ k: 'note', label: 'What happened (call, email, promise to pay…)', type: 'textarea', full: true, required: true }, { k: 'missing', label: 'Missing document (if any)', value: c0.missing || '', ph: 'e.g. lien waiver, PTO letter, completion certificate' }, { k: 'owner', label: 'Next action owner', value: c0.owner || '', list: db.techs.map(t => t.name) }, { k: 'next', label: 'Next follow-up', type: 'date', value: ymd(addDays(new Date(), 3)) }],
+      onSave(v) { const e = { ts: iso(new Date()), by: me(), note: v.note, missing: v.missing, owner: v.owner, next: v.next }; invs.forEach(i => { i.collect = e; (i.collectLog = i.collectLog || []).unshift(e); i.collectLog = i.collectLog.slice(0, 50); }); log(`Collection follow-up ${invs.map(i => i.number).join(', ')}`); } }); },
+  ccWhy: el => { const j = byId('jobs', el.dataset.id), m = marginRisk().find(x => x.j.id === j.id), rows = marginWhy(j), F = finOf(j);
+    modal({ title: `Why margin moved · ${j.number}`, wide: true, body: `<div class="grid g3 mb">${kpi('Original', money(m ? m.orig : 0), m ? pct2(m.origPct) : '')}${kpi('Contracted', money(m ? m.cur : F.revenue - F.revisedCost), m ? pct2(m.curPct) : '')}${kpi('Forecast', money(F.gross), pct2(F.pct))}</div>
+      ${j.fin.budget ? '' : '<div class="auth-msg mb">No locked budget yet — lock it in Financials to compare category by category.</div>'}
+      <div class="table-wrap"><table><thead><tr><th>Cost line</th><th class="right">Budget</th><th class="right">Actual + committed</th><th class="right">Over</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.c)}</td><td class="right">${money(r.b)}</td><td class="right">${money(r.a)}</td><td class="right down b">${money(r.over)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No category is over its budget; the gap is in the remaining-cost estimate.</td></tr>'}</tbody></table></div>
+      <p class="small muted mt">Remaining cost to finish: ${money2(F.remaining)} · reviewer: <b>${esc(ownerName(j) || 'unassigned project owner')}</b>. Assign a correction as the project’s next action.</p>`,
+      foot: `<button class="btn" data-dismiss>Close</button><a class="btn primary" href="#/job/${j.id}" data-dismiss>Open project</a>` }); },
+});
+Object.assign(INPUT, { ccAdv: el => { state.filters.ccAdv = el.checked; render(); }, ccDim: el => { state.filters.ccDim = el.value; render(); }, ccSvc: el => { state.filters.ccSvc = el.value; render(); }, ccPer: el => { state.filters.ccPer = el.value; render(); } });
+NAV_LABEL.command = 'Command center'; NAV_ICON.command = 'chart';
+{ const g = NAV_GROUPS.find(x => x.k === 'reporting'); if (g && !g.items.includes('command')) g.items.unshift('command'); }
+['tech', 'sales', 'office'].forEach(r => { ROLE_DENY[r] = ROLE_DENY[r] || []; if (!ROLE_DENY[r].includes('command')) ROLE_DENY[r].push('command'); });
 hydrateIcons();
 boot();
 })();
