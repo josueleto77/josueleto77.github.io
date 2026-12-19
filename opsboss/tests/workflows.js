@@ -17,7 +17,20 @@ const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode
   await p.click('[data-act="wfFromTpl2"][data-name="Estimate follow-up sequence"]'); await p.waitForTimeout(400);
   assert(/#\/workflow\//.test(await p.evaluate(() => location.hash)), 'template opens in the workflow editor');
   const ed = await p.textContent('#view');
-  assert(/Enrollment trigger/.test(ed) && /Delay/.test(ed) && /If \/ then branch/.test(ed) && /Goal/.test(ed), 'editor shows trigger, delays, branch and goal');
+  assert(/Enrollment trigger/.test(ed) && /Wait \d/.test(ed) && /If \/ then/.test(ed) && /Goal/.test(ed), 'editor shows trigger, delays, branch and goal');
+  // visual builder: trigger node, step nodes, YES/NO columns side by side, collapsed until clicked
+  const vb = await p.evaluate(() => ({ trig: !!document.querySelector('.wfc-node.trigger'), nodes: document.querySelectorAll('.wfc-node:not(.trigger)').length, plus: document.querySelectorAll('.wfc-plus').length, split: document.querySelectorAll('.wfc-split .wfc-col.yes').length, open: document.querySelectorAll('.wfc-node.open').length }));
+  assert(vb.trig && vb.nodes >= 3 && vb.plus > vb.nodes && vb.open === 0, 'visual builder draws trigger, nodes and ＋ connectors (collapsed)');
+  const firstId = await p.getAttribute('.wfc-node:not(.trigger) .wfc-h', 'data-id');
+  await p.click(`.wfc-h[data-id="${firstId}"] .wfc-t`); await p.waitForTimeout(150);
+  assert(await p.$(`.wfc-node.open[data-step="${firstId}"] .wfc-b [data-wf]`), 'clicking a node opens its settings');
+  const n0 = await p.evaluate(() => document.querySelectorAll('.wfc-node:not(.trigger)').length);
+  await p.click(`.wfc-node[data-step="${firstId}"] [data-wfx="dup"]`); await p.waitForTimeout(150);
+  assert(await p.evaluate(() => document.querySelectorAll('.wfc-node:not(.trigger)').length) === n0 + 1, 'duplicate adds a copy of the step');
+  await p.click(`.wfc-node[data-step="${firstId}"] [data-wfx="del"]`); await p.waitForTimeout(150);
+  await p.click('[data-wfx="open-all"]'); await p.waitForTimeout(150);
+  assert(await p.evaluate(() => document.querySelectorAll('.wfc-node.open').length) === n0, 'expand all opens every step');
+  await p.click('[data-wfx="close-all"]'); await p.waitForTimeout(150);
   await p.click('[data-act="wfSave2"]'); await p.waitForTimeout(300);
   // send an estimate → enrolled and waiting on the first delay
   let d = await DB(); const est = d.estimates.find(e => e.status === 'draft') || d.estimates[0];
