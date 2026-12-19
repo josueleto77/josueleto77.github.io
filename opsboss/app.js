@@ -4173,18 +4173,39 @@ function wfActionUI(a, path, kind) {
   if (a.type === 'invoice_job') b = '<div class="small muted full">Creates the invoice from the project (projects only).</div>';
   return `<div class="form" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))"><label class="f">Action${wsel(path + '.type', Object.entries(WF_ACTIONS), a.type)}</label>${b}</div>`;
 }
-function wfStepsUI(list, path, kind, depth = 0) {
-  const ins = i => `<div class="wf-ins"><button class="btn sm ghost" data-wfx="ins" data-p="${path}" data-i="${i}">＋</button></div>`;
-  return ins(0) + list.map((st, i) => {
-    const sp = `${path}.${i}`;
-    const headTxt = st.type === 'delay' ? '⏱ Delay' : st.type === 'branch' ? '◇ If / then branch' : '⚡ Action';
+// ── Visual builder (Fase 2): diagrama vertical con nodos, "+" entre pasos y ramas SÍ/NO lado a lado ──
+const wfOpenSet = () => (state.wfOpen = state.wfOpen || new Set());
+function wfEnsureIds(list) { (list || []).forEach(st => { if (!st.id) st.id = uid(); if (st.branch) { wfEnsureIds(st.branch.yes); wfEnsureIds(st.branch.no); } }); }
+function wfNodeInfo(st) {
+  if (st.type === 'delay') return { ic: '⏱', t: 'Wait', s: wfDelayText(st.delay || {}) };
+  if (st.type === 'branch') { const br = st.branch || {}, n = (br.groups || []).reduce((s, g) => s + g.length, 0); return { ic: '◇', t: 'If / then' + (br.label ? ' · ' + br.label : ''), s: n ? `${n} condition${n > 1 ? 's' : ''} → YES, otherwise NO` : 'No conditions yet — everything goes to NO' }; }
+  const a = st.action || {}; return { ic: '⚡', t: WF_ACTIONS[a.type] || 'Action', s: wfActionText(a) };
+}
+function wfStepsUI(list, path, kind, depth = 0, last = true) {
+  const open = wfOpenSet();
+  const plus = i => `<div class="wfc-link"><button class="wfc-plus" data-wfx="ins" data-p="${path}" data-i="${i}" title="Add a step here" aria-label="Add a step here">＋</button></div>`;
+  const nodes = list.map((st, i) => {
+    const sp = `${path}.${i}`, I = wfNodeInfo(st), isOpen = open.has(st.id);
     let body = '';
     if (st.type === 'delay') { const d = st.delay || {}; body = `<div class="row" style="flex-wrap:wrap;gap:8px"><span class="small">Wait</span>${winp(sp + '.delay.amount', d.amount ?? 1, 'type="number" min="0" style="width:90px"')}${wsel(sp + '.delay.unit', [['minutes', 'minutes'], ['hours', 'hours'], ['days', 'days'], ['weeks', 'weeks']], d.unit || 'days', 'style="width:auto"')}<span class="small">then until</span>${wsel(sp + '.delay.weekday', [['', 'any day'], ['1', 'Monday'], ['2', 'Tuesday'], ['3', 'Wednesday'], ['4', 'Thursday'], ['5', 'Friday'], ['6', 'Saturday'], ['0', 'Sunday']], d.weekday ?? '', 'style="width:auto"')}<span class="small">at</span>${winp(sp + '.delay.time', d.time || '', 'type="time" style="width:auto"')}</div>`; }
-    if (st.type === 'branch') { const br = st.branch || { groups: [], yes: [], no: [] }; body = `<label class="f">Branch name${winp(sp + '.branch.label', br.label || '', 'placeholder="e.g. Still not approved?"')}</label><div class="small b mt">Go to YES when…</div>${wfGroupsUI(br.groups || [], kind, sp + '.branch.groups', 'condition')}
-      <div class="grid g2 mt" style="gap:10px"><div class="wf-branch yes"><div class="small b">✓ YES</div>${wfStepsUI(br.yes || [], sp + '.branch.yes', kind, depth + 1)}</div><div class="wf-branch no"><div class="small b">✕ NO</div>${wfStepsUI(br.no || [], sp + '.branch.no', kind, depth + 1)}</div></div>`; }
+    if (st.type === 'branch') { const br = st.branch || {}; body = `<label class="f">Branch name${winp(sp + '.branch.label', br.label || '', 'placeholder="e.g. Still not approved?"')}</label><div class="small b mt">Go to YES when…</div>${wfGroupsUI(br.groups || [], kind, sp + '.branch.groups', 'condition')}`; }
     if (st.type === 'action') body = wfActionUI(st.action || { type: 'task' }, sp + '.action', kind);
-    return `<div class="card wf-step ${st.type}" style="box-shadow:none"><div class="card-h" style="padding:8px 12px"><b class="small">${i + 1}. ${headTxt}</b><div class="row" style="gap:4px"><button class="btn sm ghost" data-wfx="up" data-p="${path}" data-i="${i}" ${i ? '' : 'disabled'}>↑</button><button class="btn sm ghost" data-wfx="down" data-p="${path}" data-i="${i}" ${i < list.length - 1 ? '' : 'disabled'}>↓</button><button class="btn sm ghost danger" data-wfx="del" data-p="${path}" data-i="${i}">✕</button></div></div><div class="card-b">${body}</div></div>` + ins(i + 1);
+    const tools = `<div class="wfc-tools"><button class="btn sm ghost" data-wfx="up" data-p="${path}" data-i="${i}" ${i ? '' : 'disabled'} title="Move up">↑</button><button class="btn sm ghost" data-wfx="down" data-p="${path}" data-i="${i}" ${i < list.length - 1 ? '' : 'disabled'} title="Move down">↓</button><button class="btn sm ghost" data-wfx="dup" data-p="${path}" data-i="${i}" title="Duplicate">⧉</button><button class="btn sm ghost danger" data-wfx="del" data-p="${path}" data-i="${i}" title="Delete">✕</button></div>`;
+    const node = `<div class="wfc-node ${st.type}${isOpen ? ' open' : ''}" data-step="${st.id}"><div class="wfc-h" data-wfx="toggle" data-id="${st.id}"><span class="wfc-ic">${I.ic}</span><div class="wfc-t"><b>${esc(I.t)}</b><div class="small muted wfc-s">${esc(I.s)}</div></div>${tools}</div>${isOpen ? `<div class="wfc-b">${body}</div>` : ''}</div>`;
+    if (st.type !== 'branch') return node + plus(i + 1);
+    const br = st.branch || {}, after = i < list.length - 1 || !last;
+    const col = (k, lbl) => `<div class="wfc-col ${k}"><div class="wfc-lbl">${lbl}</div>${wfStepsUI(br[k] || [], `${sp}.branch.${k}`, kind, depth + 1, !after)}</div>`;
+    return node + `<div class="wfc-split">${col('yes', '✓ YES')}${col('no', '✕ NO')}</div>` + (after ? `<div class="wfc-merge small muted">paths rejoin</div>` : '') + plus(i + 1);
   }).join('');
+  const end = last && !(list.length && list[list.length - 1].type === 'branch') ? `<div class="wfc-end">● End</div>` : '';
+  return `<div class="wfc-flow">${plus(0)}${nodes}${end}</div>`;
+}
+function wfCanvasUI(d, T, kind) {
+  wfEnsureIds(d.steps);
+  const nf = (d.filters || []).reduce((s, g) => s + g.length, 0), ng = (d.goal || []).reduce((s, g) => s + g.length, 0);
+  const trig = `<div class="wfc-node trigger"><div class="wfc-h"><span class="wfc-ic">▶</span><div class="wfc-t"><b>Trigger · ${esc(T.label)}</b><div class="small muted wfc-s">${nf ? `${nf} filter${nf > 1 ? 's' : ''}` : 'No filters'}${d.reenroll ? ' · re-enrollment on' : ''}${d.hoursOnly ? ' · business hours' : ''} — edit in section 1</div></div></div></div>`;
+  return `<div class="wfc-bar row" style="gap:6px;justify-content:flex-end;margin-bottom:8px"><button class="btn sm ghost" data-wfx="open-all">Expand all</button><button class="btn sm ghost" data-wfx="close-all">Collapse all</button></div>
+    <div class="wfc">${trig}${wfStepsUI(d.steps, 'steps', kind)}${ng ? `<div class="wfc-goal small">🎯 Goal set (${ng} condition${ng > 1 ? 's' : ''}) — a record leaves the workflow as soon as it meets the goal</div>` : ''}</div>`;
 }
 ROUTES.workflow = id => {
   const d = wfDraftOf(id), T = WF_TRIGGERS[d.trigger.type] || WF_TRIGGERS['lead.created'], kind = T.kind, tab = state.tabs.wf || 'edit';
@@ -4202,7 +4223,7 @@ ROUTES.workflow = id => {
       <label class="check mt"><input type="checkbox" data-wf-bool="reenroll" ${d.reenroll ? 'checked' : ''}><span><b>Re-enrollment:</b> allow a record to enter again after it finishes</span></label>
       <label class="check mt"><input type="checkbox" data-wf-bool="hoursOnly" ${d.hoursOnly ? 'checked' : ''}><span><b>Business hours only:</b> hold SMS and emails until business hours (${esc(wfHoursText())})</span></label>
     </div></div>
-    <div class="card mb"><div class="card-h"><h3>2 · Steps</h3><span class="small muted">actions, delays and if/then branches run in order</span></div><div class="card-b">${wfStepsUI(d.steps, 'steps', kind)}</div></div>
+    <div class="card mb"><div class="card-h"><h3>2 · Workflow</h3><span class="small muted">click a step to edit it · ＋ adds an action, wait or if/then branch</span></div><div class="card-b wfc-wrap">${wfCanvasUI(d, T, kind)}</div></div>
     <div class="card mb"><div class="card-h"><h3>3 · Goal <span class="small muted" style="font-weight:400">(optional)</span></h3></div><div class="card-b"><p class="small muted">When a record meets the goal it leaves the workflow — for example the estimate gets approved or the lead reaches “Contract signed”, so no more follow-ups are sent.</p>${wfGroupsUI(d.goal, kind, 'goal', 'goal')}</div></div>
     <p class="small muted">Variables for text: ${WF_VARS.map(v => `<code>${v}</code>`).join(' ')}. Delays are resumed every minute by whoever has Tasquill open (with a lock so they never run twice).</p>`;
   const history = `<div class="card"><div class="table-wrap"><table><thead><tr><th>Record</th><th>Status</th><th>Enrolled</th><th>Next / last step</th><th></th></tr></thead><tbody>${ens.map(e => `<tr><td class="small b">${esc(e.recLabel)}</td><td>${pill(EN_ST, e.status)}</td><td class="small">${fDate(e.enrolledAt)}</td><td class="small">${e.status === 'waiting' ? 'Resumes ' + new Date(e.waitUntil).toLocaleString('en-US') : esc(((e.log || []).slice(-1)[0] || {}).text || '')}<details><summary class="muted">history</summary>${(e.log || []).map(x => `<div class="muted">${new Date(x.ts).toLocaleString('en-US')} — ${esc(x.text)}</div>`).join('')}</details></td><td class="right">${['active', 'waiting'].includes(e.status) ? `<button class="btn sm ghost danger" data-act="enUnenroll" data-id="${e.id}">Unenroll</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No records enrolled yet.</td></tr>'}</tbody></table></div></div>`;
@@ -4234,18 +4255,21 @@ ROUTES['workflow:after'] = () => {
     if (b.dataset.wfx === 'cond-add') { const arr = getByPath(d, p); arr.push({ field: wfFieldsFor(kind)[0][0], op: 'is', value: '' }); }
     if (b.dataset.wfx === 'cond-del') { const parts = p.split('.'), ci = +parts.pop(), gp = parts.join('.'), g = getByPath(d, gp); g.splice(ci, 1); if (!g.length) { const gi = +parts.pop(); getByPath(d, parts.join('.')).splice(gi, 1); } }
     if (b.dataset.wfx === 'ins') {
-      modal({ title: 'Add a step', body: `<div class="grid" style="gap:8px"><button class="btn" data-k="action" style="justify-content:flex-start">⚡ Action <span class="muted small">task, SMS/email, update field, rotate owner, create deal, notification, webhook…</span></button><button class="btn" data-k="delay" style="justify-content:flex-start">⏱ Delay <span class="muted small">wait minutes, hours, days or until a weekday/time</span></button><button class="btn" data-k="branch" style="justify-content:flex-start">◇ If / then branch <span class="muted small">split by conditions into YES and NO paths</span></button></div>`, onMount(bg, close) { bg.addEventListener('click', ev => { const k = ev.target.closest('[data-k]'); if (!k) return; const list = getByPath(d, p); const st = { id: uid(), type: k.dataset.k, ...(k.dataset.k === 'action' ? { action: { type: 'task', title: '', days: 0 } } : k.dataset.k === 'delay' ? { delay: { amount: 1, unit: 'days' } } : { branch: { label: '', groups: [[{ field: wfFieldsFor(kind)[0][0], op: 'is', value: '' }]], yes: [], no: [] } }) }; list.splice(i, 0, st); close(); render(); }); } });
+      modal({ title: 'Add a step', body: `<div class="grid" style="gap:8px"><button class="btn" data-k="action" style="justify-content:flex-start">⚡ Action <span class="muted small">task, SMS/email, update field, rotate owner, create deal, notification, webhook…</span></button><button class="btn" data-k="delay" style="justify-content:flex-start">⏱ Delay <span class="muted small">wait minutes, hours, days or until a weekday/time</span></button><button class="btn" data-k="branch" style="justify-content:flex-start">◇ If / then branch <span class="muted small">split by conditions into YES and NO paths</span></button></div>`, onMount(bg, close) { bg.addEventListener('click', ev => { const k = ev.target.closest('[data-k]'); if (!k) return; const list = getByPath(d, p); const st = { id: uid(), type: k.dataset.k, ...(k.dataset.k === 'action' ? { action: { type: 'task', title: '', days: 0 } } : k.dataset.k === 'delay' ? { delay: { amount: 1, unit: 'days' } } : { branch: { label: '', groups: [[{ field: wfFieldsFor(kind)[0][0], op: 'is', value: '' }]], yes: [], no: [] } }) }; list.splice(i, 0, st); wfOpenSet().add(st.id); close(); render(); }); } });
       return;
     }
-    if (b.dataset.wfx === 'del') getByPath(d, p).splice(i, 1);
+    if (b.dataset.wfx === 'toggle') { const o = wfOpenSet(); o.has(b.dataset.id) ? o.delete(b.dataset.id) : o.add(b.dataset.id); render(); return; }
+    if (b.dataset.wfx === 'open-all' || b.dataset.wfx === 'close-all') { const o = wfOpenSet(); o.clear(); if (b.dataset.wfx === 'open-all') { const walk = l => (l || []).forEach(st => { o.add(st.id); if (st.branch) { walk(st.branch.yes); walk(st.branch.no); } }); walk(d.steps); } render(); return; }
+    if (b.dataset.wfx === 'dup') { const list = getByPath(d, p), cp = JSON.parse(JSON.stringify(list[i])), re = st => { st.id = uid(); if (st.branch) { (st.branch.yes || []).forEach(re); (st.branch.no || []).forEach(re); } }; re(cp); list.splice(i + 1, 0, cp); wfOpenSet().add(cp.id); }
+    if (b.dataset.wfx === 'del') { const st = getByPath(d, p)[i]; if (st && st.type === 'branch' && wfCount([st]) > 1 && !confirm('Delete this branch and every step inside it?')) return; getByPath(d, p).splice(i, 1); }
     if (b.dataset.wfx === 'up' || b.dataset.wfx === 'down') { const list = getByPath(d, p), j = b.dataset.wfx === 'up' ? i - 1 : i + 1; [list[i], list[j]] = [list[j], list[i]]; }
     render();
   });
 };
 function wfCount(steps) { return (steps || []).reduce((s, st) => s + 1 + (st.branch ? wfCount(st.branch.yes) + wfCount(st.branch.no) : 0), 0); }
 Object.assign(ACT, {
-  wfNew: () => { state.wfDraft = null; state.tabs.wf = 'edit'; location.hash = '#/workflow/new'; },
-  wfEdit: el => { state.wfDraft = null; state.tabs.wf = 'edit'; location.hash = '#/workflow/' + el.dataset.id; },
+  wfNew: () => { state.wfDraft = null; state.wfOpen = null; state.tabs.wf = 'edit'; location.hash = '#/workflow/new'; },
+  wfEdit: el => { state.wfDraft = null; state.wfOpen = null; state.tabs.wf = 'edit'; location.hash = '#/workflow/' + el.dataset.id; },
   wfSave2: el => {
     const d = state.wfDraft; if (!d.name || !d.name.trim()) { toast('Give the workflow a name'); return; }
     if (!wfCount(d.steps)) { toast('Add at least one step'); return; }
