@@ -189,6 +189,21 @@ Deno.serve(async (req) => {
       return json({ ok: true, id: out.id, link, to, from: fromAddr(s, home) });
     }
     // Reporte semanal de ganancias (interno): solo roles con acceso a dinero; el HTML se arma aquí con números, no con HTML del navegador.
+    // Aviso interno de un workflow a una persona del equipo: el destinatario sale del registro del equipo, no del navegador.
+    if (action === 'notify_team') {
+      if (['sub'].includes(role)) return json({ error: 'forbidden' }, 403);
+      if (!RESEND) return json({ error: 'not_configured' }, 400);
+      const t = await record(co, 'techs', String(p.techId || ''));
+      const to = String(t?.email || '').trim();
+      if (!t || !EMAIL.test(to)) return json({ error: 'bad_email', message: 'That team member has no email on file' }, 400);
+      const subject = String(p.subject || 'Tasquill notification').replace(/[\r\n]+/g, ' ').slice(0, 200), message = String(p.message || '').slice(0, 5000);
+      const link = /^https:\/\/[^\s"'<>]+$/.test(String(p.link || '')) ? String(p.link) : '';
+      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1b2430">${esc(message).replace(/\n/g, '<br>')}${link ? `<p><a href="${esc(link)}">Open in Tasquill</a></p>` : ''}<p style="color:#64748b;font-size:12px;margin-top:18px">Internal notification from a ${esc(s.company || 'Tasquill')} workflow.</p></div>`;
+      const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: fromAddr(s, home), to: [to], subject, html, text: message + (link ? `\n\n${link}` : '') }) });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ error: 'provider', message: out?.message || `Resend ${r.status}` }, 502);
+      return json({ ok: true, id: out.id });
+    }
     if (action === 'send_report') {
       if (!['owner', 'admin', 'finance', 'ops', 'ops_manager', 'purchasing'].includes(role)) return json({ error: 'forbidden' }, 403);
       if (!RESEND) return json({ error: 'not_configured' }, 400);

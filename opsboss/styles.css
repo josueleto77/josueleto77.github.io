@@ -1325,3 +1325,6 @@ body.pf-acting .topbar{top:40px}
 .wfc-end{margin-top:2px;padding:5px 14px;border-radius:99px;background:var(--panel-2);border:1px solid var(--border);font-size:12px;font-weight:600;color:var(--muted)}
 .wfc-goal{margin-top:12px;padding:8px 12px;border-radius:10px;background:var(--brand-soft);color:var(--brand-ink)}
 @media (max-width:700px){.wfc-split{grid-template-columns:1fr;gap:8px}.wfc-tools .btn{padding:2px 6px}.wfc-h{gap:8px;padding:9px}}
+.wfc-node.wait_reply{border-left-color:var(--info)}
+.wfc-col .wfc-tools{display:none}.wfc-col .wfc-node:hover .wfc-tools,.wfc-col .wfc-node.open .wfc-tools{display:flex}
+@media (hover:none){.wfc-col .wfc-tools{display:flex}}

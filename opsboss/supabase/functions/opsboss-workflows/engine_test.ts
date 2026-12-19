@@ -4,10 +4,10 @@ import { Engine } from './engine.ts';
 
 type Rec = Record<string, any>;
 const CID = 'c-1', DAY = 864e5, ago = (d: number) => new Date(Date.now() - d * DAY).toISOString();
-let store: Map<string, Rec>, locks: Set<string>, ghlSent: Rec[], ghlCalls: string[];
+let store: Map<string, Rec>, locks: Set<string>, ghlSent: Rec[], ghlCalls: string[], mails: Rec[] = [];
 const key = (c: string, id: string) => c + '|' + id;
 function reset(recs: [string, Rec][], settings: Rec = {}) {
-  store = new Map(); locks = new Set(); ghlSent = []; ghlCalls = [];
+  store = new Map(); locks = new Set(); ghlSent = []; ghlCalls = []; mails = [];
   store.set(key('settings', 'main'), { coll: 'settings', id: 'main', data: { company: 'Nexis Power', outboundLive: true, taxRate: 0, ...settings } });
   for (const [c, d] of recs) store.set(key(c, d.id), { coll: c, id: d.id, data: structuredClone(d) });
 }
@@ -23,6 +23,9 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
   }
   if (url.includes('/rest/v1/opsboss_integrations')) return resp([{ value: { token: 'tok', locationId: 'L1', autoSend: true } }]);
   if (url.includes('/rest/v1/opsboss_locks')) { const k = body.key; if (locks.has(k)) return resp([]); locks.add(k); return resp([body]); }
+  if (url.includes('api.resend.com')) { mails.push(body); return resp({ id: 'e1' }); }
+  if (url.includes('/rest/v1/opsboss_records') && method === 'DELETE') return resp(undefined, 204);
+  if (url.includes('/rest/v1/opsboss_records') && method === 'GET' && url.includes('coll=eq.wfevents')) return resp([...store.values()].filter(r => r.coll === 'wfevents' && !r.data.done).map(r => ({ data: r.data })));
   if (url.includes('/rest/v1/opsboss_records') && method === 'GET') { const range = (init.headers as Rec)?.Range || '0-999'; const colls = decodeURIComponent(url).match(/coll=in\.\(([^)]*)\)/)?.[1].split(',') || []; return resp(range.startsWith('0-') ? [...store.values()].filter(r => colls.includes(r.coll)) : []); }
   if (url.includes('/rest/v1/opsboss_records') && method === 'POST') { for (const r of body) store.set(key(r.coll, r.id), { coll: r.coll, id: r.id, data: r.data }); return resp(undefined, 201); }
   throw new Error('unexpected fetch ' + url);
@@ -92,4 +95,62 @@ Deno.test('delays with a time of day use the company time zone; leads created in
   const E = all('enrollments');
   ok(E.length === 1 && E[0].recId === 'l6', 'only the lead created outside the app is enrolled by the server');
   ok(new Date(E[0].waitUntil).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour12: false, hour: '2-digit', minute: '2-digit' }) === '09:30', 'delay "1 day at 09:30" lands at 09:30 New York time');
+});
+
+Deno.test('wait for a reply: a reply event resumes on the REPLIED path; reply trigger and tag trigger run', async () => {
+  const wf = { id: 'w7', name: 'Nurture', active: true, activatedAt: ago(30), trigger: { type: 'lead.created' }, steps: [
+    { type: 'wait_reply', wait: { amount: 2, unit: 'days' }, branch: { yes: [{ type: 'action', action: { type: 'tag', tag: 'engaged' } }], no: [{ type: 'action', action: { type: 'task', title: 'No reply' } }] } },
+    { type: 'action', action: { type: 'untag', tag: 'cold' } },
+  ] };
+  const wfR = { id: 'w8', name: 'Any reply', active: true, activatedAt: ago(30), trigger: { type: 'customer.replied', channel: 'sms' }, steps: [{ type: 'action', action: { type: 'task', title: 'Answer {{customer}}' } }] };
+  const wfT = { id: 'w9', name: 'Engaged tag', active: true, activatedAt: ago(30), trigger: { type: 'customer.tag', tag: 'Engaged' }, steps: [{ type: 'action', action: { type: 'task', title: 'Tagged' } }] };
+  reset([['customers', { ...cust, tags: ['cold'] }], ['leads', lead('l8', { createdBy: undefined, createdAt: ago(0.01) })], ['workflows', wf], ['workflows', wfR], ['workflows', wfT]]);
+  await new Engine(CID).run();
+  let en = all('enrollments').find(e => e.wfId === 'w7');
+  ok(en.status === 'waiting' && en.waitKey === '0#r', 'enrollment waits for a reply');
+  store.set(key('wfevents', 'ev1'), { coll: 'wfevents', id: 'ev1', data: { id: 'ev1', type: 'customer.replied', kind: 'customer', recId: 'cu1', extra: { channel: 'sms', text: 'yes' }, ts: new Date(Date.now() + 1000).toISOString(), done: false } });
+  await new Engine(CID).run();
+  en = all('enrollments').find(e => e.wfId === 'w7');
+  ok(en.status === 'done' && en.log.some((x: Rec) => /replied → YES/.test(x.text)), 'reply resumed on the REPLIED path and finished');
+  const c = all('customers')[0];
+  ok(c.tags.includes('engaged') && !c.tags.includes('cold'), 'tag added on REPLIED path, then "cold" removed');
+  ok(all('tasks').some(t => t.title === 'Answer Pat Lee') && all('tasks').some(t => t.title === 'Tagged'), '"customer replies" and "tag added" triggers ran');
+  ok(all('wfevents')[0].done === true && !all('tasks').some(t => t.title === 'No reply'), 'event marked done; NO path skipped');
+});
+
+Deno.test('no reply in time goes to NO; wait until business hours; remove from workflow; internal email', async () => {
+  const wf = { id: 'w10', name: 'Timeout', active: true, activatedAt: ago(30), trigger: { type: 'lead.created' }, steps: [
+    { type: 'wait_reply', wait: { amount: 1, unit: 'days' }, branch: { yes: [], no: [{ type: 'action', action: { type: 'notify_team', channel: 'email', to: 't1', subject: 'No reply: {{customer}}', body: 'Call {{customer}}' } }] } },
+    { type: 'action', action: { type: 'wf_remove', wf: 'all' } },
+  ] };
+  const other = { id: 'w11', name: 'Other', active: true, activatedAt: ago(30), trigger: { type: 'lead.stage' }, steps: [{ type: 'delay', delay: { amount: 5, unit: 'days' } }] };
+  const en = { id: 'en10', wfId: 'w10', kind: 'lead', recId: 'l9', status: 'waiting', path: [0], waitKey: '0#r', waitUntil: ago(0.01), replyAfter: ago(1), log: [] };
+  const en2 = { id: 'en11', wfId: 'w11', kind: 'lead', recId: 'l9', status: 'waiting', path: [0], waitKey: '0', waitUntil: new Date(Date.now() + DAY).toISOString(), log: [] };
+  reset([['customers', cust], ['techs', { id: 't1', name: 'Ana', email: 'ana@x.test' }], ['leads', lead('l9')], ['workflows', wf], ['workflows', other], ['enrollments', en], ['enrollments', en2]]);
+  Deno.env.set('RESEND_API_KEY', 'x');
+  await new Engine(CID).run();
+  const E = all('enrollments');
+  ok(E.find(e => e.id === 'en10').log.some((x: Rec) => /No reply in time → NO/.test(x.text)), 'timed out → NO path');
+  ok(all('tasks').some(t => t.assignee === 't1' && /Call Pat Lee/.test(t.notes)), 'internal notification created a task for the person');
+  ok(E.find(e => e.id === 'en11').status === 'unenrolled', '"remove from every other workflow" stopped the other enrollment');
+});
+
+Deno.test('form submitted, appointment no-show, inbound webhook and contact birthday triggers', async () => {
+  const mk = (id: string, trigger: Rec) => ({ id, name: id, active: true, activatedAt: ago(30), trigger, steps: [{ type: 'action', action: { type: 'task', title: 'T-' + id } }] });
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  reset([['customers', { ...cust, birthday: '1985-' + today.slice(5) }], ['leads', lead('l10')],
+    ['workflows', mk('wf', { type: 'form.submitted', form: 'hvac' })], ['workflows', mk('wf2', { type: 'form.submitted', form: 'roof' })],
+    ['workflows', mk('wa', { type: 'appointment.noshow' })], ['workflows', mk('wh', { type: 'webhook.inbound' })], ['workflows', mk('whx', { type: 'webhook.inbound' })],
+    ['workflows', mk('wb', { type: 'time.contact_date', field: 'birthday', when: 'on' })],
+    ['wfevents', { id: 'e1', type: 'form.submitted', kind: 'lead', recId: 'l10', extra: { form: 'HVAC quote form' }, ts: new Date().toISOString(), done: false }],
+    ['wfevents', { id: 'e2', type: 'appointment.noshow', kind: 'lead', recId: 'l10', extra: { calendar: 'Solar' }, ts: new Date().toISOString(), done: false }],
+    ['wfevents', { id: 'e3', type: 'webhook.inbound', kind: 'customer', recId: 'cu1', extra: { hook: 'wh' }, ts: new Date().toISOString(), done: false }]]);
+  await new Engine(CID).run();
+  const T = all('tasks').map(t => t.title);
+  ok(T.includes('T-wf') && !T.includes('T-wf2'), 'form trigger matches the form name filter');
+  ok(T.includes('T-wa'), 'appointment no-show trigger ran');
+  ok(T.includes('T-wh') && !T.includes('T-whx'), 'inbound webhook enrolls only its own workflow');
+  ok(T.includes('T-wb'), 'birthday trigger ran on the day');
+  await new Engine(CID).run();
+  ok(all('tasks').filter(t => t.title === 'T-wb').length === 1, 'birthday fires once a year');
 });
