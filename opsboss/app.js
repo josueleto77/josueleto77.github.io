@@ -2069,7 +2069,7 @@ ROUTES.tasks = () => {
 /* ───────────── Búsqueda / paleta de comandos ───────────── */
 function openPalette() {
   const pages = NAV.filter(n => n[0] !== 'sec').map(n => ({ label: n[2], type: 'Page', go: '#/' + n[0] }));
-  const actions = [['New lead', 'newLead'], ['New customer', 'newCustomer'], ['New proposal', 'newEstimate'], ['New job', 'newJob'], ['New invoice', 'newInvoice']].map(([label, act]) => ({ label: '＋ ' + label, type: 'Action', act }));
+  const actions = [['New deal', 'newLead'], ['New customer', 'newCustomer'], ['New proposal', 'newEstimate'], ['New job', 'newJob'], ['New invoice', 'newInvoice']].map(([label, act]) => ({ label: '＋ ' + label, type: 'Action', act }));
   const records = () => [
     ...db.customers.map(c => ({ label: c.name, sub: `${c.phone} · ${c.address}, ${c.city}`, type: 'Customer', go: '#/customer/' + c.id, hay: [c.name, c.phone, c.email, c.address, c.city, ...(c.equipment || []).map(e => e.serial), ...(c.properties || []).map(p => p.address)].join(' ') })),
     ...db.jobs.map(j => ({ label: `${j.number} · ${j.title}`, sub: cust(j.customerId).name, type: 'Job', go: '#/job/' + j.id })),
@@ -7089,7 +7089,7 @@ const NAV_ICON = { home: 'home', schedule: 'calendar', pipeline: 'pipeline', cus
 const NAV_GROUPS = [
   { k: 'inbox', label: 'Inbox', ic: 'inbox', items: ['mywork', 'tasks', 'alerts'] },
   { k: 'money', label: 'Money', ic: 'dollar', items: ['money', 'finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'mycomm', 'plans', 'rebates'] },
-  { k: 'marketing', label: 'Marketing', ic: 'megaphone', items: ['workflows', 'quote', 'tools'] },
+  { k: 'marketing', label: 'Marketing', ic: 'megaphone', items: ['leads', 'workflows', 'quote', 'tools'] },
   { k: 'reporting', label: 'Reporting', ic: 'chart', items: ['dashboard', 'boards', 'reports', 'runs', 'audit'] },
   { k: 'team', label: 'Team', ic: 'team', items: ['team', 'field', 'permits', 'service', 'compdocs', 'mydocs', 'setup', 'settings', 'platform', 'companies'] },
 ];
@@ -7105,7 +7105,7 @@ function renderNav() {
   const route = (location.hash.slice(2).split('?')[0] || 'home').split('/')[0], active = NAV_PARENT[route] || route, B = navBadges();
   if (!navOpen) { navOpen = {}; try { navOpen = JSON.parse(localStorage.getItem('tasquill.navOpen') || '{}') || {}; } catch (e) { navOpen = {}; } }
   const link = (r, sub) => `<a href="#/${r}" class="${active === r ? 'active' : ''}"${active === r ? ' aria-current="page"' : ''}>${sub ? '' : `<span class="ic">${ico(NAV_ICON[r] || 'more')}</span>`}<span>${NAV_LABEL[r] || (NAV_ITEMS[r] ? NAV_ITEMS[r][2] : r)}</span>${B[r] ? `<span class="badge" aria-label="${B[r]} pending">${B[r]}</span>` : ''}</a>`;
-  const g1 = ['home', 'schedule', 'pipeline'].filter(navOK), g2 = ['customers', 'leads', 'estimates', 'jobs', 'invoices', 'pricebook'].filter(navOK);
+  const g1 = ['home', 'schedule', 'pipeline'].filter(navOK), g2 = ['customers', 'estimates', 'jobs', 'invoices', 'pricebook'].filter(navOK);
   const groups = NAV_GROUPS.map(g => ({ ...g, items: g.items.filter(navOK) })).filter(g => g.items.length);
   const grp = g => { const has = g.items.includes(active), open = has || navOpen[g.k] === true || (navOpen[g.k] === undefined && !g1.length); return `<details class="nav-g${has ? ' has-active' : ''}" data-navg="${g.k}" ${open ? 'open' : ''}><summary><span class="ic">${ico(g.ic)}</span><span>${g.label}</span><span class="chev">${ico('chev')}</span></summary><div class="sub">${g.items.map(r => link(r, true)).join('')}</div></details>`; };
   $('#nav').innerHTML = g1.map(r => link(r)).join('') + (g1.length && g2.length ? '<div class="nav-sep" role="separator"></div>' : '') + g2.map(r => link(r)).join('') + (groups.length ? '<div class="nav-sep" role="separator"></div>' : '') + groups.map(grp).join('');
@@ -7259,7 +7259,7 @@ function homeMain() {
   // Activity + schedule
   const acts = (db.activity || []).slice(0, 8);
   const sched = [...db.jobs.filter(j => j.start && j.status !== 'cancelled' && divOK(j) && sameDay(j.start, today)).map(j => ({ ts: j.start, href: '#/job/' + j.id, t: `${j.number} · ${cust(j.customerId).name}`, s: esc(j.title || '') + ((j.techIds || []).length ? ' · ' + j.techIds.map(id => (tech(id) || {}).name).filter(Boolean).map(esc).join(', ') : ' · Unassigned'), st: JOB_ST[j.status] })), ...(db.appts || []).filter(a => a.start && a.status !== 'cancelled' && sameDay(a.start, today)).map(a => ({ ts: a.start, href: a.leadId ? '#/deal/' + a.leadId : '#/schedule', t: a.title || 'Appointment', s: esc(a.assignedTo || ''), st: null }))].sort((a, b) => new Date(a.ts) - new Date(b.ts));
-  return `<div class="page-head"><div><h1>Hi, ${esc(myName() || 'there')}</h1><p>${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div><div class="row"><button class="btn" data-act="taskNew">${ico('plus')} Task</button><button class="btn primary" data-act="newLead">${ico('plus')} New lead</button></div></div>
+  return `<div class="page-head"><div><h1>Hi, ${esc(myName() || 'there')}</h1><p>${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div><div class="row"><button class="btn" data-act="taskNew">${ico('plus')} Task</button><button class="btn primary" data-act="newLead">${ico('plus')} New deal</button></div></div>
   ${banner}<div class="grid g4 mb hm-cards">${cards}</div>
   <div class="card mb"><div class="card-h"><h3>${HM_PERIODS.find(p => p[0] === P)[1]}</h3><select class="inp sm" style="width:auto" data-act-input="hmP" aria-label="Period">${HM_PERIODS.map(([k, v]) => `<option value="${k}" ${P === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div class="hm-week">${wk.map(([l, v, s]) => `<div><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('')}</div></div>
   ${techs.length ? `<div class="card mb"><div class="card-h"><h3>Team status</h3><div class="row"><div class="seg" role="group" aria-label="Day">${[['today', 'Today'], ['tomorrow', 'Tomorrow']].map(([k, v]) => `<button data-act="hmTeam" data-v="${k}" class="${(f.hmTeam || 'today') === k ? 'on' : ''}" aria-pressed="${(f.hmTeam || 'today') === k}">${v}</button>`).join('')}</div><button class="btn sm" data-act="hmMap">${ico('map')} ${showMap ? 'Hide map' : 'Map'}</button></div></div>
@@ -7340,7 +7340,7 @@ ROUTES.leads = () => {
   const owners = db.techs.filter(t => db.leads.some(l => l.owner === t.id));
   const row = l => { const c = l.customerId ? byId('customers', l.customerId) || {} : {}, k = leadCat(l), j = k === 'won' ? leadJob(l) : null, lc = leadLastContact(l), o = l.owner ? tech(l.owner) : null;
     return `<tr class="click" data-go="${j ? '#/job/' + j.id : '#/deal/' + l.id}" tabindex="0"><td><div class="b">${esc(c.name || l.title || '—')}</div><div class="small muted">${esc([c.phone, c.city].filter(Boolean).join(' · ')) || '&nbsp;'}</div></td><td>${esc(srcEN(l.source)) || '<span class="muted">—</span>'}</td><td><span class="chip ${k}">${LEAD_CHIP[k]}</span>${j ? ` <span class="small muted">· ${esc(j.number)}</span>` : ''}</td><td>${o ? `<span class="row" style="gap:6px;flex-wrap:nowrap">${avatar(o)}${esc(o.name)}</span>` : leadOwnerName(l) ? esc(leadOwnerName(l)) : '<span class="muted">Unassigned</span>'}</td><td class="right">${num(l.value) ? money(l.value) : '<span class="muted">—</span>'}</td><td>${lc ? `${fDate(lc)}<div class="small muted">${ago(lc)} ago</div>` : '<span class="muted">Never</span>'}</td></tr>`; };
-  return head('Leads', `${db.leads.filter(divOK).length} leads`, `<button class="btn" data-act="leadImport">${ico('upload')} Import</button><button class="btn primary" data-act="newLead">${ico('plus')} New lead</button>`) + `
+  return head('Leads', `${db.leads.filter(divOK).length} leads`, `<button class="btn" data-act="leadImport">${ico('upload')} Import</button><button class="btn primary" data-act="newLead">${ico('plus')} New deal</button>`) + `
   <div class="tabs" role="tablist">${LEAD_TABS.map(([k, v]) => `<button role="tab" aria-selected="${tab === k}" data-act="ldTab" data-v="${k}" class="${tab === k ? 'on' : ''}">${v} <span class="muted">${k === 'all' ? base.length : counts[k] || 0}</span></button>`).join('')}</div>
   <div class="card"><div class="toolbar ld-tools">
     <label class="ld-search">${ico('search')}<input id="ldQ" type="search" placeholder="Search by name, phone or address" value="${esc(f.ldQ || '')}" aria-label="Search leads"></label>
@@ -9367,6 +9367,57 @@ ROUTES.quality = () => {
 NAV_LABEL.close = 'Monthly close'; NAV_ICON.close = 'shield'; NAV_LABEL.quality = 'Quality & warranty'; NAV_ICON.quality = 'star';
 { const g = NAV_GROUPS.find(x => x.k === 'reporting'); if (g) ['quality', 'close'].forEach(k => { if (!g.items.includes(k)) g.items.push(k); }); }
 ['tech', 'sales', 'office'].forEach(r => { ROLE_DENY[r] = ROLE_DENY[r] || []; ['close', 'quality'].forEach(k => { if (!ROLE_DENY[r].includes(k)) ROLE_DENY[r].push(k); }); });
+/* ═════════════ Google Maps: autocompletado de direcciones en cualquier campo de dirección ═════════════
+   El navegador nunca ve la llave: la función opsboss-places consulta Google Places con GOOGLE_MAPS_KEY (secreto de Supabase).
+   Al elegir una sugerencia se llena la calle y, si el mismo formulario tiene ciudad / estado / ZIP, también esos campos. */
+const PL = { on: null, tok: '', timer: 0, seq: 0, el: null, items: [], i: -1 };
+const plKey = el => ['name', 'data-k', 'data-q', 'data-b', 'data-f', 'id'].map(a => el.getAttribute(a) || '').join(' ');
+const isAddrInput = el => el && el.tagName === 'INPUT' && !['email', 'tel', 'number', 'date', 'checkbox', 'radio', 'hidden', 'search'].includes(el.type) && !el.readOnly && !el.disabled && !el.dataset.noPlaces &&
+  (/(^|[\s._-])(address|street|addr|siteAddress|jobAddress|billingAddress)(\b|$)/i.test(plKey(el)) || /address|street/i.test((el.placeholder || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + ((el.closest('label') || {}).textContent || '').slice(0, 40)));
+async function plCall(action, payload = {}) {
+  const { data: { session } } = await cloud.sb.auth.getSession();
+  const r = await fetch(`${CFG.url}/functions/v1/opsboss-places`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.key, Authorization: `Bearer ${session ? session.access_token : ''}` }, body: JSON.stringify({ action, ...payload }) });
+  return r.json().catch(() => ({}));
+}
+async function plReady() { if (PL.on !== null) return PL.on; if (!cloud.on || !cloud.sb) return (PL.on = false); try { PL.on = !!(await plCall('status')).configured; } catch (e) { PL.on = false; } return PL.on; }
+const plClose = () => { const d = $('#plDD'); if (d) d.remove(); PL.items = []; PL.i = -1; };
+function plDraw() {
+  const el = PL.el; if (!el || !PL.items.length) { plClose(); return; }
+  let d = $('#plDD'); if (!d) { document.body.insertAdjacentHTML('beforeend', '<div id="plDD" class="pl-dd" role="listbox"></div>'); d = $('#plDD'); }
+  const r = el.getBoundingClientRect(); Object.assign(d.style, { left: r.left + 'px', top: (r.bottom + 4) + 'px', width: Math.max(r.width, 260) + 'px' });
+  d.innerHTML = PL.items.map((s, k) => `<button type="button" role="option" class="pl-opt ${k === PL.i ? 'on' : ''}" data-k="${k}"><span class="b">${esc(s.main || s.text)}</span><span class="small muted">${esc(s.secondary || '')}</span></button>`).join('') + '<div class="pl-by small muted">Google Maps</div>';
+}
+function plSet(inp, v) { if (!inp || v == null || v === '') return; inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); }
+async function plPick(k) {
+  const s = PL.items[k], el = PL.el; plClose(); if (!s || !el) return;
+  el.value = s.text; const out = await plCall('details', { placeId: s.placeId, session: PL.tok }).catch(() => ({})); PL.tok = '';
+  const p = out.place; if (!p) { plSet(el, s.text); return; }
+  const scope = el.closest('.modal, form, .form, .qb-grid, .card-b, .card') || document, find = re => $$('input, select', scope).find(x => x !== el && re.test(plKey(x)));
+  const city = find(/(^|[\s._-])city\b/i), zip = find(/(^|[\s._-])(zip|postal|postalCode)\b/i), state = find(/(^|[\s._-])state\b/i);
+  const tail = [city ? '' : p.city, [state ? '' : p.state, zip ? '' : p.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  el.dataset.lat = p.lat ?? ''; el.dataset.lng = p.lng ?? '';
+  plSet(el, p.street ? (tail ? `${p.street}, ${tail}` : p.street) : p.formatted);
+  plSet(city, p.city); plSet(zip, p.zip);
+  if (state) { if (state.tagName === 'SELECT' && ![...state.options].some(o => o.value === p.state)) { /* estado fuera de la lista */ } else plSet(state, p.state); }
+  el.dispatchEvent(new CustomEvent('place', { bubbles: true, detail: p }));
+}
+document.addEventListener('input', e => { const el = e.target; if (!e.isTrusted || !isAddrInput(el)) return;
+  clearTimeout(PL.timer); const q = el.value.trim(); if (q.length < 4) { plClose(); return; }
+  PL.timer = setTimeout(async () => { if (!(await plReady())) return; PL.el = el; if (!PL.tok) PL.tok = uid().replace(/[^A-Za-z0-9]/g, '').slice(0, 32).padEnd(12, '0');
+    const n = ++PL.seq, out = await plCall('autocomplete', { input: q, session: PL.tok }).catch(() => ({})); if (n !== PL.seq || PL.el !== el || document.activeElement !== el) return;
+    PL.items = out.suggestions || []; PL.i = -1; plDraw(); }, 250); });
+document.addEventListener('keydown', e => { if (!$('#plDD') || e.target !== PL.el) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); PL.i = (PL.i + (e.key === 'ArrowDown' ? 1 : -1) + PL.items.length) % PL.items.length; plDraw(); }
+  else if (e.key === 'Enter' && PL.i >= 0) { e.preventDefault(); e.stopPropagation(); plPick(PL.i); }
+  else if (e.key === 'Escape') { e.stopPropagation(); plClose(); } }, true);
+document.addEventListener('mousedown', e => { const o = e.target.closest('#plDD .pl-opt'); if (o) { e.preventDefault(); plPick(+o.dataset.k); return; } if (!e.target.closest('#plDD')) plClose(); }, true);
+document.addEventListener('focusout', e => { if (e.target === PL.el) setTimeout(() => { if (document.activeElement !== PL.el) plClose(); }, 150); });
+window.addEventListener('scroll', () => { if ($('#plDD')) plDraw(); }, true);
+window.addEventListener('hashchange', plClose);
+const plCardBody = () => PL.on === null ? '<span class="small muted">Checking…</span>' : PL.on ? '<span class="pill ok">On</span> <span class="small muted">Address fields suggest real addresses as you type and fill city, state and ZIP.</span>'
+  : `<span class="pill">Not switched on</span> <span class="small muted">${cloud.on ? 'Platform admin: add a Google key with “Places API (New)” as the Supabase secret GOOGLE_MAPS_KEY.' : 'Sign in to use it.'}</span>`;
+{ const _ri = ROUTES.integrations; ROUTES.integrations = () => _ri() + `<h3 class="in-h">Maps</h3><div class="card"><div class="card-h"><h3>📍 Google Maps address search</h3></div><div class="card-b" id="plCard">${plCardBody()}</div></div>`; }
+{ const _ia = ROUTES['integrations:after']; ROUTES['integrations:after'] = (...a) => { const r = _ia ? _ia(...a) : undefined; if (PL.on === null) plReady().then(() => { const c = $('#plCard'); if (c) c.innerHTML = plCardBody(); }); return r; }; }
 hydrateIcons();
 boot();
 })();
