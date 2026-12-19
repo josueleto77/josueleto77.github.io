@@ -67,5 +67,10 @@ async function session(b, role) {
     ok((await a.inputValue()) === '12 Main St, Quincy, MA 02169', 'single address field gets street, city, state and ZIP'); }
   else ok(true, 'deal form has no address field');
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
+  // Deal form documents: owner sees every type, a sales rep only the electric bill
+  const docsFor = async pg => { await pg.evaluate(() => { const m = document.getElementById('modalRoot'); if (m) m.innerHTML = ''; }); await go(pg, '#/home'); await pg.click('[data-act="newLead"]'); await pg.waitForTimeout(500); return pg.$$eval('.ld-doc-l', x => x.map(e => e.textContent)); };
+  const own = await docsFor(p); ok(own.length > 1 && own.includes('Utility bill'), 'owner: all document types (' + own.join(', ') + ')');
+  const s = await session(b, 'sales'); const rep = await docsFor(s.p);
+  ok(rep.join(',') === 'Electric bill', 'sales rep: only the electric bill (' + rep.join(', ') + ')');
   await b.close();
 })();

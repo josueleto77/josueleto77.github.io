@@ -1287,3 +1287,15 @@ body.pf-acting .topbar{top:40px}
 .pl-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; padding: 9px 12px; background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; color: inherit; font: inherit; }
 .pl-opt:hover, .pl-opt.on { background: var(--brand-soft, rgba(109,74,232,.08)); }
 .pl-by { padding: 4px 12px; text-align: right; font-size: 11px; }
+/* Deal pricing & plans */
+.dl-box,.cp-box,.pp-box{grid-column:1/-1;display:grid;gap:8px;border-top:1px solid var(--border);padding-top:12px}
+.dl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.dl-adders{display:grid;gap:6px}
+.dl-add{display:grid;grid-template-columns:1fr 120px auto;gap:6px;align-items:center}
+.dl-sum{background:var(--bg-soft,#f6f7fb);border-radius:10px;padding:10px 12px;display:grid;gap:4px;font-size:13px}
+.dl-row{display:flex;justify-content:space-between;gap:10px}
+.dl-row.tot{border-top:1px solid var(--border);padding-top:4px}
+.dl-row.comm b{color:var(--brand,#6d4aff)}
+.dl-row.up b{color:var(--ok,#16a34a)}.dl-row.down b{color:var(--bad,#dc2626)}
+.dl-adm{display:grid;gap:4px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--border)}
+@media (max-width:560px){.dl-add{grid-template-columns:1fr 100px auto}}

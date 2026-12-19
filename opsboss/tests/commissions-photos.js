@@ -62,7 +62,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   amt = await sim('sj');
   ok(amt === '$17,910.20', `solar, Elite rep (3.00 baseline) = ${amt}`);
   amt = await sim('sj', async () => { await p.check('[data-cm=companyLead]'); });
-  ok(amt === '$3,623.06', `company-generated lead: 30% of the EPC commission minus adders = ${amt}`);
+  ok(amt === '$4,400.00', `company deal: $3,000 at 3.30 + 7 × $200 (sold 4.02) = ${amt}`);
   amt = await sim('hj');
   ok(amt === '$800.00', `HVAC default 8% of $10,000 = ${amt}`);
   await p.evaluate(() => location.hash = '#/commissions'); await p.waitForTimeout(300);
