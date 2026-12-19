@@ -677,7 +677,7 @@ ROUTES.pipeline = () => {
   }).join('');
   const open = leads.filter(l => !CLOSED.includes(l.stage));
   const tabs = `<div class="tabs">${Object.entries(PIPELINES).map(([k, v]) => `<button data-act="filt" data-f="pipe" data-v="${k}" class="${pk === k ? 'on' : ''}">${v.division ? `<span class="div-dot d-${v.division}"></span> ` : ''}${v.name} <span class="muted">${db.leads.filter(l => k === 'marketing' || !v.division ? divOK(l) : true).filter(l => leadPipe(l) === k && !CLOSED.includes(l.stage)).length}</span></button>`).join('')}</div>`;
-  return head(P.name, pk === 'marketing' ? `${open.length} open marketing leads · new HighLevel leads land in Warm Leads` : `${open.length} open opportunities · ${money(open.reduce((s, l) => s + num(l.value), 0))} in play`, `${canEditSettings() ? '<a class="btn" href="#/pipelinesEdit">⚙ Edit pipelines</a>' : ''}<button class="btn primary" data-act="newLead" data-pipe="${pk}">＋ New Lead</button>`) + tabs + `<div class="kanban fit${colsDef.length > 13 ? ' two' : ''}" style="--n:${colsDef.length > 13 ? Math.ceil(colsDef.length / 2) : colsDef.length}">${cols}</div>`;
+  return head(P.name, pk === 'marketing' ? `${open.length} open marketing leads · new HighLevel leads land in Warm Leads` : `${open.length} open opportunities · ${money(open.reduce((s, l) => s + num(l.value), 0))} in play`, `${canEditSettings() ? '<a class="btn" href="#/pipelinesEdit">⚙ Edit pipelines</a>' : ''}<button class="btn primary" data-act="newLead" data-pipe="${pk}">＋ New deal</button>`) + tabs + `<div class="kanban fit${colsDef.length > 13 ? ' two' : ''}" style="--n:${colsDef.length > 13 ? Math.ceil(colsDef.length / 2) : colsDef.length}">${cols}</div>`;
 };
 ROUTES['pipeline:after'] = () => {
   $$('[data-lead]').forEach(el => {
@@ -693,8 +693,9 @@ ROUTES['pipeline:after'] = () => {
 function leadModal(l, pipe) {
   const isNew = !l;
   l = l || { owner: isSales() ? cloud.techId : '', id: uid(), pipeline: PIPELINES[pipe] && !PIPELINES[pipe].marketing ? pipe : '', stage: (PIPELINES[pipe] || PIPELINES.solar).entry, createdAt: iso(new Date()), division: PIPELINES[pipe] && PIPELINES[pipe].division ? PIPELINES[pipe].division : (state.div !== 'all' ? state.div : 'solar'), value: 0, source: 'Google', next: ymd(addDays(new Date(), 1)) };
+  let dealGet = null;
   const m = form({
-    title: isNew ? 'New Lead' : 'Lead: ' + esc(l.title),
+    title: isNew ? 'New Deal' : 'Deal: ' + esc(l.title),
     fields: [
       { k: 'customerId', label: 'Customer', type: 'select', options: [['__new', '＋ New customer…'], ...custOptions()], value: l.customerId || '__new' },
       { k: 'newName', label: 'Name (if new)', value: '' }, { k: 'newPhone', label: 'Phone (if new)', type: 'tel', value: '' },
@@ -714,8 +715,8 @@ function leadModal(l, pipe) {
       if (v.customerId === '__new') { if (!v.newName) { toast('Enter the new customer\'s name'); return false; } const c = newCustomer({ name: v.newName, phone: v.newPhone, email: v.newEmail, ...splitAddr(v.newAddress), source: v.source }); v.customerId = c.id; }
       delete v.newName; delete v.newPhone; delete v.newEmail; delete v.newAddress; if (!v.category) delete v.category;
       const pk2 = v.pipeKey; delete v.pipeKey; v.pipeline = PIPELINES[pk2] && !PIPELINES[pk2].marketing ? pk2 : (l.pipeline || '');
-      const prevStage = l.stage; const needNow = v.stage !== prevStage ? stageNeeds({ ...l, ...v }, v.stage) : []; if (needNow.length) { toast(`“${esc(stageOptionsForPipe(pk2).find(x => x[0] === v.stage)?.[1] || v.stage)}” needs: ${needNow.map(k => STAGE_FIELDS[k][0]).join(', ')}. Move it from the board or the deal panel to fill them in.`); return false; } if (v.stage === 'lost' && prevStage !== 'lost') { const r = prompt('Why was this lead lost? (required)'); if (!r || !r.trim()) { toast('A lost reason is required'); return false; } l.lostReason = r.trim(); } Object.assign(l, v);
-      if (isNew) { l.stageAt = l.createdAt; db.leads.unshift(l); log(`New lead: ${cust(l.customerId).name} (${DIV[l.division].name})`); toast('Lead created'); emit('lead.created', 'lead', l);
+      const prevStage = l.stage; const needNow = v.stage !== prevStage ? stageNeeds({ ...l, ...v }, v.stage) : []; if (needNow.length) { toast(`“${esc(stageOptionsForPipe(pk2).find(x => x[0] === v.stage)?.[1] || v.stage)}” needs: ${needNow.map(k => STAGE_FIELDS[k][0]).join(', ')}. Move it from the board or the deal panel to fill them in.`); return false; } if (v.stage === 'lost' && prevStage !== 'lost') { const r = prompt('Why was this lead lost? (required)'); if (!r || !r.trim()) { toast('A lost reason is required'); return false; } l.lostReason = r.trim(); } Object.assign(l, v); if (dealGet) { l.deal = dealGet(); const k = dealCalc(leadDiv(l), l.deal, dealOwnerId(l), l.value); if (k.solar && k.price) l.value = k.net; }
+      if (isNew) { l.stageAt = l.createdAt; db.leads.unshift(l); log(`New deal: ${cust(l.customerId).name} (${DIV[l.division].name})`); toast('Deal created'); emit('lead.created', 'lead', l);
         const pend = bg && $$('[data-ld-cat]', bg).flatMap(i => [...i.files].map(f => [i.dataset.ldCat, f]));
         if (pend && pend.length) setTimeout(async () => { for (const cat of [...new Set(pend.map(x => x[0]))]) await docUploadFiles('lead', l, pend.filter(x => x[0] === cat).map(x => x[1]), cat); }, 0); }
       else if (prevStage !== l.stage) { l.stageAt = iso(new Date()); emit('lead.stage', 'lead', l, { to: l.stage }); }
@@ -736,6 +737,7 @@ function leadModal(l, pipe) {
     docBox.addEventListener('change', e => { const i = e.target.closest('[data-ld-cat]'); if (!i) return; const f = i.closest('.ld-doc').querySelector('.ld-doc-f'); f.textContent = [...i.files].map(x => x.name).join(', ') || 'No file'; f.classList.toggle('muted', !i.files.length); i.closest('.ld-doc').classList.toggle('ok', !!i.files.length); });
   }
   const fillStages = () => { const cur = sSel.value, opts = stageOptionsForPipe(pSel.value); sSel.innerHTML = opts.map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(v)}</option>`).join(''); if (!opts.some(o => o[0] === cur)) sSel.value = opts[0][0]; };
+  dealGet = dealPriceBox(m, l);
   if (pSel && sSel) pSel.onchange = () => { const P = PIPELINES[pSel.value]; if (P && P.division && dSel) dSel.value = P.division; fillStages(); drawDocBox(); };
   if (dSel && pSel) dSel.onchange = () => { const cur = PIPELINES[pSel.value]; if (cur && cur.division && cur.division !== dSel.value && PIPELINES[dSel.value]) { pSel.value = dSel.value; fillStages(); } drawDocBox(); };
   if (!isNew) {
@@ -4662,11 +4664,14 @@ function inviteModal(t) {
     <label class="f">Role<select class="inp" id="ivRole">${roles.map(([k, v]) => `<option value="${k}" ${k === (t.role && ROLE_LABEL[t.role] ? t.role : /sales|rep/i.test(t.role || '') ? 'sales' : 'tech') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <label class="f" id="ivTradeBox">Trade<select class="inp" id="ivTrade">${TRADES.map(([k, l]) => `<option value="${k}" ${(t.trade || (t.division === 'hvac' ? 'hvac_elec' : t.division === 'roofing' ? 'roofer' : 'solar_elec')) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <div id="ivPerms" class="f"><span>What they can use</span>${FIELD_PERMS.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" checked><span>${l}</span></label>`).join('')}</div>
+    <div id="ivComm">${commPlanHtml(t.id || '')}</div><div id="ivPay"></div>
     <p class="small muted" id="ivHelp"></p></div>`,
     foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="ivGo">✉ Send invitation</button>`,
     onMount(bg, close) {
       const help = { tech: 'Only their assigned projects — no prices, costs or other customers.', sub: 'Only their assigned projects — no prices, costs or other customers.', sales: 'Only their own deals, customers and projects. They can create and edit deals and upload documents.', ops: 'Operations: projects, schedule, permits and purchasing.', admin: 'Full access except ownership.', office: 'Office: customers, scheduling, invoices.', finance: 'Finance, accounting and approvals.', purchasing: 'Material organizer: purchase orders, materials, vendor bills and the price book.', owner: 'Full access (CEO).', ops_manager: 'Operations manager: everything in operations plus purchasing, crew documents and approvals of exceptions. No accounting or commissions.', sales_manager: 'Sales manager: the whole pipeline, every rep’s deals, customers, estimates and sales reports. No invoices, costs or accounting.', marketing: 'Marketing: leads, customers, campaigns/workflows and reports. No prices, invoices or project operations.', scheduler: 'Scheduler: calendar, projects, crews, permits and customers. No prices, estimates or invoices.' };
-      const upd = () => { const r = $('#ivRole', bg).value; $('#ivPerms', bg).style.display = $('#ivTradeBox', bg).style.display = ['tech', 'sub'].includes(r) ? '' : 'none'; $('#ivHelp', bg).textContent = help[r] || ''; };
+      const drawPay = () => { $('#ivPay', bg).innerHTML = payPlanHtml($('#ivTrade', bg).value, t.payPlan); };
+      const upd = () => { const r = $('#ivRole', bg).value; $('#ivPerms', bg).style.display = $('#ivTradeBox', bg).style.display = $('#ivPay', bg).style.display = ['tech', 'sub'].includes(r) ? '' : 'none'; $('#ivComm', bg).style.display = r === 'sales' ? '' : 'none'; $('#ivHelp', bg).textContent = help[r] || ''; };
+      payPlanWire(bg); drawPay(); $('#ivTrade', bg).addEventListener('change', drawPay);
       $('#ivRole', bg).onchange = upd; upd();
       $('#ivGo', bg).onclick = async () => {
         const name = $('#ivName', bg).value.trim(), email = $('#ivEmail', bg).value.trim().toLowerCase(), role = $('#ivRole', bg).value, perms = $$('#ivPerms input:checked', bg).map(i => i.value);
@@ -4675,7 +4680,8 @@ function inviteModal(t) {
         const trade = ['tech', 'sub'].includes(role) ? $('#ivTrade', bg).value : '', tdiv = (TRADES.find(x => x[0] === trade) || [])[2];
         if (!tr) { tr = { id: uid(), name, role: ROLE_LABEL[role], division: tdiv || (state.div !== 'all' ? state.div : 'solar'), color: '#6366f1', email, phone: '' }; db.techs.push(tr); }
         else { tr.email = email; if (!tr.name) tr.name = name; }
-        if (trade) tr.trade = trade;
+        if (trade) { tr.trade = trade; tr.payPlan = readPayPlan(bg); }
+        if (role === 'sales') { tr.role = ROLE_LABEL.sales; saveCommPlan($('#ivComm', bg), tr.id); }
         save(); close();
         await inviteLinkModal(email, role, name);
         if (['tech', 'sub'].includes(role)) await cloud.sb.rpc('opsboss_invite_set_perms', { p_email: email, p_perms: perms });
@@ -9418,6 +9424,154 @@ const plCardBody = () => PL.on === null ? '<span class="small muted">Checking…
   : `<span class="pill">Not switched on</span> <span class="small muted">${cloud.on ? 'Platform admin: add a Google key with “Places API (New)” as the Supabase secret GOOGLE_MAPS_KEY.' : 'Sign in to use it.'}</span>`;
 { const _ri = ROUTES.integrations; ROUTES.integrations = () => _ri() + `<h3 class="in-h">Maps</h3><div class="card"><div class="card-h"><h3>📍 Google Maps address search</h3></div><div class="card-b" id="plCard">${plCardBody()}</div></div>`; }
 { const _ia = ROUTES['integrations:after']; ROUTES['integrations:after'] = (...a) => { const r = _ia ? _ia(...a) : undefined; if (PL.on === null) plReady().then(() => { const c = $('#plCard'); if (c) c.innerHTML = plCardBody(); }); return r; }; }
+/* ═════════════ Deal pricing: EPC × watts, adders, rep commission and (admins only) profit ═════════════ */
+const DEAL_ADDERS = [['electric', 'Electric'], ['tree', 'Tree removal'], ['roof', 'Roof'], ['signon', 'Sign-on bonus'], ['referral', 'Referral bonus'], ['other', 'Other']];
+const REP_PLAN_DEF = { epc: 3.30, coEpc: 3.30, coBase: 3000, coStep: 200, hvacPct: 10, roofPct: 10 };
+const dealCostCfg = () => Object.assign({ laborEpc: 0.65 }, db.settings.dealCosts || {});
+const rnd2 = x => Math.round(x * 100) / 100;
+// Plan completo de un rep (por id de su ficha en Team); lo vacío toma el valor por defecto.
+function repPlanFull(techId) {
+  const p = (db.settings.repPlans || {})[techId] || {}, o = { ...REP_PLAN_DEF };
+  for (const k in o) if (p[k] != null && p[k] !== '') o[k] = num(p[k]);
+  if ((p.hvacPct == null || p.hvacPct === '') && p.pct != null && p.pct !== '') o.hvacPct = num(p.pct);
+  return o;
+}
+// Solar self-generated: (EPC − baseline) × W − adders. Company deal: base at 3.30 ± $200 per $0.10. HVAC/Roofing: % of the amount.
+function dealCalc(div, d, owner, value) {
+  d = d || {}; const plan = repPlanFull(owner), cfg = dealCostCfg(), adders = rnd2(sumBy(d.adders || [], a => num(a.amount))), mat = num(d.materials);
+  if (div === 'solar') {
+    const epc = num(d.epc), w = num(d.watts), price = rnd2(epc * w), net = rnd2(price - adders);
+    let comm = 0, how = 'Enter the EPC and the system size';
+    if (epc && w) {
+      if (d.self) { comm = Math.max(0, rnd2((epc - plan.epc) * w - adders)); how = `Self-generated: (EPC ${epc.toFixed(2)} − ${plan.epc.toFixed(2)}) × ${w.toLocaleString('en-US')} W${adders ? ` − adders ${money2(adders)}` : ''}`; }
+      else { const steps = Math.floor(rnd2((epc - plan.coEpc) / 0.1) + 1e-9); comm = Math.max(0, plan.coBase + steps * plan.coStep); how = `Company deal: ${money(plan.coBase)} at ${plan.coEpc.toFixed(2)} EPC ${steps >= 0 ? '+' : '−'} ${Math.abs(steps)} × ${money(plan.coStep)} per $0.10`; }
+    }
+    const labor = rnd2(cfg.laborEpc * w);
+    return { solar: true, epc, w, price, adders, net, comm, how, labor, laborHow: `${cfg.laborEpc.toFixed(2)} EPC × ${w.toLocaleString('en-US')} W`, mat, profit: rnd2(net - comm - labor - mat) };
+  }
+  const val = num(value), pct = div === 'roofing' ? plan.roofPct : plan.hvacPct, comm = rnd2(val * pct / 100), labor = num(d.labor);
+  return { solar: false, price: val, adders: 0, net: val, comm, how: `${pct}% of ${money(val)}`, labor, laborHow: 'entered by admin', mat, profit: rnd2(val - comm - labor - mat) };
+}
+const dealOwnerId = l => l.owner || (isSales() ? cloud.techId : '') || '';
+function dealSumHtml(k, admin, mine) {
+  const row = (a, b, cls = '') => `<div class="dl-row ${cls}"><span>${a}</span><b>${b}</b></div>`;
+  return (k.solar ? row('System cost (EPC × W)', money2(k.price)) + (k.adders ? row('Adders', '− ' + money2(k.adders)) : '') + row('Total after adders', money2(k.net), 'tot') : '')
+    + row(mine ? 'Your commission' : 'Rep commission', money2(k.comm), 'comm') + `<div class="small muted dl-how">${esc(k.how)}</div>`
+    + (admin ? `<div class="dl-adm">${row(`Labor (${esc(k.laborHow)})`, '− ' + money2(k.labor))}${row('Materials', '− ' + money2(k.mat))}${row('Commission', '− ' + money2(k.comm))}${row('Project profit', money2(k.profit), k.profit < 0 ? 'tot down' : 'tot up')}<div class="small muted">Profit = total after adders − commission − labor − materials. Only admins see this.</div></div>` : '');
+}
+// Caja dentro del formulario de deal. Sus inputs no tienen name, así que el form no los mezcla con el deal.
+function dealPriceBox(m, l) {
+  const dd = JSON.parse(JSON.stringify(l.deal || {})); dd.adders = dd.adders || [];
+  const box = document.createElement('div'); box.className = 'f full dl-box';
+  const dSel = $('[name=division]', m.el), pSel = $('[name=pipeKey]', m.el), vIn = $('[name=value]', m.el);
+  const div = () => { const P = PIPELINES[pSel && pSel.value]; return (P && P.division) || (dSel && dSel.value) || 'solar'; };
+  const admin = canAdmin(), mine = isSales();
+  const inp = (k, label, ph, step = 'any') => `<label class="f">${label}<input class="inp" type="number" step="${step}" min="0" data-dl="${k}" value="${dd[k] != null && dd[k] !== '' ? esc(dd[k]) : ''}" placeholder="${ph}"></label>`;
+  const sum = () => { const k = dealCalc(div(), dd, dealOwnerId(l), vIn ? vIn.value : l.value); if (k.solar && vIn && k.price) vIn.value = k.net; $('.dl-sum', box).innerHTML = dealSumHtml(k, admin, mine); };
+  const draw = () => {
+    const sol = div() === 'solar';
+    box.innerHTML = `<div class="ld-docs-h">Pricing &amp; commission</div>
+      <label class="f">Deal type<select class="inp" data-dl="self"><option value="">Company deal</option><option value="1" ${dd.self ? 'selected' : ''}>Self-generated deal</option></select></label>
+      ${sol ? `<div class="dl-grid">${inp('epc', 'EPC sold ($/W)', '3.30', '0.01')}${inp('watts', 'System size (watts)', '8000', '1')}</div>
+      <div class="dl-adders"><div class="small b">Adders</div>${dd.adders.map((a, i) => `<div class="dl-add"><select class="inp" data-dla="type" data-i="${i}">${DEAL_ADDERS.map(([k2, lb]) => `<option value="${k2}" ${a.type === k2 ? 'selected' : ''}>${lb}</option>`).join('')}</select><input class="inp" type="number" step="0.01" min="0" data-dla="amount" data-i="${i}" value="${a.amount != null && a.amount !== '' ? esc(a.amount) : ''}" placeholder="Amount $"><button type="button" class="btn ghost sm" data-dlx="${i}" aria-label="Remove adder">✕</button></div>`).join('')}<button type="button" class="btn sm" data-dl-add>＋ Add adder</button></div>` : ''}
+      ${admin ? `<div class="dl-grid">${inp('materials', 'Materials cost ($)', '0', '0.01')}${sol ? '' : inp('labor', 'Labor cost ($)', '0', '0.01')}</div>` : ''}
+      <div class="dl-sum"></div>`;
+    sum();
+  };
+  box.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.dl) { dd[t.dataset.dl] = t.dataset.dl === 'self' ? !!t.value : t.value === '' ? '' : num(t.value); sum(); }
+    else if (t.dataset.dla) { dd.adders[+t.dataset.i][t.dataset.dla] = t.dataset.dla === 'amount' ? (t.value === '' ? '' : num(t.value)) : t.value; sum(); }
+  });
+  box.addEventListener('click', e => {
+    if (e.target.closest('[data-dl-add]')) { dd.adders.push({ type: 'electric', amount: '' }); draw(); }
+    const x = e.target.closest('[data-dlx]'); if (x) { dd.adders.splice(+x.dataset.dlx, 1); draw(); }
+  });
+  if (vIn) vIn.addEventListener('input', () => { if (div() !== 'solar') sum(); });
+  [dSel, pSel].forEach(s => s && s.addEventListener('change', () => setTimeout(draw, 0)));
+  const before = $('.ld-docs', m.el) || $('#mform button[type=submit]', m.el); $('#mform', m.el).insertBefore(box, before);
+  draw();
+  return () => { const o = { ...dd, adders: dd.adders.filter(a => num(a.amount)) }; if (!admin) { const p = l.deal || {}; o.materials = p.materials; o.labor = p.labor; } return o; };
+}
+// Tarjeta en la página del deal.
+function dealPriceCard(l) {
+  const d = l.deal, div = leadDiv(l); if (!d && div !== 'solar') return '';
+  const k = dealCalc(div, d || {}, dealOwnerId(l), l.value), admin = canAdmin();
+  const kp = (lb, v, cls = '') => `<div class="kpi"><div class="l">${lb}</div><div class="v ${cls}">${v}</div></div>`;
+  return `<div class="card mb dl-card"><div class="card-h"><h3>Pricing &amp; commission</h3><span class="row" style="gap:6px">${admin ? `<button class="btn sm ghost" data-act="dealLabor">Labor ${dealCostCfg().laborEpc.toFixed(2)} EPC</button>` : ''}<button class="btn sm" data-act="pvEdit" data-id="${l.id}">Edit pricing</button></span></div><div class="card-b">
+    ${k.solar ? `<div class="small muted mb">${d && d.self ? 'Self-generated deal' : 'Company deal'} · EPC ${k.epc ? k.epc.toFixed(2) : '—'} · ${k.w ? k.w.toLocaleString('en-US') + ' W' : 'size —'}${(d && d.adders || []).length ? ' · adders: ' + d.adders.map(a => `${esc((DEAL_ADDERS.find(x => x[0] === a.type) || [, 'Other'])[1])} ${money(a.amount)}`).join(', ') : ''}</div>` : `<div class="small muted mb">${d && d.self ? 'Self-generated deal' : 'Company deal'}</div>`}
+    <div class="grid g4 pr-kpis">${k.solar ? kp('System cost', money(k.price)) + kp('Total after adders', money(k.net)) : kp('Amount', money(k.price))}${kp(isSales() ? 'Your commission' : 'Rep commission', money(k.comm))}${admin ? kp('Project profit', money(k.profit), k.profit < 0 ? 'down' : 'up') : ''}</div>
+    <div class="small muted mt">${esc(k.how)}${admin ? ` · labor ${money(k.labor)} (${esc(k.laborHow)}) · materials ${k.mat ? money(k.mat) : '<b>not entered</b>'}` : ''}</div>
+  </div></div>`;
+}
+{ const _d = ROUTES.deal; ROUTES.deal = id => { const html = _d(id), l = dealOf(id); if (!l || (state.tabs.deal || 'overview') !== 'overview') return html; const card = dealPriceCard(l); const i = html.indexOf('<div class="tabs">'); return card && i > 0 ? html.slice(0, i) + card + html.slice(i) : html; }; }
+Object.assign(ACT, {
+  dealLabor: () => { if (!canAdmin()) return; const v = prompt('Solar labor cost per watt ($/W):', dealCostCfg().laborEpc); if (v == null || !(num(v) > 0)) return; db.settings.dealCosts = { ...(db.settings.dealCosts || {}), laborEpc: num(v) }; runLog('settings', `Solar labor set to ${num(v)} EPC (${me()})`); save(); render(); toast('Labor rate updated'); },
+});
+// La comisión del proyecto toma los datos del deal (EPC, watts, tipo) y el plan de company deal.
+{ const _cs = commSimulate; commSimulate = (j, rep) => {
+  const l = db.leads.find(x => x.customerId === j.customerId && x.deal && leadDiv(x) === j.division);
+  if (l && l.deal && j.division === 'solar') { j.commIn = { ...(l.deal.epc ? { soldEpc: l.deal.epc } : {}), ...(l.deal.watts ? { watts: l.deal.watts } : {}), companyLead: !l.deal.self, ...(j.commIn || {}) }; }
+  const s = _cs(j, rep); if (!s || !s.epc || !(j.commIn || {}).companyLead) return s;
+  const t = db.techs.find(x => repKey(rep) === x.id), plan = repPlanFull(t ? t.id : repKey(rep)), e = s.epc;
+  const steps = Math.floor(rnd2((e.sold - plan.coEpc) / 0.1) + 1e-9), amount = Math.max(0, plan.coBase + steps * plan.coStep + e.bonus - e.extra);
+  return { ...s, amount, basisAmt: amount, trace: `Company deal: ${money2(plan.coBase)} at ${plan.coEpc.toFixed(2)} EPC ${steps >= 0 ? '+' : '−'} ${Math.abs(steps)} × ${money2(plan.coStep)} per $0.10 (sold ${e.sold.toFixed(3)})${e.extra ? ` − other deductions ${money2(e.extra)}` : ''}${e.bonus ? ` + bonus ${money2(e.bonus)}` : ''} = ${money2(amount)} · rule "${s.rule.name}"` };
+}; }
+
+/* ─── Planes: comisión de reps y plan de pago de contratistas ─── */
+function commPlanHtml(techId) {
+  const p = repPlanFull(techId), f = (k, lb, step) => `<label class="f">${lb}<input class="inp" type="number" step="${step}" min="0" data-cp="${k}" value="${p[k]}"></label>`;
+  return `<div class="cp-box"><div class="small b">Commission plan</div>
+    <div class="small muted">Solar self-generated: (EPC − baseline) × watts − adders</div><div class="dl-grid">${f('epc', 'Self-generated baseline EPC', '0.01')}</div>
+    <div class="small muted">Solar company deal: base at the company EPC, plus the step for every $0.10 above it</div><div class="dl-grid">${f('coBase', 'Company deal base ($)', '1')}${f('coEpc', 'At EPC', '0.01')}${f('coStep', '+ $ per $0.10 above', '1')}</div>
+    <div class="small muted">HVAC and Roofing: % of the deal amount</div><div class="dl-grid">${f('hvacPct', 'HVAC %', '0.1')}${f('roofPct', 'Roofing %', '0.1')}</div></div>`;
+}
+function saveCommPlan(root, techId) {
+  const all = db.settings.repPlans = db.settings.repPlans || {}, p = all[techId] = all[techId] || {};
+  $$('[data-cp]', root).forEach(i => { p[i.dataset.cp] = i.value === '' ? '' : num(i.value); });
+  p.pct = p.hvacPct; p.tier = (REP_TIERS.find(x => x[2] != null && Math.abs(x[2] - num(p.epc)) < 1e-9) || ['custom'])[0];
+  runLog('settings', `Commission plan for ${techName(techId) || techId} saved (${me()})`);
+}
+const PAY_BASE = {
+  solar_elec: [['res', 'Residential ($/W)', 0.65], ['com', 'Commercial ($/W)', 0.55]],
+  roofer: [['sq', 'Per square ($/sq)', 450]],
+  hvac_elec: [['head', 'Per head ($)', ''], ['cond', 'Per condenser ($)', '']],
+  laborer: [['hour', 'Per hour ($)', '']],
+};
+function payPlanHtml(trade, p) {
+  p = p && p.trade === trade ? p : { trade, adders: [] };
+  return `<div class="pp-box" data-trade="${trade}"><div class="small b">Pay plan</div><div class="dl-grid">${(PAY_BASE[trade] || []).map(([k, lb, def]) => `<label class="f">${lb}<input class="inp" type="number" step="0.01" min="0" data-pp="${k}" value="${p[k] != null && p[k] !== '' ? esc(p[k]) : def}"></label>`).join('')}</div>
+    <div class="small b mt">Their adders</div><div class="pp-adders">${(p.adders || []).map(a => ppAddRow(a)).join('')}</div><button type="button" class="btn sm" data-pp-add>＋ Add adder</button></div>`;
+}
+const ppAddRow = (a = {}) => `<div class="dl-add"><input class="inp" data-ppa="name" value="${esc(a.name || '')}" placeholder="Adder, e.g. ${'Battery install'}"><input class="inp" type="number" step="0.01" min="0" data-ppa="amount" value="${a.amount != null && a.amount !== '' ? esc(a.amount) : ''}" placeholder="$"><button type="button" class="btn ghost sm" data-pp-x aria-label="Remove adder">✕</button></div>`;
+function payPlanWire(root) {
+  root.addEventListener('click', e => { if (e.target.closest('[data-pp-add]')) { const b = e.target.closest('.pp-box'); $('.pp-adders', b).insertAdjacentHTML('beforeend', ppAddRow()); } const x = e.target.closest('[data-pp-x]'); if (x) x.closest('.dl-add').remove(); });
+}
+function readPayPlan(root) {
+  const b = $('.pp-box', root); if (!b) return null;
+  const o = { trade: b.dataset.trade, adders: $$('.pp-adders .dl-add', b).map(r => ({ name: $('[data-ppa=name]', r).value.trim(), amount: num($('[data-ppa=amount]', r).value) })).filter(a => a.name) };
+  $$('[data-pp]', b).forEach(i => { o[i.dataset.pp] = i.value === '' ? '' : num(i.value); });
+  return o;
+}
+function planModal(t) {
+  const sales = /sales|rep/i.test(t.role || '') || (db.settings.repPlans || {})[t.id];
+  const trade = t.trade || (t.division === 'hvac' ? 'hvac_elec' : t.division === 'roofing' ? 'roofer' : 'solar_elec');
+  modal({ title: `${sales ? 'Commission' : 'Pay'} plan · ${esc(t.name)}`, body: `<div class="form">${sales ? commPlanHtml(t.id) : `<label class="f">Trade<select class="inp" id="ppTrade">${TRADES.map(([k, l]) => `<option value="${k}" ${trade === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><div id="ppWrap">${payPlanHtml(trade, t.payPlan)}</div>`}</div>`,
+    foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="ppSave">Save plan</button>`,
+    onMount(bg, close) {
+      payPlanWire(bg);
+      const ts = $('#ppTrade', bg); if (ts) ts.onchange = () => { $('#ppWrap', bg).innerHTML = payPlanHtml(ts.value, t.payPlan); };
+      $('#ppSave', bg).onclick = () => { if (sales) saveCommPlan(bg, t.id); else { t.trade = ts.value; t.payPlan = readPayPlan(bg); runLog('settings', `Pay plan for ${t.name} saved (${me()})`); } save(); close(); render(); toast('Plan saved'); };
+    } });
+}
+Object.assign(ACT, { planEdit: el => { if (!canAdmin()) return; const t = db.techs.find(x => x.id === el.dataset.id); if (t) planModal(t); } });
+{ const _a = accessHtml; accessHtml = (t, acc) => {
+  const h = _a(t, acc); if (!canAdmin()) return h;
+  const email = String(t.email || '').toLowerCase(), m = acc.members.find(x => String(x.email || '').toLowerCase() === email), inv = acc.invites.find(x => x.email === email), role = (m || inv || {}).role;
+  if (role === 'sales') return h + `<button class="btn sm mt" data-act="planEdit" data-id="${t.id}">% Commission plan</button>`;
+  if (role === 'tech' || role === 'sub') return h + `<button class="btn sm mt" data-act="planEdit" data-id="${t.id}">$ Pay plan${t.payPlan ? '' : ' (not set)'}</button>`;
+  return h;
+}; }
 hydrateIcons();
 boot();
 })();
