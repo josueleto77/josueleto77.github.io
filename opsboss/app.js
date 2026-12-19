@@ -1439,6 +1439,7 @@ function billModal(bill) {
     bg.addEventListener('click', e => { if (e.target.closest('#addLine')) { d.lines.push({ projectId: '', category: 'Materials', amount: 0, poId: '' }); draw(); } const rm = e.target.closest('[data-rm]'); if (rm) { d.lines.splice(+rm.dataset.rm, 1); draw(); } });
     $('#billSave', bg).onclick = () => {
       if (!d.vendor.trim() || !d.lines.length) { toast('Vendor and at least one line are required'); return; }
+      if (typeof isClosed === 'function' && (isClosed(d.date) || (!isNew && isClosed(bill.date)))) { toast(closedMsg(isClosed(d.date) ? d.date : bill.date)); return; }
       const dup = (db.bills || []).find(b => b.id !== d.id && b.vendor.trim().toLowerCase() === d.vendor.trim().toLowerCase() && d.number && b.number === d.number);
       if (dup) { toast(`Possible duplicate: ${dup.vendor} bill ${dup.number} already exists`); return; }
       d.lines.forEach(l => { l.id = l.id || uid(); l.amount = num(l.amount); });
@@ -9229,6 +9230,143 @@ const coBelow = c => priceRules().set && num(c.price) > 0 && num(c.cost) > 0 && 
 { const _pf3 = projFinancials; projFinancials = j => { let h = _pf3(j); (j.fin && j.fin.changeOrders || []).forEach(c => { const tag = `${esc(c.number)} · ${esc(c.desc)}</div>`; if (!h.includes(tag)) return;
   h = h.replace(tag, `${esc(c.number)} · ${esc(c.desc)} <span class="pill ${coBelow(c) ? 'bad' : priceRules().set ? 'ok' : ''}" style="font-weight:400">${pct2(coMargin(c))} margin${coBelow(c) ? ` · below ${priceRules().min}% min` : ''}</span></div>`); }); return h; }; }
 { const _rf2 = ROUTES.finance; ROUTES.finance = () => { const h = _rf2(); return canAdmin() ? h.replace('<button class="btn" data-act="sharedCost">', `<button class="btn" data-act="mgRules">Margin rules${priceRules().set ? ` (min ${priceRules().min}%)` : ''}</button><button class="btn" data-act="sharedCost">`) : h; }; }
+/* ═════════════ Control (Nexis Power CRM, págs. 7–8): cierre mensual, garantías y corrección de inspecciones ═════════════
+   Cierre: los meses cerrados no aceptan movimientos con dinero; reabrir pide motivo y solo lo hace owner/admin. Todo queda en el registro.
+   Garantías: ligadas al proyecto original (causa, equipo, instalador, costo, recuperación del proveedor) → margen después de garantías y segundas visitas por cada 100 trabajos.
+   Inspección fallida: observación, fotos, responsable, fecha de reinspección, horas y materiales de retrabajo, aviso a cuadrilla y a finanzas del monto bloqueado. */
+const closeSt = () => (db.settings.close = db.settings.close || { through: '', log: [] });
+const monthOf = d => (typeof d === 'string' ? d : ymd(new Date(d))).slice(0, 7);
+const monthName = m => new Date(m + '-15T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+const isClosed = d => { const t = closeSt().through; return !!(d && t && monthOf(d) <= t); };
+const prevMonth = m => { const d = new Date(m + '-15T12:00:00'); d.setMonth(d.getMonth() - 1); return ymd(d).slice(0, 7); };
+const closedMsg = d => `${monthName(monthOf(d))} is closed. Use a date in an open month, or ask an owner/admin to reopen it with a reason.`;
+// Cualquier formulario con fecha y dinero respeta el cierre.
+{ const _form = form; form = o => { const ks = (o.fields || []).map(f => f.k); if (!ks.includes('date') || !ks.some(k => ['amount', 'fee', 'qty', 'rate', 'price', 'cost'].includes(k))) return _form(o);
+  const os = o.onSave; return _form({ ...o, onSave(v, ...r) { if (v.date && isClosed(v.date)) { toast(closedMsg(v.date)); return false; } return os(v, ...r); } }); }; }
+{ const g = (k, dateOf) => { const f = ACT[k]; if (f) ACT[k] = el => { const d = dateOf(el); if (d && isClosed(d)) { toast(closedMsg(d)); return; } return f(el); }; };
+  g('voidInv', el => (byId('invoices', el.dataset.id) || {}).createdAt);
+  g('delPay', el => ((byId('invoices', el.dataset.id) || { payments: [] }).payments.find(p => p.id === el.dataset.p) || {}).date);
+  g('delCost', el => ((byId('jobs', el.dataset.id) || { fin: { costs: [] } }).fin.costs.find(c => c.id === el.dataset.c) || {}).date); }
+
+function closeChecks(m) {
+  const inM = d => d && monthOf(d) === m, jobs = db.jobs.filter(j => j.status !== 'cancelled').map(projInit);
+  const unsplit = jobs.flatMap(j => allocIssues(j).filter(x => inM(x.i.createdAt)).map(x => ({ t: `${x.i.number} · ${j.number}`, s: x.why, href: '#/invoice/' + x.i.id })));
+  const noRec = jobs.flatMap(j => j.fin.costs.filter(c => inM(c.date) && num(c.amount) > 0 && !c.receipt && !c.shared && !/fee withheld/i.test(c.note || '')).map(c => ({ t: `${j.number} · ${c.category} ${money2(c.amount)}`, s: c.vendor || 'no vendor', href: '#/job/' + j.id })));
+  const noProj = (db.bills || []).filter(b => inM(b.date)).flatMap(b => (b.lines || []).filter(l => !l.projectId).map(l => ({ t: `${b.vendor} ${b.number || ''} · ${money2(l.amount)}`, s: 'bill line without a project', href: '#/purchasing' })));
+  const disputes = (db.pos || []).filter(p => p.status !== 'cancelled').map(p => ({ p, m: poMatch(p) })).filter(x => x.m && x.m.disputed).map(({ p, m: x }) => ({ t: `${p.number} · ${p.vendor}`, s: `${x.disputed} ${p.unit || 'units'} disputed (${money2(x.disputedAmt)})`, href: '#/purchasing' }));
+  const pendCO = jobs.flatMap(j => j.fin.changeOrders.filter(c => c.status === 'pending').map(c => ({ t: `${j.number} · ${c.number}`, s: `${c.desc} ${money2(c.price)}`, href: '#/job/' + j.id })));
+  const ub = unbilledWork().filter(x => x.amount > 0.009 && x.j.completedAt && monthOf(x.j.completedAt) <= m).map(x => ({ t: `${x.j.number}`, s: `${money2(x.amount)} done, not invoiced`, href: '#/job/' + x.j.id }));
+  return [['Invoices split across service orders', unsplit, true], ['Vendor bills assigned to projects', noProj, true], ['Costs with a receipt', noRec, false], ['3-way match disputes resolved', disputes, false], ['Change orders decided', pendCO, false], ['Finished work invoiced', ub, false]];
+}
+function monthTotals(m) { const inM = d => d && monthOf(d) === m, inv = db.invoices.filter(i => i.status !== 'void' && i.status !== 'draft' && inM(i.createdAt));
+  return { billed: sumBy(inv, invSub), collected: sumBy(db.invoices.flatMap(i => i.payments || []).filter(p => inM(p.date)), p => p.amount), fees: sumBy(db.invoices.flatMap(i => i.payments || []).filter(p => inM(p.date)), p => p.fee),
+    costs: sumBy(db.jobs.flatMap(j => (j.fin && j.fin.costs) || []).filter(c => inM(c.date)), c => c.amount) + sumBy((db.bills || []).filter(b => inM(b.date)).flatMap(b => b.lines || []), l => l.amount) }; }
+ROUTES.close = () => {
+  if (!canMoney()) return head('Monthly close', '') + '<div class="card"><div class="empty">Finance roles only.</div></div>';
+  const S = closeSt(), last = prevMonth(ymd(new Date()).slice(0, 7)), m = state.filters.closeM || (S.through && S.through < last ? (S.through > '' ? nextMonth(S.through) : last) : last);
+  const C = closeChecks(m), T = monthTotals(m), blocking = C.filter(c => c[2] && c[1].length).length, closed = isClosed(m + '-01');
+  return head('Monthly close', S.through ? `Closed through ${monthName(S.through)}` : 'No month closed yet', `<input class="inp" type="month" style="width:auto" data-act-input="closePick" value="${m}">`) + `
+  <div class="grid g4 mb pr-kpis">${kpi('Invoiced', money2(T.billed))}${kpi('Collected', money2(T.collected), T.fees ? `bank fees ${money2(T.fees)}` : '')}${kpi('Costs booked', money2(T.costs))}${kpi('Status', closed ? '🔒 Closed' : 'Open', closed ? '' : blocking ? `${blocking} blocking check${blocking > 1 ? 's' : ''}` : 'ready to close')}</div>
+  <div class="card mb"><div class="card-h"><h3>Close checklist · ${monthName(m)}</h3><div class="row">${closed ? (canAdmin() ? `<button class="btn" data-act="closeReopen" data-m="${m}">Reopen…</button>` : '') : canApprove() ? `<button class="btn primary" data-act="closeMonth" data-m="${m}">🔒 Close ${monthName(m)}</button>` : ''}</div></div><div class="card-b">
+  ${C.map(([label, rows, must]) => `<div class="cl-row"><div class="row" style="justify-content:space-between"><b>${rows.length ? (must ? '⛔' : '⚠') : '✓'} ${label}</b><span class="pill ${rows.length ? (must ? 'bad' : 'warn') : 'ok'}">${rows.length ? rows.length + (must ? ' blocking' : ' to review') : 'OK'}</span></div>${rows.slice(0, 6).map(r => `<div class="small"><a href="${r.href}">${esc(r.t)}</a> <span class="muted">${esc(r.s)}</span></div>`).join('')}${rows.length > 6 ? `<div class="small muted">+${rows.length - 6} more</div>` : ''}</div>`).join('')}
+  </div></div>
+  <div class="card"><div class="card-h"><h3>Close log</h3></div><div class="card-b">${(S.log || []).slice().reverse().map(l => `<div class="list-item small"><span class="pill ${l.action === 'close' ? 'ok' : 'warn'}">${l.action === 'close' ? 'Closed' : 'Reopened'}</span><div style="flex:1">${monthName(l.month)}${l.reason ? ' — ' + esc(l.reason) : ''}</div><span class="muted">${esc(l.by)} · ${fDate(l.at)}</span></div>`).join('') || '<div class="muted small">Nothing yet.</div>'}</div></div>`;
+};
+const nextMonth = m => { const d = new Date(m + '-15T12:00:00'); d.setMonth(d.getMonth() + 1); return ymd(d).slice(0, 7); };
+INPUT.closePick = el => { state.filters.closeM = el.value; render(); };
+Object.assign(ACT, {
+  closeMonth: el => { const m = el.dataset.m, S = closeSt(), C = closeChecks(m), blocking = C.filter(c => c[2] && c[1].length), warn = C.filter(c => !c[2] && c[1].length);
+    if (!canApprove()) return; if (blocking.length) { toast(`Fix first: ${blocking.map(c => c[0].toLowerCase()).join(', ')}`); return; }
+    if (S.through && m <= S.through) { toast('Already closed'); return; } if (S.through && prevMonth(m) > S.through) { toast(`Close ${monthName(nextMonth(S.through))} first`); return; }
+    form({ title: `Close ${monthName(m)}`, fields: [{ k: 'reason', label: warn.length ? `Note (required — ${warn.length} item${warn.length > 1 ? 's' : ''} still to review)` : 'Note (optional)', type: 'textarea', full: true, required: !!warn.length }], saveLabel: 'Close month',
+      onSave(v) { S.through = m; (S.log = S.log || []).push({ action: 'close', month: m, by: me(), at: iso(new Date()), reason: v.reason || '' }); log(`${monthName(m)} closed by ${me()}`); toast(`${monthName(m)} closed`); } }); },
+  closeReopen: el => { const m = el.dataset.m, S = closeSt(); if (!canAdmin()) { toast('Only an owner or admin can reopen a month'); return; }
+    form({ title: `Reopen ${monthName(m)}`, fields: [{ k: 'reason', label: 'Reason (required, kept in the log)', type: 'textarea', full: true, required: true }], saveLabel: 'Reopen',
+      onSave(v) { if (!String(v.reason || '').trim()) { toast('A reason is required'); return false; } S.through = prevMonth(m) < S.through ? prevMonth(m) : S.through; if (S.through >= m) S.through = prevMonth(m);
+        (S.log = S.log || []).push({ action: 'reopen', month: m, by: me(), at: iso(new Date()), reason: v.reason }); log(`${monthName(m)} reopened by ${me()}: ${v.reason}`); toast(`${monthName(m)} reopened`); } }); },
+});
+// Banco de facturas y costos compartidos: misma regla del cierre.
+{ const f = ACT.sharedCost; ACT.sharedCost = el => { f(el); const b = $('#scSave'); if (!b) return; const go = b.onclick; b.onclick = () => { const d = ($('#scDate') || {}).value; if (d && isClosed(d)) { toast(closedMsg(d)); return; } go(); }; }; }
+
+// Garantías ligadas al trabajo original.
+const WAR_CAUSE = [['workmanship', 'Workmanship'], ['equipment', 'Equipment defect'], ['material', 'Material defect'], ['customer', 'Customer / misuse'], ['weather', 'Weather'], ['other', 'Other']];
+const warOf = j => (j.warranty = j.warranty || []);
+const warNet = w => Math.max(0, num(w.cost) - num(w.recovered));
+const warInstaller = (j, w) => w.installer || (j.techIds || []).map(id => (tech(id) || {}).name).filter(Boolean)[0] || j.owner || 'Unassigned';
+function warCard(j) {
+  if (!canMoney()) return ''; const W = warOf(j), F = finOf(j), net = sumBy(W, warNet), after = F.gross - net;
+  return `<div class="card mt" id="warCard"><div class="card-h"><h3>Warranty orders (${W.length})</h3><button class="btn sm" data-act="warAdd" data-id="${j.id}">＋ Warranty order</button></div><div class="card-b">
+    ${W.map(w => `<div class="list-item"><div style="flex:1"><div class="b">${esc(w.number)} · ${esc(w.desc || '')} <span class="pill ${w.status === 'closed' ? 'ok' : 'warn'}" style="font-weight:400">${w.status === 'closed' ? 'Closed' : 'Open'}</span></div><div class="small muted">${fDate(parseLocal(w.date))} · ${esc((WAR_CAUSE.find(c => c[0] === w.cause) || [, 'Other'])[1])}${w.equipment ? ' · ' + esc(w.equipment) : ''} · installer ${esc(warInstaller(j, w))}${w.visit ? ' · second visit' : ''}</div><div class="small">Cost ${money2(w.cost)}${num(w.claimed) ? ` · claimed from ${esc(w.vendor || 'vendor')} ${money2(w.claimed)} · recovered ${money2(w.recovered)}` : ''} · <b>net ${money2(warNet(w))}</b></div></div><button class="btn sm ghost" data-act="warEdit" data-id="${j.id}" data-w="${w.id}">Edit</button></div>`).join('') || '<span class="muted small">No warranty orders on this project.</span>'}
+    ${W.length ? `<div class="row mt" style="justify-content:space-between;flex-wrap:wrap"><span class="small">Margin before warranties <b>${money2(F.gross)}</b> (${pct2(F.pct)})</span><span class="small">After warranties <b class="${after < 0 ? 'down' : ''}">${money2(after)}</b> (${pct2(F.revenue ? after / F.revenue : 0)})</span></div>` : ''}</div></div>`;
+}
+{ const _pf4 = projFinancials; projFinancials = j => _pf4(j) + warCard(j); }
+function warForm(j, w) {
+  const isNew = !w; w = w || { status: 'open', date: ymd(new Date()), visit: true };
+  const inst = [...new Set([...(j.techIds || []).map(id => (tech(id) || {}).name), ...db.techs.map(t => t.name)].filter(Boolean))];
+  form({ title: isNew ? `Warranty order · ${j.number}` : `Edit ${w.number}`, fields: [
+    { k: 'desc', label: 'What failed', full: true, required: true, value: w.desc }, { k: 'date', label: 'Reported', type: 'date', value: w.date },
+    { k: 'cause', label: 'Cause', type: 'select', options: WAR_CAUSE, value: w.cause || 'workmanship' }, { k: 'equipment', label: 'Equipment / material', value: w.equipment, ph: 'e.g. IQ8 microinverter' },
+    { k: 'installer', label: 'Original installer / crew', type: 'select', options: [['', '—'], ...inst], value: w.installer || '' }, { k: 'visit', label: 'Needed a second visit', type: 'select', options: [['yes', 'Yes'], ['no', 'No']], value: w.visit === false ? 'no' : 'yes' },
+    { k: 'cost', label: 'Cost to fix — labor + materials ($)', type: 'number', step: '0.01', value: w.cost }, { k: 'vendor', label: 'Vendor / manufacturer (for recovery)', value: w.vendor },
+    { k: 'claimed', label: 'Claimed from vendor ($)', type: 'number', step: '0.01', value: w.claimed }, { k: 'recovered', label: 'Recovered ($)', type: 'number', step: '0.01', value: w.recovered },
+    { k: 'status', label: 'Status', type: 'select', options: [['open', 'Open'], ['closed', 'Closed']], value: w.status }],
+    onSave(v) { if (num(v.recovered) > num(v.claimed) && num(v.claimed)) { toast('Recovered cannot exceed the amount claimed'); return false; }
+      const rec = { ...v, visit: v.visit !== 'no', cost: num(v.cost), claimed: num(v.claimed), recovered: num(v.recovered) };
+      if (isNew) { const n = warOf(j).length + 1; warOf(j).push({ id: uid(), number: `${j.number}-W${n}`, createdBy: me(), createdAt: iso(new Date()), ...rec }); hist(j, `Warranty order ${j.number}-W${n}: ${v.desc}`); }
+      else { Object.assign(w, rec); if (v.status === 'closed' && !w.closedAt) w.closedAt = iso(new Date()); hist(j, `${w.number} updated — net ${money2(warNet(w))}`); } } });
+}
+Object.assign(ACT, { warAdd: el => warForm(projInit(byId('jobs', el.dataset.id))), warEdit: el => { const j = projInit(byId('jobs', el.dataset.id)); warForm(j, warOf(j).find(w => w.id === el.dataset.w)); } });
+
+// Inspección fallida → plan de corrección.
+const corrOf = p => (p.corrections = p.corrections || []);
+const openCorr = () => db.permits.flatMap(p => corrOf(p).filter(c => c.status !== 'closed').map(c => ({ p, c, j: db.jobs.find(x => x.id === p.jobId) })));
+function corrForm(p) {
+  const j = db.jobs.find(x => x.id === p.jobId), F = j ? finOf(projInit(j)) : null, people = [...new Set([j && j.owner, ...db.techs.map(t => t.name)].filter(Boolean))];
+  form({ title: `Failed inspection · ${p.type}${j ? ' · ' + j.number : ''}`, fields: [
+    { k: 'observation', label: 'Inspector’s observation', type: 'textarea', full: true, required: true }, { k: 'photos', label: 'Photo links (one per line)', type: 'textarea', full: true },
+    { k: 'owner', label: 'Who fixes it', type: 'select', options: [['', '—'], ...people], required: true }, { k: 'reinspect', label: 'Reinspection date', type: 'date', required: true },
+    { k: 'hours', label: 'Rework hours (estimate)', type: 'number', step: '0.5' }, { k: 'materials', label: 'Rework materials ($)', type: 'number', step: '0.01' },
+    ...(canMoney() ? [{ k: 'blocked', label: 'Billing blocked until it passes ($)', type: 'number', step: '0.01', value: F ? Math.round(Math.max(F.unbilled, F.ar) * 100) / 100 : 0 }] : [])],
+    saveLabel: 'Save & notify',
+    onSave(v) { if (!v.owner) { toast('Pick who fixes it'); return false; }
+      const c = { id: uid(), at: iso(new Date()), by: me(), observation: v.observation, photos: String(v.photos || '').split('\n').map(x => x.trim()).filter(Boolean), owner: v.owner, reinspect: v.reinspect, hours: num(v.hours), materials: num(v.materials), blocked: num(v.blocked), status: 'open' };
+      corrOf(p).push(c); p.status = 'rejected'; p.updated = ymd(new Date());
+      const link = j ? { kind: 'job', id: j.id } : null, cid = j ? j.customerId : '';
+      db.tasks.unshift({ id: uid(), title: `Fix failed ${p.type} inspection${j ? ' on ' + j.number : ''}: ${v.observation.slice(0, 80)} — reinspection ${fDate(parseLocal(v.reinspect))}`, due: v.reinspect, done: false, assignee: (db.techs.find(t => t.name === v.owner) || {}).id || '', customerId: cid, link, wf: 'Inspections', createdAt: iso(new Date()) });
+      if (j && (j.techIds || []).length) db.tasks.unshift({ id: uid(), title: `Crew notice: ${p.type} inspection failed on ${j.number} — ${v.observation.slice(0, 80)}. Rework ${c.hours || '?'} h, owner ${v.owner}`, due: ymd(new Date()), done: false, assignee: j.techIds[0], customerId: cid, link, wf: 'Inspections', createdAt: iso(new Date()) });
+      if (c.blocked) db.tasks.unshift({ id: uid(), title: `Finance: hold ${money2(c.blocked)} on ${j ? j.number : p.type} until the ${p.type} reinspection passes (${fDate(parseLocal(v.reinspect))})`, due: ymd(new Date()), done: false, assignee: '', customerId: cid, link, wf: 'Approvals', createdAt: iso(new Date()) });
+      if (j) { projInit(j); if (c.materials) j.fin.costs.push({ id: uid(), category: 'Materials', amount: c.materials, date: ymd(new Date()), note: `Rework after failed ${p.type} inspection`, by: me(), paid: false }); hist(j, `${p.type} inspection failed — correction by ${v.owner}, reinspection ${v.reinspect}${c.blocked ? `, ${money2(c.blocked)} billing on hold` : ''}`); }
+      toast('Correction saved — crew and finance notified'); } });
+}
+{ const f = INPUT.permitSt; INPUT.permitSt = el => { const r = f(el); const p = byId('permits', el.dataset.id); if (p && el.value === 'rejected' && !corrOf(p).some(c => c.status !== 'closed')) setTimeout(() => corrForm(p), 0);
+  if (p && ['passed', 'approved'].includes(el.value)) corrOf(p).filter(c => c.status !== 'closed').forEach(c => { c.status = 'closed'; c.closedAt = iso(new Date()); c.closedBy = me(); });
+  return r; }; }
+ACT.corrNew = el => corrForm(byId('permits', el.dataset.id));
+{ const _rp = ROUTES.permits; ROUTES.permits = () => { let h = _rp(); db.permits.filter(p => p.status === 'rejected' || corrOf(p).some(c => c.status !== 'closed')).forEach(p => { const o = corrOf(p).filter(c => c.status !== 'closed')[0];
+  h = h.replace(`<button class="btn sm" data-act="permitFollow" data-id="${p.id}"`, `${o ? `<span class="small ${o.reinspect < ymd(new Date()) ? 'down b' : 'muted'}" title="${esc(o.observation)}">Fix: ${esc(o.owner)} · reinspect ${shortDay(o.reinspect)} </span>` : `<button class="btn sm danger" data-act="corrNew" data-id="${p.id}">Correction plan</button>`}<button class="btn sm" data-act="permitFollow" data-id="${p.id}"`); }); return h; }; }
+
+// Calidad: garantías, segundas visitas por cada 100 trabajos y correcciones abiertas.
+ROUTES.quality = () => {
+  const since = ymd(addDays(new Date(), -365)), done = db.jobs.filter(divOK).filter(j => j.completedAt && ymd(new Date(j.completedAt)) >= since);
+  const W = db.jobs.filter(divOK).flatMap(j => warOf(j).map(w => ({ j, w }))).filter(x => x.w.date >= since), visits = W.filter(x => x.w.visit);
+  const per100 = done.length ? visits.length / done.length * 100 : 0, C = openCorr().filter(x => !x.j || divOK(x.j));
+  const by = (key) => { const m = {}; W.forEach(x => { const k = key(x); (m[k] = m[k] || { n: 0, v: 0, cost: 0, rec: 0 }); m[k].n++; if (x.w.visit) m[k].v++; m[k].cost += num(x.w.cost); m[k].rec += num(x.w.recovered); }); return Object.entries(m).sort((a, b) => b[1].cost - a[1].cost); };
+  const instJobs = n => done.filter(j => (j.techIds || []).some(id => (tech(id) || {}).name === n) || j.owner === n).length;
+  const gross = sumBy(done, j => finOf(projInit(j)).gross), net = sumBy(done.flatMap(j => warOf(j)), warNet);
+  return head('Quality & warranty', 'Last 12 months · warranty orders are linked to the original job') + `
+  <div class="grid g4 mb pr-kpis">${kpi('Second visits per 100 jobs', per100.toFixed(1), `${visits.length} visit${visits.length === 1 ? '' : 's'} · ${done.length} job${done.length === 1 ? '' : 's'} finished`)}${kpi('Warranty cost', money2(sumBy(W, x => x.w.cost)), `recovered ${money2(sumBy(W, x => x.w.recovered))}`)}${canMoney() ? kpi('Margin after warranties', money2(gross - net), `before ${money2(gross)} on finished jobs`) : ''}${kpi('Open inspection corrections', C.length, C.filter(x => x.c.reinspect < ymd(new Date())).length + ' past reinspection date')}</div>
+  <div class="grid mb" style="gap:16px">
+    <div class="card"><div class="card-h"><h3>By installer</h3></div><div class="table-wrap"><table><thead><tr><th>Installer / crew</th><th class="right">Jobs</th><th class="right">Warranty orders</th><th class="right">Visits / 100</th><th class="right">Net cost</th></tr></thead><tbody>${by(x => warInstaller(x.j, x.w)).map(([k, r]) => { const n = instJobs(k); return `<tr><td class="b">${esc(k)}</td><td class="right">${n}</td><td class="right">${r.n}</td><td class="right">${n ? (r.v / n * 100).toFixed(1) : '—'}</td><td class="right">${money2(r.cost - r.rec)}</td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">No warranty orders.</td></tr>'}</tbody></table></div></div>
+    <div class="card"><div class="card-h"><h3>By cause</h3></div><div class="table-wrap"><table><thead><tr><th>Cause</th><th class="right">Orders</th><th class="right">Cost</th><th class="right">Recovered</th></tr></thead><tbody>${by(x => (WAR_CAUSE.find(c => c[0] === x.w.cause) || [, 'Other'])[1]).map(([k, r]) => `<tr><td class="b">${esc(k)}</td><td class="right">${r.n}</td><td class="right">${money2(r.cost)}</td><td class="right">${money2(r.rec)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No warranty orders.</td></tr>'}</tbody></table></div></div>
+  </div>
+  <div class="card mb"><div class="card-h"><h3>Failed inspections being corrected</h3><a class="btn sm" href="#/permits">Permits</a></div><div class="table-wrap"><table><thead><tr><th>Project</th><th>Observation</th><th>Owner</th><th>Reinspection</th><th class="right">Rework</th>${canMoney() ? '<th class="right">Billing on hold</th>' : ''}</tr></thead><tbody>
+  ${C.map(({ p, c, j }) => `<tr><td>${j ? `<a href="#/job/${j.id}">${esc(j.number)}</a>` : '—'} · ${esc(p.type)}</td><td>${esc(c.observation)}${c.photos.length ? `<div class="small">${c.photos.map((u, k) => /^https?:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">photo ${k + 1}</a>` : esc(u)).join(' · ')}</div>` : ''}</td><td>${esc(c.owner)}</td><td class="${c.reinspect < ymd(new Date()) ? 'down b' : ''}">${fDate(parseLocal(c.reinspect))}</td><td class="right">${c.hours ? c.hours + ' h' : ''}${c.materials ? ` · ${money2(c.materials)}` : ''}</td>${canMoney() ? `<td class="right b">${money2(c.blocked)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="6" class="empty">No open corrections ✓</td></tr>`}</tbody></table></div></div>
+  <div class="card"><div class="card-h"><h3>Warranty orders</h3></div><div class="table-wrap"><table><thead><tr><th>Order</th><th>Original job</th><th>Cause</th><th>Equipment</th><th>Installer</th><th class="right">Net cost</th><th>Status</th></tr></thead><tbody>
+  ${W.sort((a, b) => b.w.date.localeCompare(a.w.date)).map(({ j, w }) => `<tr class="click" data-go="#/job/${j.id}"><td class="b">${esc(w.number)}<div class="small muted">${esc(w.desc || '')}</div></td><td>${esc(j.number)} · ${divPill(j.division)}</td><td>${esc((WAR_CAUSE.find(c => c[0] === w.cause) || [, 'Other'])[1])}</td><td>${esc(w.equipment || '—')}</td><td>${esc(warInstaller(j, w))}</td><td class="right">${money2(warNet(w))}</td><td><span class="pill ${w.status === 'closed' ? 'ok' : 'warn'}">${w.status === 'closed' ? 'Closed' : 'Open'}</span></td></tr>`).join('') || '<tr><td colspan="7" class="empty">No warranty orders in the last 12 months.</td></tr>'}</tbody></table></div></div>`;
+};
+NAV_LABEL.close = 'Monthly close'; NAV_ICON.close = 'shield'; NAV_LABEL.quality = 'Quality & warranty'; NAV_ICON.quality = 'star';
+{ const g = NAV_GROUPS.find(x => x.k === 'reporting'); if (g) ['quality', 'close'].forEach(k => { if (!g.items.includes(k)) g.items.push(k); }); }
+['tech', 'sales', 'office'].forEach(r => { ROLE_DENY[r] = ROLE_DENY[r] || []; ['close', 'quality'].forEach(k => { if (!ROLE_DENY[r].includes(k)) ROLE_DENY[r].push(k); }); });
 hydrateIcons();
 boot();
 })();
