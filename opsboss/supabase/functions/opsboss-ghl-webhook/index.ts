@@ -1,5 +1,5 @@
 // Tasquill — recibe avisos de los workflows de HighLevel (acción "Webhook").
-// URL: /functions/v1/opsboss-ghl-webhook?key=<clave>&event=lead|appointment|reply|call|consent[&src=<fuente>][&division=solar|roofing|hvac]
+// URL: /functions/v1/opsboss-ghl-webhook?key=<clave>&event=lead|appointment|reply|call|consent|workflow[&src=<fuente>][&division=solar|roofing|hvac][&hook=<workflow id>]
 //   lead        → deduplica el contacto, identifica la fuente (web, Meta, formularios HVAC, calendario solar,
 //                 Last English Form 2026 v2…) con el mapeo de Settings, crea el lead, asigna responsable,
 //                 crea la primera tarea y avisa al equipo.
@@ -8,6 +8,9 @@
 //   reply       → registra la respuesta y crea una tarea para contestar.
 //   call        → registra la llamada (tarea si fue perdida).
 //   consent     → registra baja / alta por canal (sms, email, call) e idioma.
+//   workflow    → "Inbound webhook" de un workflow (&hook=<id>): busca o crea el contacto y lo inscribe.
+// Los avisos de respuesta, formulario, cita y webhook dejan un evento (coll "wfevents") para los workflows y piden
+// al motor (opsboss-workflows) que corra en el momento para esa empresa.
 // Cada aviso queda en el registro de ejecuciones (coll "runs"). Un aviso repetido (mismo contenido) no
 // duplica registros: se responde "duplicate". Con &retry=<runId> se reprocesa un aviso que falló.
 // La clave se valida contra opsboss_integrations (Tasquill → Settings → HighLevel).
@@ -91,10 +94,11 @@ Deno.serve(async (req) => {
 
   // Idempotencia: el mismo aviso (mismo evento + mismo contenido) solo se procesa una vez.
   const retry = url.searchParams.get('retry') ?? '';
-  const runId = retry || 'wh-' + (await sha(event + '|' + raw)).slice(0, 24);
+  const hook = (url.searchParams.get('hook') ?? '').slice(0, 64);
+  const runId = retry || 'wh-' + (await sha(event + (hook ? ':' + hook : '') + '|' + raw)).slice(0, 24);
   const [prev] = await rows('runs', `&id=eq.${encodeURIComponent(runId)}`);
   if (prev && prev.status !== 'error') return ok({ ok: true, duplicate: true, runId });
-  const run: Rec = { id: runId, kind: 'ghl.' + event, system: 'HighLevel', ts: now(), status: 'ok', detail: '', attempts: (prev?.attempts || 0) + 1, retry: { url: `?event=${event}${url.searchParams.get('src') ? '&src=' + url.searchParams.get('src') : ''}${url.searchParams.get('division') ? '&division=' + url.searchParams.get('division') : ''}`, payload: raw.slice(0, 12000) } };
+  const run: Rec = { id: runId, kind: 'ghl.' + event, system: 'HighLevel', ts: now(), status: 'ok', detail: '', attempts: (prev?.attempts || 0) + 1, retry: { url: `?event=${event}${url.searchParams.get('src') ? '&src=' + url.searchParams.get('src') : ''}${url.searchParams.get('division') ? '&division=' + url.searchParams.get('division') : ''}${hook ? '&hook=' + encodeURIComponent(hook) : ''}`, payload: raw.slice(0, 12000) } };
 
   const ghlId = String(pick(b, 'contact_id', 'contactId', 'contact.id', 'id'));
   const first = String(pick(b, 'first_name', 'firstName', 'contact.firstName'));
@@ -119,7 +123,16 @@ Deno.serve(async (req) => {
 
   const writes: W[] = [];
   const activity = (text: string) => { const id = uid(); writes.push({ coll: 'activity', id, data: { id, text, ts: now(), by: 'HighLevel' } }); };
-  const finish = async (body: Rec, status = 200) => { writes.push({ coll: 'runs', id: runId, data: run }); await upsert(writes); return ok({ ...body, runId }, status); };
+  let evN = 0;
+  const wfEvent = (type: string, kind: string, recId: string, extra: Rec = {}) => { const id = 'ev' + Date.now().toString(36) + uid().slice(0, 6); evN++; writes.push({ coll: 'wfevents', id, data: { id, type, kind, recId, extra, ts: now(), done: false, runId } }); };
+  const finish = async (body: Rec, status = 200) => {
+    writes.push({ coll: 'runs', id: runId, data: run }); await upsert(writes);
+    if (evN) { // workflows react right away instead of waiting for the 5-minute run
+      const kick = fetch(`${SB_URL}/functions/v1/opsboss-workflows`, { method: 'POST', headers: { Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ company: cid }), signal: AbortSignal.timeout(50000) }).catch(() => {});
+      const rt = (globalThis as Rec).EdgeRuntime; if (rt && rt.waitUntil) rt.waitUntil(kick); else await kick;
+    }
+    return ok({ ...body, runId }, status);
+  };
 
   try {
     const [settings] = await rows('settings', '&id=eq.main');
@@ -182,9 +195,11 @@ Deno.serve(async (req) => {
         writes.push({ coll: 'leads', id: recent.id, data: recent });
         activity(`HighLevel: ${c!.name} came in again (lead already open)`);
         run.status = 'duplicate'; run.detail = `Contact already has an open lead (${recent.title}); no new lead created.`;
+        wfEvent('form.submitted', 'lead', recent.id, { form: info.formName || m?.s?.label || info.source || '', source: m?.s?.key || '' });
         return await finish({ ok: true, duplicate: true, leadId: recent.id });
       }
       const lead = createLead(m);
+      wfEvent('form.submitted', 'lead', lead.id, { form: info.formName || m?.s?.label || info.source || '', source: m?.s?.key || '' });
       activity(`📥 New lead from ${lead.source}: ${c!.name}`);
       run.detail = `Lead created for ${c!.name} · source ${lead.source}${m ? ' (by ' + m.by + ')' : ' — UNMAPPED'}`;
       if (!m) run.status = 'warning';
@@ -204,7 +219,7 @@ Deno.serve(async (req) => {
         || appts.find((x: Rec) => !apptGhl && x.customerId === c!.id && x.calendarId === info.calendarId && x.status === 'booked');
       let lead = openLead(c!.id);
       if (!lead) lead = createLead(m, (m?.s?.pipeline || 'sales') === 'sales' ? 'visit' : 'mappt');
-      const isNew = !a;
+      const isNew = !a, prevSt = a ? a.status : '';
       if (!a) a = { id: uid(), ghlId: apptGhl, customerId: c!.id, leadId: lead.id, calendarId: info.calendarId, calendarName: info.calendarName, title: String(pick(b, 'customData.title', 'calendar.title') || `${info.calendarName || 'Appointment'} — ${c!.name}`), start, end, status, sourceKey: m?.s?.key || '', assignedTo: String(pick(b, 'customData.assignedTo', 'calendar.assignedTo', 'assignedUser')), history: [], createdAt: now() };
       const hist = (text: string) => { a!.history = [{ ts: now(), by: 'HighLevel', text }, ...(a!.history || [])].slice(0, 50); };
       if (isNew) hist(`Booked for ${start}`);
@@ -226,6 +241,7 @@ Deno.serve(async (req) => {
       else if (t) { if (status === 'cancelled') { t.done = true; t.doneAt = now(); t.notes = (t.notes || '') + ' · appointment cancelled'; } else { t.due = due; t.notes = `${a.title} · ${start}`; if (status === 'booked') t.done = false; } }
       if (t) writes.push({ coll: 'tasks', id: t.id, data: t });
       writes.push({ coll: 'appts', id: a.id, data: a });
+      if (status !== prevSt && ['booked', 'noshow', 'cancelled'].includes(status)) wfEvent('appointment.' + status, 'lead', lead.id, { calendar: info.calendarName || '', start, apptId: a.id });
       activity(isNew ? `📅 Appointment booked: ${c!.name} — ${start}` : `📅 Appointment updated: ${c!.name} — ${a.history[0]?.text || status}`);
       run.detail = `${isNew ? 'Booked' : 'Updated'} appointment for ${c!.name} (${status})`;
       return await finish({ ok: true, apptId: a.id, leadId: lead.id });
@@ -249,6 +265,7 @@ Deno.serve(async (req) => {
       const callStatus = low(pick(b, 'call.status', 'customData.callStatus', 'status'));
       const missed = event === 'call' && /miss|no.?answer|voicemail|busy|fail/.test(callStatus);
       if (event === 'reply' && c && /^\s*(stop|unsubscribe|cancel|end|quit)\s*$/i.test(msgBody)) { c.consent = { ...(c.consent || {}), sms: false }; c.consentLog = [{ ts: now(), by: 'HighLevel', text: 'SMS opt-out (STOP)' }, ...(c.consentLog || [])]; touch(); }
+      if (event === 'reply' && c) wfEvent('customer.replied', 'customer', c.id, { channel: /mail/i.test(String(pick(b, 'message.type', 'messageType', 'customData.channel', 'type'))) ? 'email' : 'sms', text: msgBody.slice(0, 300) });
       activity(event === 'reply' ? `💬 ${who} replied: ${msgBody.slice(0, 200)}` : `📞 Call with ${who}${callStatus ? ' — ' + callStatus : ''}`);
       if (event === 'reply' || missed) {
         const id = uid();
@@ -257,6 +274,17 @@ Deno.serve(async (req) => {
       if (c && ghlId && !c.ghlId) { c.ghlId = ghlId; touch(); }
       run.detail = `${event} from ${who}`;
       return await finish({ ok: true });
+    }
+    if (event === 'workflow') {
+      const [wf] = hook ? await rows('workflows', `&id=eq.${encodeURIComponent(hook)}`) : [];
+      if (!wf || wf.trigger?.type !== 'webhook.inbound') { run.status = 'error'; run.detail = 'No workflow with an inbound-webhook trigger for hook ' + hook; return await finish({ error: 'unknown_hook' }, 404); }
+      if (!c && !phone && !email) { run.status = 'error'; run.detail = 'Payload needs a phone or email'; return await finish({ error: 'no_contact' }, 400); }
+      const isNewC = ensureCustomer(String(pick(b, 'customData.source', 'source') || 'Webhook'));
+      const data: Rec = {}; for (const [k, v] of Object.entries(b).slice(0, 40)) if (v == null || typeof v !== 'object') data[k] = String(v ?? '').slice(0, 300);
+      wfEvent('webhook.inbound', 'customer', c!.id, { hook, data });
+      activity(`🔗 Webhook → workflow “${wf.name}”: ${c!.name}${isNewC ? ' (new contact)' : ''}`);
+      run.kind = 'webhook.inbound'; run.system = 'Webhook'; run.detail = `${c!.name} → workflow “${wf.name}”`;
+      return await finish({ ok: true, customerId: c!.id });
     }
     run.status = 'error'; run.detail = 'Unknown event ' + event;
     return await finish({ error: 'unknown_event' }, 400);

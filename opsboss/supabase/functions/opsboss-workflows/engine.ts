@@ -2,6 +2,7 @@
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const GHL = 'https://services.leadconnectorhq.com';
+const RESEND = Deno.env.get('RESEND_API_KEY') ?? '';
 const DAY = 864e5;
 const H = { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json' };
 export class NeedsApp extends Error {}
@@ -36,7 +37,7 @@ const startOfDay = (ymd: string, tz: string) => { const [y, m, d] = ymd.split('-
 /* ─── One company run ─── */
 export class Engine {
   cid: string; tz = 'America/New_York'; now = new Date();
-  db: Record<string, Rec[]> = {}; settings: Rec = {}; dirty = new Map<string, Rec>(); ghl: Rec = {};
+  db: Record<string, Rec[]> = {}; events: Rec[] = []; settings: Rec = {}; dirty = new Map<string, Rec>(); ghl: Rec = {};
   depth = 0; stats = { enrolled: 0, resumed: 0, actions: 0, sent: 0, deferred: 0, errors: 0 };
   constructor(cid: string) { this.cid = cid; }
 
@@ -50,6 +51,7 @@ export class Engine {
     for (const c of colls) this.db[c] = [];
     for (const r of rows) { if (r.coll === 'settings') { if (r.id === 'main') this.settings = r.data || {}; continue; } (this.db[r.coll] = this.db[r.coll] || []).push(r.data); }
     if (this.settings.tz) this.tz = this.settings.tz;
+    this.events = (await rest(`opsboss_records?company_id=eq.${this.cid}&coll=eq.wfevents&data->>done=eq.false&select=data&order=id&limit=500`).catch(() => [])).map((r: Rec) => r.data);
     const [g] = await rest(`opsboss_integrations?company_id=eq.${this.cid}&key=eq.ghl&select=value`).catch(() => []);
     this.ghl = g?.value || {};
   }
@@ -135,7 +137,12 @@ export class Engine {
   }
   groupsOk = (groups: Rec[][], kind: string, r: Rec) => !groups || !groups.length || groups.some(g => !g.length || g.every(c => this.cond(kind, r, c)));
   matches(wf: Rec, kind: string, rec: Rec, extra: Rec) {
-    const t = wf.trigger, k = wf.cond || {}, info = this.info(kind, rec);
+    const t = wf.trigger, k = wf.cond || {}, info = this.info(kind, rec), low = (x: unknown) => String(x || '').trim().toLowerCase();
+    if (t.type === 'customer.replied' && t.channel && t.channel !== 'any' && low(extra.channel) !== t.channel) return false;
+    if (t.type === 'form.submitted' && t.form && !low(extra.form).includes(low(t.form))) return false;
+    if (/^appointment\./.test(t.type) && t.calendar && !low(extra.calendar).includes(low(t.calendar))) return false;
+    if (t.type === 'customer.tag' && t.tag && low(extra.tag) !== low(t.tag)) return false;
+    if (t.type === 'webhook.inbound' && extra.hook !== wf.id) return false;
     if (t.stage && t.stage !== 'any' && extra.to !== t.stage) return false;
     if (t.status && t.status !== 'any' && extra.to !== t.status) return false;
     if (k.division && k.division !== 'any' && info.division !== k.division) return false;
@@ -151,6 +158,8 @@ export class Engine {
   next(steps: Rec[], path: any[]): any[] | null { const L = this.lists(steps, path), d = L.length - 1, idx = path[path.length - 1] + 1; if (idx < L[d].length) return [...path.slice(0, -1), idx]; if (d === 0) return null; return this.next(steps, path.slice(0, -2)); }
   enter(steps: Rec[], path: any[], key: string) { const st = this.stepAt(steps, path); return st.branch && (st.branch[key] || []).length ? [...path, key, 0] : this.next(steps, path); }
   delayUntil(dl: Rec) {
+    if (dl.mode === 'until') { const [y, m, d] = String(dl.date || ymdTz(new Date(), this.tz)).split('-').map(Number), [h, mi] = String(dl.time || '09:00').split(':').map(Number); return y && m && d ? zoned(y, m, d, h || 0, mi || 0, this.tz) : new Date(); }
+    if (dl.mode === 'hours') return this.nextOpen() || new Date();
     const ms = ({ minutes: 6e4, hours: 36e5, days: DAY, weeks: 7 * DAY } as Rec)[dl.unit || 'days'] || DAY;
     let t = new Date(Date.now() + num(dl.amount) * ms);
     const hasWd = dl.weekday !== undefined && dl.weekday !== '';
@@ -158,7 +167,7 @@ export class Engine {
     if (dl.time) { const [h, m] = String(dl.time).split(':').map(Number); const p = parts(t, this.tz); const t2 = zoned(p.y, p.m, p.d, h || 0, m || 0, this.tz); t = t2 < t && !hasWd ? addDaysTz(t2, 1, this.tz) : t2; }
     return t;
   }
-  delayText(dl: Rec) { return `Wait ${num(dl.amount)} ${dl.unit || 'days'}${dl.weekday !== undefined && dl.weekday !== '' ? ', then until the next ' + ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][+dl.weekday] : ''}${dl.time ? ' at ' + dl.time : ''}`; }
+  delayText(dl: Rec) { if (dl.mode === 'until') return `Wait until ${dl.date || '?'} at ${dl.time || '09:00'}`; if (dl.mode === 'hours') return 'Wait until business hours'; return `Wait ${num(dl.amount)} ${dl.unit || 'days'}${dl.weekday !== undefined && dl.weekday !== '' ? ', then until the next ' + ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][+dl.weekday] : ''}${dl.time ? ' at ' + dl.time : ''}`; }
   // Business hours (Settings → Workflows): messages wait for the next open window.
   hours() { const h = this.settings.wfHours || {}; return { from: h.from || '08:00', to: h.to || '20:00', days: Array.isArray(h.days) && h.days.length ? h.days.map(Number) : [1, 2, 3, 4, 5, 6] }; }
   nextOpen(from = new Date()) {
@@ -174,8 +183,10 @@ export class Engine {
   enLog(en: Rec, text: string) { (en.log = en.log || []).push({ ts: iso(new Date()), text }); if (en.log.length > 60) en.log = en.log.slice(-60); en.updatedAt = iso(new Date()); }
   actionText(a: Rec) {
     const T: Rec = { task: `Task: "${a.title || ''}"`, message: `${a.channel === 'email' ? 'Email' : 'SMS'}: "${String(a.body || '').slice(0, 70)}"`, move_lead: `Move lead to ${a.stage}`, invoice_job: 'Create invoice from job', assign_tech: 'Assign technician', tag: `Tag customer “${a.tag}”`, note: 'Note in activity', notify: `Notify: ${a.text || ''}`, set_field: `Set ${a.field} = ${a.value}`, rotate_owner: 'Rotate owner', create_lead: 'Create deal', webhook: `Webhook ${a.url || ''}` };
+    Object.assign(T, { untag: `Remove tag “${a.tag || ''}”`, wf_add: `Add to workflow “${(this.db.workflows.find(w => w.id === a.wf) || {}).name || '—'}”`, wf_remove: a.wf === 'all' ? 'Remove from every other workflow' : 'Remove from workflow', notify_team: `${a.channel === 'sms' ? 'Internal SMS' : 'Internal email'} to ${(this.tech(a.to) || {}).name || '—'}` });
     return T[a.type] || a.type;
   }
+  kindOf(type: string) { return String(type || '').startsWith('criteria.') ? type.slice(9) : ({ 'lead.created': 'lead', 'lead.stage': 'lead', 'form.submitted': 'lead', 'appointment.booked': 'lead', 'appointment.noshow': 'lead', 'appointment.cancelled': 'lead', 'estimate.sent': 'estimate', 'estimate.approved': 'estimate', 'estimate.declined': 'estimate', 'job.created': 'job', 'job.status': 'job', 'invoice.sent': 'invoice', 'payment.received': 'invoice', 'invoice.paid': 'invoice', 'time.estimate_no_reply': 'estimate', 'time.lead_stale': 'lead', 'time.invoice_overdue': 'invoice', 'time.job_completed_ago': 'job', 'time.plan_visit_due': 'plan' } as Rec)[type] || 'customer'; }
 
   enroll(wf: Rec, kind: string, rec: Rec) {
     const E = this.db.enrollments;
@@ -207,9 +218,15 @@ export class Engine {
         if (!st) { en.status = 'done'; en.path = null; this.enLog(en, 'Completed'); return; }
         const pk = en.path.join('.');
         if (st.type === 'delay') {
-          if (en.waitKey !== pk) { en.waitKey = pk; en.waitUntil = iso(this.delayUntil(st.delay || {})); en.status = 'waiting'; this.enLog(en, `${this.delayText(st.delay || {})} → ${new Date(en.waitUntil).toLocaleString('en-US', { timeZone: this.tz })}`); return; }
+          if (en.waitKey !== pk) { en.waitKey = pk; en.waitUntil = iso(this.delayUntil(st.delay || {})); en.status = 'waiting'; this.enLog(en, `${this.delayText(st.delay || {})} → ${new Date(en.waitUntil).toLocaleString('en-US', { timeZone: this.tz })}`); if (Date.now() < new Date(en.waitUntil).getTime()) return; }
           if (Date.now() < new Date(en.waitUntil).getTime()) { en.status = 'waiting'; return; }
           en.waitKey = null; en.waitUntil = null; en.status = 'active'; en.path = this.next(steps, en.path); continue;
+        }
+        if (st.type === 'wait_reply') {
+          const rk = pk + '#r';
+          if (en.waitKey !== rk) { en.waitKey = rk; en.waitUntil = iso(this.delayUntil(st.wait || { amount: 1, unit: 'days' })); en.replyAfter = iso(new Date()); en.replied = false; en.status = 'waiting'; this.enLog(en, `Waiting for the customer to reply (until ${new Date(en.waitUntil).toLocaleString('en-US', { timeZone: this.tz })})`); return; }
+          if (!en.replied && Date.now() < new Date(en.waitUntil).getTime()) { en.status = 'waiting'; return; }
+          const yes = !!en.replied; en.waitKey = null; en.waitUntil = null; en.replied = false; en.status = 'active'; this.enLog(en, yes ? '💬 Customer replied → YES' : '⌛ No reply in time → NO'); en.path = this.enter(steps, en.path, yes ? 'yes' : 'no'); continue;
         }
         if (st.type === 'branch') { const yes = this.groupsOk((st.branch || {}).groups, en.kind, rec); this.enLog(en, `If/then “${st.branch.label || 'branch'}” → ${yes ? 'YES' : 'NO'}`); en.path = this.enter(steps, en.path, yes ? 'yes' : 'no'); continue; }
         const a = st.action || {};
@@ -220,6 +237,7 @@ export class Engine {
         if (en.waitKey === pk + '#h') { en.waitKey = null; en.waitUntil = null; }
         try { this.action(a, wf, en.kind, rec); this.stats.actions++; this.enLog(en, '✓ ' + this.actionText(a)); }
         catch (e) { if (e instanceof NeedsApp) throw e; this.stats.errors++; this.enLog(en, '✕ ' + this.actionText(a) + ': ' + (e as Error).message); }
+        if (en.status === 'unenrolled') return;
         en.status = 'active'; en.path = this.next(steps, en.path);
       }
       this.enLog(en, 'Stopped: too many steps in one run');
@@ -242,7 +260,20 @@ export class Engine {
       }
       case 'invoice_job': if (kind === 'job' && !rec.invoiceId) throw new NeedsApp('create invoice from job'); return;
       case 'assign_tech': if (kind === 'job' && a.tech && !(rec.techIds || []).includes(a.tech)) { rec.techIds = [...(rec.techIds || []), a.tech]; touch('job', rec); } return;
-      case 'tag': if (a.tag && c.id) { c.tags = c.tags || []; if (!c.tags.includes(a.tag)) { c.tags.push(a.tag); this.mark('customers', c); } } return;
+      case 'tag': if (a.tag && c.id) { c.tags = c.tags || []; if (!c.tags.includes(a.tag)) { c.tags.push(a.tag); this.mark('customers', c); this.emit('customer.tag', 'customer', c, { tag: a.tag }); } } return;
+      case 'untag': if (a.tag && c.id && (c.tags || []).length) { const t0 = String(a.tag).trim().toLowerCase(), n0 = c.tags.length; c.tags = c.tags.filter((x: string) => String(x).toLowerCase() !== t0); if (c.tags.length !== n0) this.mark('customers', c); } return;
+      case 'wf_add': {
+        const w = this.db.workflows.find(x => x.id === a.wf); if (!w || w.id === wf.id) throw new Error('pick another workflow'); if (!w.active) throw new Error('that workflow is off');
+        const k2 = this.kindOf(w.trigger?.type), r2 = k2 === kind ? rec : k2 === 'customer' ? c : null;
+        if (!r2 || !r2.id) throw new Error(`that workflow works on ${k2} records`);
+        this.enroll(w, k2, r2); return;
+      }
+      case 'wf_remove': {
+        const ids = new Set([rec.id, c.id].filter(Boolean));
+        for (const e of this.db.enrollments) if (ids.has(e.recId) && ['active', 'waiting'].includes(e.status) && (a.wf === 'all' ? e.wfId !== wf.id : e.wfId === (a.wf || wf.id))) { e.status = 'unenrolled'; e.path = null; this.enLog(e, `Removed by workflow “${wf.name}”`); this.mark('enrollments', e); }
+        return;
+      }
+      case 'notify_team': return this.notifyTeam(a, wf, kind, rec, c, link, due);
       case 'note': this.add('activity', { id: uid(), text: this.fill(a.text, kind, rec), ts: iso(now), by: 'Workflow engine' }); return;
       case 'notify': {
         const text = this.fill(a.text, kind, rec);
@@ -257,7 +288,7 @@ export class Engine {
         if (f === 'next' || f === 'nextDue') v = due(num(a.value));
         if (f === 'value') v = num(a.value);
         if (f === 'stage' && kind === 'lead') { if (rec.stage !== v) { rec.stage = v; rec.stageAt = iso(now); this.mark('leads', rec); this.emit('lead.stage', 'lead', rec, { to: v }); } return; }
-        if (f === 'tag') { target.tags = target.tags || []; if (!target.tags.includes(v)) target.tags.push(v); }
+        if (f === 'tag') { target.tags = target.tags || []; if (!target.tags.includes(v)) { target.tags.push(v); if (target === c) this.emit('customer.tag', 'customer', c, { tag: v }); } }
         else { target[f] = v; if (kind === 'job' && target === rec) (rec.history = rec.history || []).push({ ts: iso(now), text: `Workflow “${wf.name}” set ${f} = ${v}`, by: 'Workflow engine' }); }
         if (target === c) this.mark('customers', c); else touch(kind, rec);
         return;
@@ -297,11 +328,28 @@ export class Engine {
       .then(() => { t.done = true; t.doneAt = iso(new Date()); t.sentVia = 'highlevel'; this.mark('tasks', t); this.stats.sent++; this.runLog('wf.message', `${wf.name}: ${ch.toUpperCase()} to ${c.name}`, { system: 'HighLevel' }); })
       .catch(e => { this.stats.errors++; this.runLog('wf.message', `${wf.name}: ${ch.toUpperCase()} to ${c.name} · ${e.message}`, { system: 'HighLevel', status: 'error', retry: { taskId: t.id } }); }));
   }
+  notifyTeam(a: Rec, wf: Rec, kind: string, rec: Rec, c: Rec, link: Rec, due: (d: number) => string) {
+    const t = this.tech(a.to); if (!t) throw new Error('pick a team member');
+    const body = this.fill(a.body || '', kind, rec), subject = this.fill(a.subject || `Tasquill: ${wf.name}`, kind, rec), ch = a.channel === 'sms' ? 'sms' : 'email';
+    this.add('tasks', { id: uid(), title: `📣 ${body.slice(0, 90)}`, notes: body, due: due(0), assignee: t.id, done: false, customerId: c.id || '', link, wf: wf.name, createdAt: iso(new Date()) });
+    if (!this.settings.outboundLive) { this.runLog('wf.notify', `${wf.name}: internal ${ch === 'sms' ? 'SMS' : 'email'} to ${t.name} not sent (test mode)`, { status: 'test' }); return; }
+    if (ch === 'sms') {
+      if (!(this.ghl.token && this.ghl.locationId) || !t.phone) { this.runLog('wf.notify', `${wf.name}: internal SMS to ${t.name} — ${t.phone ? 'HighLevel not connected' : 'no phone on file'}`, { status: 'error' }); return; }
+      this.pending.push(this.ghlSend(t, 'SMS', body, subject, 'techs').then(() => { this.stats.sent++; this.runLog('wf.notify', `${wf.name}: internal SMS to ${t.name}`, { system: 'HighLevel' }); }).catch(e => { this.stats.errors++; this.runLog('wf.notify', `${wf.name}: internal SMS to ${t.name} · ${e.message}`, { status: 'error' }); }));
+      return;
+    }
+    const to = String(t.email || '').trim(); if (!RESEND || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) { this.runLog('wf.notify', `${wf.name}: internal email to ${t.name} — ${RESEND ? 'no email on file' : 'email not configured'}`, { status: 'error' }); return; }
+    const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1b2430">${esc(body).replace(/\n/g, '<br>')}<p style="color:#5a6672;font-size:12px;margin-top:18px">Sent by the Tasquill workflow “${esc(wf.name)}” · ${esc(this.recLabel(kind, rec))}</p></div>`;
+    this.pending.push(fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: `${String(this.settings.company || 'Tasquill').replace(/[<>"]/g, '').slice(0, 60)} <team@tasquill.com>`, to: [to], subject: subject.slice(0, 200), html, text: body }), signal: AbortSignal.timeout(10000) })
+      .then(r => { if (!r.ok) throw new Error(`Resend ${r.status}`); this.stats.sent++; this.runLog('wf.notify', `${wf.name}: internal email to ${t.name}`, { system: 'Email' }); })
+      .catch(e => { this.stats.errors++; this.runLog('wf.notify', `${wf.name}: internal email to ${t.name} · ${e.message}`, { status: 'error' }); }));
+  }
   async ghlCall(path: string, init: RequestInit = {}) {
     const r = await fetch(`${GHL}${path}`, { ...init, headers: { Authorization: `Bearer ${this.ghl.token}`, Version: '2021-07-28', Accept: 'application/json', 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10000) });
     const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b?.message || `HighLevel ${r.status}`); return b;
   }
-  async ghlSend(c: Rec, type: string, text: string, subject: string) {
+  async ghlSend(c: Rec, type: string, text: string, subject: string, coll = 'customers') {
     const L = this.ghl.locationId;
     if (!c.ghlId) {
       const d10 = String(c.phone || '').replace(/\D/g, ''), phone = d10.length === 10 ? '+1' + d10 : d10.length === 11 && d10[0] === '1' ? '+' + d10 : d10 ? '+' + d10 : '', email = String(c.email || '').trim().toLowerCase();
@@ -312,7 +360,7 @@ export class Engine {
         const d = await this.ghlCall('/contacts/', { method: 'POST', body: JSON.stringify({ locationId: L, firstName, lastName: rest.join(' '), name: c.name, phone: phone || undefined, email: email || undefined, address1: c.address || undefined, city: c.city || undefined, postalCode: c.zip || undefined, source: 'OpsBoss' }) });
         c.ghlId = d.contact?.id;
       }
-      this.mark('customers', c);
+      this.mark(coll, c);
     }
     const body: Rec = { type, contactId: c.ghlId };
     if (type === 'SMS') body.message = text.slice(0, 1600);
@@ -322,7 +370,7 @@ export class Engine {
 
   /* Triggers checked every run */
   timers() {
-    const now = Date.now(), KIND: Rec = { 'time.estimate_no_reply': 'estimate', 'time.lead_stale': 'lead', 'time.invoice_overdue': 'invoice', 'time.job_completed_ago': 'job', 'time.plan_visit_due': 'plan' };
+    const now = Date.now(); const KIND: Rec = { 'time.estimate_no_reply': 'estimate', 'time.lead_stale': 'lead', 'time.invoice_overdue': 'invoice', 'time.job_completed_ago': 'job', 'time.plan_visit_due': 'plan', 'time.contact_date': 'customer' };
     const todo: [Rec, string, Rec, string, string?][] = [];
     for (const wf of this.db.workflows) {
       const type = wf.trigger?.type; if (!wf.active || !KIND[type]) continue;
@@ -332,6 +380,7 @@ export class Engine {
       if (type === 'time.lead_stale') cands = this.db.leads.filter(l => !['won', 'lost', 'notint'].includes(l.stage)).map(l => [l, new Date(l.stageAt || l.createdAt).getTime() + days, l.stage]);
       if (type === 'time.invoice_overdue') cands = this.db.invoices.filter(i => this.invStatus(i) === 'overdue' && !i.disputed).map(i => [i, local(i.due) + days, i.due]);
       if (type === 'time.job_completed_ago') cands = this.db.jobs.filter(j => j.status === 'completed').map(j => [j, new Date(j.completedAt || j.start || j.createdAt).getTime() + days, 'x']);
+      if (type === 'time.contact_date') cands = this.contactDates(wf, local);
       if (type === 'time.plan_visit_due') cands = this.db.plans.filter(p => p.status === 'active' && p.nextVisit).map(p => [p, local(p.nextVisit) - days, p.nextVisit]);
       for (const [rec, at, ver] of cands) {
         if (at > now || at < since) continue;
@@ -341,6 +390,38 @@ export class Engine {
       }
     }
     return todo;
+  }
+  contactDates(wf: Rec, local: (d: string) => number) {
+    const t = wf.trigger || {}, days = (t.when === 'on' || !t.when ? 0 : num(t.days)) * (t.when === 'before' ? -1 : 1), out: [Rec, number, string][] = [], Y = parts(new Date(), this.tz).y;
+    for (const c of this.db.customers) {
+      const src = t.field === 'since' ? String(c.createdAt || '').slice(0, 10) : String(c.birthday || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(src)) continue;
+      for (const y of [Y - 1, Y, Y + 1]) {
+        if (t.field === 'since' && y <= +src.slice(0, 4)) continue;
+        const md = src.slice(5) === '02-29' ? '02-28' : src.slice(5);
+        out.push([c, local(`${y}-${md}`) + days * DAY, String(y)]);
+      }
+    }
+    return out.filter(([, at]) => at >= Date.now() - 3 * DAY);
+  }
+  // Events written by webhooks (customer replied, form submitted, appointments, inbound webhook).
+  async processEvents() {
+    for (const ev of this.events) {
+      if (!(await this.lock(`wfev:${ev.id}`))) continue;
+      try {
+        const rec = this.recOf(ev.kind, ev.recId);
+        if (rec) {
+          if (ev.type === 'customer.replied') {
+            for (const en of this.db.enrollments.filter(e => e.status === 'waiting' && String(e.waitKey || '').endsWith('#r') && (!e.replyAfter || e.replyAfter <= ev.ts))) {
+              const r2 = this.recOf(en.kind, en.recId); if (!r2 || (this.info(en.kind, r2).c || {}).id !== rec.id) continue;
+              en.replied = true; this.stats.resumed++; this.advance(en);
+            }
+          }
+          this.emit(ev.type, ev.kind, rec, ev.extra || {});
+        }
+      } catch (e) { this.stats.errors++; ev.error = (e as Error).message; }
+      ev.done = true; ev.doneAt = iso(new Date()); this.mark('wfevents', ev);
+    }
   }
   criteria() {
     const todo: [Rec, string, Rec, string][] = [], KIND: Rec = { 'criteria.lead': 'lead', 'criteria.job': 'job', 'criteria.estimate': 'estimate', 'criteria.invoice': 'invoice', 'criteria.customer': 'customer' };
@@ -375,12 +456,14 @@ export class Engine {
 
   async run() {
     await this.load();
-    if (!this.db.workflows.some(w => w.active)) return { skipped: 'no active workflows' };
+    if (!this.db.workflows.some(w => w.active)) { for (const ev of this.events) { ev.done = true; ev.doneAt = iso(new Date()); this.mark('wfevents', ev); } if (this.events.length) await this.flush(); return { skipped: 'no active workflows' }; }
     // 1) Resume enrollments whose wait is over (same lock key as the app, so they never run twice).
     for (const en of this.db.enrollments.filter(e => e.status === 'waiting' && e.waitUntil && new Date(e.waitUntil).getTime() <= Date.now())) {
       if (!(await this.lock(`enr:${en.id}:${en.waitKey}:${en.waitUntil}`))) continue;
       this.stats.resumed++; this.advance(en);
     }
+    // 1b) Events from webhooks (replies resume "wait for a reply" steps, then their own triggers run).
+    await this.processEvents();
     // 2) New enrollments from time, criteria and "created outside the app" triggers.
     for (const [wf, kind, rec, lockKey, mark] of [...this.timers(), ...this.criteria(), ...this.created()] as [Rec, string, Rec, string, string?][]) {
       if (!(await this.lock(lockKey))) continue;
@@ -389,6 +472,7 @@ export class Engine {
     }
     await Promise.allSettled(this.pending);
     const written = await this.flush();
+    await rest(`opsboss_records?company_id=eq.${this.cid}&coll=eq.wfevents&data->>done=eq.true&data->>ts=lt.${iso(new Date(Date.now() - 7 * DAY))}`, { method: 'DELETE' }).catch(() => {});
     return { ...this.stats, written };
   }
 }

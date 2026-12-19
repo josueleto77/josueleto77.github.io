@@ -762,6 +762,7 @@ function customerModal(c) {
       { k: 'email', label: 'Email', type: 'email', value: c.email }, { k: 'source', label: 'Lead source', type: 'select', options: SOURCES, value: srcEN(c.source) },
       { k: 'address', label: 'Address', value: c.address, full: true }, { k: 'city', label: 'City', value: c.city }, { k: 'zip', label: 'ZIP code', value: c.zip },
       { k: 'lang', label: 'Language', type: 'select', options: [['', '—'], ['en', 'English'], ['es', 'Spanish'], ['pt', 'Portuguese'], ['other', 'Other']], value: c.lang || '' }, { k: 'commPref', label: 'Preferred contact', type: 'select', options: [['', '—'], ['call', 'Phone call'], ['sms', 'Text'], ['email', 'Email'], ['whatsapp', 'WhatsApp']], value: c.commPref || '' },
+      { k: 'birthday', label: 'Birthday', type: 'date', value: c.birthday || '' },
       { k: 'utility', label: 'Electric utility', type: 'select', options: [['', '—'], 'National Grid', 'Eversource', 'Unitil', 'Municipal (light plant)', 'Other'], value: c.utility || '' }, { k: 'gasUtility', label: 'Gas utility', value: c.gasUtility || '' },
       { k: 'notes', label: 'Notes', type: 'textarea', full: true, value: c.notes },
     ],
@@ -1943,6 +1944,7 @@ function wfTimers() {
     if (wf.trigger.type === 'time.lead_stale') cands = db.leads.filter(l => !CLOSED.includes(l.stage)).map(l => [l, new Date(l.stageAt || l.createdAt).getTime() + days, l.stage]);
     if (wf.trigger.type === 'time.invoice_overdue') cands = db.invoices.filter(i => invStatus(i) === 'overdue' && !i.disputed).map(i => [i, parseLocal(i.due).getTime() + days, i.due]);
     if (wf.trigger.type === 'time.job_completed_ago') cands = db.jobs.filter(j => j.status === 'completed').map(j => [j, new Date(j.completedAt || j.start || j.createdAt).getTime() + days, 'x']);
+    if (wf.trigger.type === 'time.contact_date') cands = wfContactDates(wf, db.customers, d => parseLocal(d).getTime());
     if (wf.trigger.type === 'time.plan_visit_due') cands = db.plans.filter(p => p.status === 'active').map(p => [p, parseLocal(p.nextVisit).getTime() - days, p.nextVisit]);
     for (const [rec, at, ver] of cands) {
       if (at > now || at < since) continue;
@@ -1966,7 +1968,7 @@ function invoiceFromJob(j) {
 }
 const wfTriggerText = t => { const T = WF_TRIGGERS[t.type]; if (!T) return t.type; let s = T.label.replace('N days', `${num(t.days)} day${num(t.days) === 1 ? '' : 's'}`); if (t.stage && t.stage !== 'any') s += ` → ${stageName(t.stage)}`; if (t.status && t.status !== 'any') s += ` → ${JOB_ST[t.status]?.[0]}`; return s; };
 const wfCondText = k => { const p = []; if (k.division && k.division !== 'any') p.push('Division ' + DIV[k.division].name); if (num(k.minValue)) p.push('Amount ≥ ' + money(k.minValue)); if (k.source && k.source !== 'any') p.push('Source ' + srcEN(k.source)); return p.join(' · ') || 'Always'; };
-const wfActionText = a => a.type === 'task' ? `Task: "${a.title}"${num(a.days) ? ` (due in ${a.days} d)` : ''}` : a.type === 'message' ? `${a.channel === 'email' ? 'Email' : 'SMS'}: "${String(a.body || '').slice(0, 70)}${String(a.body || '').length > 70 ? '…' : ''}"` : a.type === 'move_lead' ? `Move lead to ${stageName(a.stage) || '—'}` : a.type === 'assign_tech' ? `Assign to ${tech(a.tech)?.name || '—'}` : a.type === 'tag' ? `Tag "${a.tag}"` : a.type === 'note' || a.type === 'notify' ? `${WF_ACTIONS[a.type]}: "${a.text}"` : a.type === 'set_field' ? `Set ${a.field || 'field'} = ${a.field === 'lead.stage' ? stageName(a.value) : a.value ?? ''}` : a.type === 'rotate_owner' ? `Rotate owner between ${(a.people || []).map(id => (tech(id) || {}).name).filter(Boolean).join(', ') || '(pick people)'}` : a.type === 'create_lead' ? `Create deal in ${(PIPELINES[a.pipeline] || {}).name || 'pipeline'}: "${a.title || ''}"` : a.type === 'webhook' ? `Webhook → ${a.url || '(no URL)'}` : WF_ACTIONS[a.type] || a.type;
+const wfActionText = a => WF_ACT_TEXT3[a.type] ? WF_ACT_TEXT3[a.type](a) : a.type === 'task' ? `Task: "${a.title}"${num(a.days) ? ` (due in ${a.days} d)` : ''}` : a.type === 'message' ? `${a.channel === 'email' ? 'Email' : 'SMS'}: "${String(a.body || '').slice(0, 70)}${String(a.body || '').length > 70 ? '…' : ''}"` : a.type === 'move_lead' ? `Move lead to ${stageName(a.stage) || '—'}` : a.type === 'assign_tech' ? `Assign to ${tech(a.tech)?.name || '—'}` : a.type === 'tag' ? `Tag "${a.tag}"` : a.type === 'note' || a.type === 'notify' ? `${WF_ACTIONS[a.type]}: "${a.text}"` : a.type === 'set_field' ? `Set ${a.field || 'field'} = ${a.field === 'lead.stage' ? stageName(a.value) : a.value ?? ''}` : a.type === 'rotate_owner' ? `Rotate owner between ${(a.people || []).map(id => (tech(id) || {}).name).filter(Boolean).join(', ') || '(pick people)'}` : a.type === 'create_lead' ? `Create deal in ${(PIPELINES[a.pipeline] || {}).name || 'pipeline'}: "${a.title || ''}"` : a.type === 'webhook' ? `Webhook → ${a.url || '(no URL)'}` : WF_ACTIONS[a.type] || a.type;
 
 ROUTES.workflows = () => {
   const list = db.workflows || [];
@@ -3041,7 +3043,7 @@ function p3SettingsCards() {
       ${wh(x.key) ? `<label class="f full">Webhook URL for this source (HighLevel workflow → Webhook, POST)<input class="inp" readonly onclick="this.select()" value="${esc(wh(x.key))}"></label>` : ''}
     </div></details>`).join('')}
     ${canAdmin() ? '<button class="btn sm mt" data-act="leadSrcAdd">＋ Source</button>' : ''}
-    ${cloud.ghl && cloud.ghl.webhookKey ? `<details class="mt"><summary class="b small">Appointment & consent webhooks</summary><label class="f mt">Appointment booked / rescheduled / cancelled (trigger: Appointment Status)<input class="inp" readonly onclick="this.select()" value="${esc(CFG.url + '/functions/v1/opsboss-ghl-webhook?event=appointment&src=solar_cal&key=' + cloud.ghl.webhookKey)}"></label><label class="f mt">Unsubscribe / DND (add &channel=sms|email|call|all and &value=off or on)<input class="inp" readonly onclick="this.select()" value="${esc(CFG.url + '/functions/v1/opsboss-ghl-webhook?event=consent&channel=all&value=off&key=' + cloud.ghl.webhookKey)}"></label><p class="small muted">Recommended Custom Data in the webhook action: <code>formId</code>, <code>formName</code>, <code>calendarId</code>, <code>calendarName</code>, <code>appointmentId</code>, <code>startTime</code>, <code>endTime</code>, <code>status</code>, <code>language</code>, <code>service</code>. Repeated deliveries are ignored, so HighLevel retries never duplicate leads.</p></details>` : ''}
+    ${cloud.ghl && cloud.ghl.webhookKey ? `<details class="mt"><summary class="b small">Appointment, reply & consent webhooks</summary><label class="f mt">Appointment booked / rescheduled / cancelled (trigger: Appointment Status)<input class="inp" readonly onclick="this.select()" value="${esc(CFG.url + '/functions/v1/opsboss-ghl-webhook?event=appointment&src=solar_cal&key=' + cloud.ghl.webhookKey)}"></label><label class="f mt">Customer replied (trigger: Customer Replied — powers “Customer replies” and “Wait for a reply” in Workflows)<input class="inp" readonly onclick="this.select()" value="${esc(CFG.url + '/functions/v1/opsboss-ghl-webhook?event=reply&key=' + cloud.ghl.webhookKey)}"></label><label class="f mt">Unsubscribe / DND (add &channel=sms|email|call|all and &value=off or on)<input class="inp" readonly onclick="this.select()" value="${esc(CFG.url + '/functions/v1/opsboss-ghl-webhook?event=consent&channel=all&value=off&key=' + cloud.ghl.webhookKey)}"></label><p class="small muted">Recommended Custom Data in the webhook action: <code>formId</code>, <code>formName</code>, <code>calendarId</code>, <code>calendarName</code>, <code>appointmentId</code>, <code>startTime</code>, <code>endTime</code>, <code>status</code>, <code>language</code>, <code>service</code>. Repeated deliveries are ignored, so HighLevel retries never duplicate leads.</p></details>` : ''}
     <label class="f mt">Default owner for new leads<select class="inp" data-act-input="setting" data-k="leadOwnerDefault" ${dis}>${ownerOpts(s.leadOwnerDefault)}</select></label>
   </div></div>
   <div class="card mt"><div class="card-h"><h3>Alerts & escalation</h3></div><div class="card-b form">
@@ -4024,13 +4026,15 @@ function wfStepAt(steps, path) { const L = wfLists(steps, path); return L[L.leng
 function wfNext(steps, path) { const L = wfLists(steps, path), d = L.length - 1, idx = path[path.length - 1] + 1; if (idx < L[d].length) return [...path.slice(0, -1), idx]; if (d === 0) return null; return wfNext(steps, path.slice(0, -2)); }
 const wfEnter = (steps, path, key) => { const st = wfStepAt(steps, path); return st.branch && (st.branch[key] || []).length ? [...path, key, 0] : wfNext(steps, path); };
 function wfDelayUntil(dl) {
+  if (dl.mode === 'until') { const t = new Date(`${dl.date || ymd(new Date())}T${dl.time || '09:00'}`); return isNaN(t) ? new Date() : t; }
+  if (dl.mode === 'hours') return wfNextOpen() || new Date();
   const ms = { minutes: 6e4, hours: 36e5, days: DAY, weeks: 7 * DAY }[dl.unit || 'days'] || DAY;
   let t = new Date(Date.now() + num(dl.amount) * ms);
   if (dl.weekday !== undefined && dl.weekday !== '') { while (t.getDay() !== +dl.weekday) t = addDays(t, 1); }
   if (dl.time) { const [h, m] = dl.time.split(':').map(Number); const t2 = new Date(t); t2.setHours(h || 0, m || 0, 0, 0); if (t2 < t && (dl.weekday === undefined || dl.weekday === '')) t = addDays(t2, 1); else t = t2; }
   return t;
 }
-const wfDelayText = dl => `Wait ${num(dl.amount)} ${dl.unit || 'days'}${dl.weekday !== undefined && dl.weekday !== '' ? ', then until the next ' + ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][+dl.weekday] : ''}${dl.time ? ' at ' + dl.time : ''}`;
+const wfDelayText = dl => dl.mode === 'until' ? `Wait until ${dl.date || '(pick a date)'} at ${dl.time || '09:00'}` : dl.mode === 'hours' ? 'Wait until business hours' : `Wait ${num(dl.amount)} ${dl.unit || 'days'}${dl.weekday !== undefined && dl.weekday !== '' ? ', then until the next ' + ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][+dl.weekday] : ''}${dl.time ? ' at ' + dl.time : ''}`;
 function enLog(en, text) { (en.log = en.log || []).push({ ts: iso(new Date()), text }); if (en.log.length > 60) en.log = en.log.slice(-60); en.updatedAt = iso(new Date()); }
 // Inscribe un registro. Respeta la re-inscripción (si está apagada, un registro entra una sola vez).
 function wfEnroll(wf, kind, rec, key) {
@@ -4060,9 +4064,15 @@ function wfAdvance(en) {
     if (!st) { en.status = 'done'; en.path = null; enLog(en, 'Completed'); return; }
     const pk = en.path.join('.');
     if (st.type === 'delay') {
-      if (en.waitKey !== pk) { en.waitKey = pk; en.waitUntil = iso(wfDelayUntil(st.delay || {})); en.status = 'waiting'; enLog(en, `${wfDelayText(st.delay || {})} → ${new Date(en.waitUntil).toLocaleString('en-US')}`); return; }
+      if (en.waitKey !== pk) { en.waitKey = pk; en.waitUntil = iso(wfDelayUntil(st.delay || {})); en.status = 'waiting'; enLog(en, `${wfDelayText(st.delay || {})} → ${new Date(en.waitUntil).toLocaleString('en-US')}`); if (Date.now() < new Date(en.waitUntil).getTime()) return; }
       if (Date.now() < new Date(en.waitUntil).getTime()) { en.status = 'waiting'; return; }
       en.waitKey = null; en.waitUntil = null; en.status = 'active'; en.path = wfNext(steps, en.path); continue;
+    }
+    if (st.type === 'wait_reply') {
+      const rk = pk + '#r';
+      if (en.waitKey !== rk) { en.waitKey = rk; en.waitUntil = iso(wfDelayUntil(st.wait || { amount: 1, unit: 'days' })); en.replyAfter = iso(new Date()); en.replied = false; en.status = 'waiting'; enLog(en, `Waiting for the customer to reply (until ${new Date(en.waitUntil).toLocaleString('en-US')})`); return; }
+      if (!en.replied && Date.now() < new Date(en.waitUntil).getTime()) { en.status = 'waiting'; return; }
+      const yes = !!en.replied; en.waitKey = null; en.waitUntil = null; en.replied = false; en.status = 'active'; enLog(en, yes ? '💬 Customer replied → YES' : '⌛ No reply in time → NO'); en.path = wfEnter(steps, en.path, yes ? 'yes' : 'no'); continue;
     }
     if (st.type === 'branch') { const yes = wfGroupsOk((st.branch || {}).groups, en.kind, rec); enLog(en, `If/then “${st.branch.label || 'branch'}” → ${yes ? 'YES' : 'NO'}`); en.path = wfEnter(steps, en.path, yes ? 'yes' : 'no'); continue; }
     const a0 = st.action || {};
@@ -4178,6 +4188,7 @@ const wfOpenSet = () => (state.wfOpen = state.wfOpen || new Set());
 function wfEnsureIds(list) { (list || []).forEach(st => { if (!st.id) st.id = uid(); if (st.branch) { wfEnsureIds(st.branch.yes); wfEnsureIds(st.branch.no); } }); }
 function wfNodeInfo(st) {
   if (st.type === 'delay') return { ic: '⏱', t: 'Wait', s: wfDelayText(st.delay || {}) };
+  if (st.type === 'wait_reply') return { ic: '💬', t: 'Wait for a reply', s: `Up to ${num((st.wait || {}).amount ?? 1)} ${String((st.wait || {}).unit || 'days').replace(/s$/, num((st.wait || {}).amount ?? 1) === 1 ? '' : 's')} → REPLIED or NO REPLY` };
   if (st.type === 'branch') { const br = st.branch || {}, n = (br.groups || []).reduce((s, g) => s + g.length, 0); return { ic: '◇', t: 'If / then' + (br.label ? ' · ' + br.label : ''), s: n ? `${n} condition${n > 1 ? 's' : ''} → YES, otherwise NO` : 'No conditions yet — everything goes to NO' }; }
   const a = st.action || {}; return { ic: '⚡', t: WF_ACTIONS[a.type] || 'Action', s: wfActionText(a) };
 }
@@ -4187,23 +4198,25 @@ function wfStepsUI(list, path, kind, depth = 0, last = true) {
   const nodes = list.map((st, i) => {
     const sp = `${path}.${i}`, I = wfNodeInfo(st), isOpen = open.has(st.id);
     let body = '';
-    if (st.type === 'delay') { const d = st.delay || {}; body = `<div class="row" style="flex-wrap:wrap;gap:8px"><span class="small">Wait</span>${winp(sp + '.delay.amount', d.amount ?? 1, 'type="number" min="0" style="width:90px"')}${wsel(sp + '.delay.unit', [['minutes', 'minutes'], ['hours', 'hours'], ['days', 'days'], ['weeks', 'weeks']], d.unit || 'days', 'style="width:auto"')}<span class="small">then until</span>${wsel(sp + '.delay.weekday', [['', 'any day'], ['1', 'Monday'], ['2', 'Tuesday'], ['3', 'Wednesday'], ['4', 'Thursday'], ['5', 'Friday'], ['6', 'Saturday'], ['0', 'Sunday']], d.weekday ?? '', 'style="width:auto"')}<span class="small">at</span>${winp(sp + '.delay.time', d.time || '', 'type="time" style="width:auto"')}</div>`; }
+    if (st.type === 'wait_reply') { const w = st.wait || {}; body = `<div class="row" style="flex-wrap:wrap;gap:8px"><span class="small">Wait up to</span>${winp(sp + '.wait.amount', w.amount ?? 1, 'type="number" min="0" style="width:90px"')}${wsel(sp + '.wait.unit', [['minutes', 'minutes'], ['hours', 'hours'], ['days', 'days'], ['weeks', 'weeks']], w.unit || 'days', 'style="width:auto"')}<span class="small">for an SMS or email reply (HighLevel). If they reply it goes to REPLIED right away; otherwise to NO REPLY.</span></div>`; }
+    if (st.type === 'delay' && ['until', 'hours'].includes((st.delay || {}).mode)) { const d = st.delay; body = `<div class="row" style="flex-wrap:wrap;gap:8px">${wsel(sp + '.delay.mode', [['', 'Wait a set time'], ['until', 'Wait until a date'], ['hours', 'Wait until business hours']], d.mode, 'style="width:auto"')}${d.mode === 'until' ? winp(sp + '.delay.date', d.date || '', 'type="date" style="width:auto"') + '<span class="small">at</span>' + winp(sp + '.delay.time', d.time || '09:00', 'type="time" style="width:auto"') : `<span class="small muted">${esc(wfHoursText())}</span>`}</div>`; }
+    else if (st.type === 'delay') { const d = st.delay || {}; body = `<div class="row" style="flex-wrap:wrap;gap:8px">${wsel(sp + '.delay.mode', [['', 'Wait a set time'], ['until', 'Wait until a date'], ['hours', 'Wait until business hours']], d.mode || '', 'style="width:auto"')}<span class="small">Wait</span>${winp(sp + '.delay.amount', d.amount ?? 1, 'type="number" min="0" style="width:90px"')}${wsel(sp + '.delay.unit', [['minutes', 'minutes'], ['hours', 'hours'], ['days', 'days'], ['weeks', 'weeks']], d.unit || 'days', 'style="width:auto"')}<span class="small">then until</span>${wsel(sp + '.delay.weekday', [['', 'any day'], ['1', 'Monday'], ['2', 'Tuesday'], ['3', 'Wednesday'], ['4', 'Thursday'], ['5', 'Friday'], ['6', 'Saturday'], ['0', 'Sunday']], d.weekday ?? '', 'style="width:auto"')}<span class="small">at</span>${winp(sp + '.delay.time', d.time || '', 'type="time" style="width:auto"')}</div>`; }
     if (st.type === 'branch') { const br = st.branch || {}; body = `<label class="f">Branch name${winp(sp + '.branch.label', br.label || '', 'placeholder="e.g. Still not approved?"')}</label><div class="small b mt">Go to YES when…</div>${wfGroupsUI(br.groups || [], kind, sp + '.branch.groups', 'condition')}`; }
     if (st.type === 'action') body = wfActionUI(st.action || { type: 'task' }, sp + '.action', kind);
     const tools = `<div class="wfc-tools"><button class="btn sm ghost" data-wfx="up" data-p="${path}" data-i="${i}" ${i ? '' : 'disabled'} title="Move up">↑</button><button class="btn sm ghost" data-wfx="down" data-p="${path}" data-i="${i}" ${i < list.length - 1 ? '' : 'disabled'} title="Move down">↓</button><button class="btn sm ghost" data-wfx="dup" data-p="${path}" data-i="${i}" title="Duplicate">⧉</button><button class="btn sm ghost danger" data-wfx="del" data-p="${path}" data-i="${i}" title="Delete">✕</button></div>`;
     const node = `<div class="wfc-node ${st.type}${isOpen ? ' open' : ''}" data-step="${st.id}"><div class="wfc-h" data-wfx="toggle" data-id="${st.id}"><span class="wfc-ic">${I.ic}</span><div class="wfc-t"><b>${esc(I.t)}</b><div class="small muted wfc-s">${esc(I.s)}</div></div>${tools}</div>${isOpen ? `<div class="wfc-b">${body}</div>` : ''}</div>`;
-    if (st.type !== 'branch') return node + plus(i + 1);
-    const br = st.branch || {}, after = i < list.length - 1 || !last;
+    if (st.type !== 'branch' && st.type !== 'wait_reply') return node + plus(i + 1);
+    const br = st.branch || {}, after = i < list.length - 1 || !last, wr = st.type === 'wait_reply';
     const col = (k, lbl) => `<div class="wfc-col ${k}"><div class="wfc-lbl">${lbl}</div>${wfStepsUI(br[k] || [], `${sp}.branch.${k}`, kind, depth + 1, !after)}</div>`;
-    return node + `<div class="wfc-split">${col('yes', '✓ YES')}${col('no', '✕ NO')}</div>` + (after ? `<div class="wfc-merge small muted">paths rejoin</div>` : '') + plus(i + 1);
+    return node + `<div class="wfc-split">${col('yes', wr ? '💬 REPLIED' : '✓ YES')}${col('no', wr ? '⌛ NO REPLY' : '✕ NO')}</div>` + (after ? `<div class="wfc-merge small muted">paths rejoin</div>` : '') + plus(i + 1);
   }).join('');
-  const end = last && !(list.length && list[list.length - 1].type === 'branch') ? `<div class="wfc-end">● End</div>` : '';
+  const end = last && !(list.length && ['branch', 'wait_reply'].includes(list[list.length - 1].type)) ? `<div class="wfc-end">● End</div>` : '';
   return `<div class="wfc-flow">${plus(0)}${nodes}${end}</div>`;
 }
 function wfCanvasUI(d, T, kind) {
   wfEnsureIds(d.steps);
   const nf = (d.filters || []).reduce((s, g) => s + g.length, 0), ng = (d.goal || []).reduce((s, g) => s + g.length, 0);
-  const trig = `<div class="wfc-node trigger"><div class="wfc-h"><span class="wfc-ic">▶</span><div class="wfc-t"><b>Trigger · ${esc(T.label)}</b><div class="small muted wfc-s">${nf ? `${nf} filter${nf > 1 ? 's' : ''}` : 'No filters'}${d.reenroll ? ' · re-enrollment on' : ''}${d.hoursOnly ? ' · business hours' : ''} — edit in section 1</div></div></div></div>`;
+  const trig = `<div class="wfc-node trigger"><div class="wfc-h"><span class="wfc-ic">▶</span><div class="wfc-t"><b>Trigger · ${esc(T.label)}</b><div class="small muted wfc-s">${esc(wfTrigParamText(d.trigger))}${nf ? `${nf} filter${nf > 1 ? 's' : ''}` : 'No filters'}${d.reenroll ? ' · re-enrollment on' : ''}${d.hoursOnly ? ' · business hours' : ''} — edit in section 1</div></div></div></div>`;
   return `<div class="wfc-bar row" style="gap:6px;justify-content:flex-end;margin-bottom:8px"><button class="btn sm ghost" data-wfx="open-all">Expand all</button><button class="btn sm ghost" data-wfx="close-all">Collapse all</button></div>
     <div class="wfc">${trig}${wfStepsUI(d.steps, 'steps', kind)}${ng ? `<div class="wfc-goal small">🎯 Goal set (${ng} condition${ng > 1 ? 's' : ''}) — a record leaves the workflow as soon as it meets the goal</div>` : ''}</div>`;
 }
@@ -4217,7 +4230,7 @@ ROUTES.workflow = id => {
       <div class="form"><label class="f">When…${trigSel}</label>
       ${T.param === 'stage' ? `<label class="f">New stage${wsel('trigger.stage', [['any', 'Any'], ...ALL_STAGES], d.trigger.stage || 'any')}</label>` : ''}
       ${T.param === 'status' ? `<label class="f">New status${wsel('trigger.status', [['any', 'Any'], ...Object.entries(JOB_ST).map(([k, v]) => [k, v[0]])], d.trigger.status || 'any')}</label>` : ''}
-      ${T.timer && !T.criteria ? `<label class="f">N days${winp('trigger.days', d.trigger.days ?? 3, 'type="number" min="0"')}</label>` : ''}</div>
+      ${T.timer && !T.criteria && T.param !== 'date' ? `<label class="f">N days${winp('trigger.days', d.trigger.days ?? 3, 'type="number" min="0"')}</label>` : ''}${wfTrigParamsUI(d, T)}</div>
       <div class="small b mt">${T.criteria ? 'Criteria — enroll records that match' : 'Only enroll if… (optional)'}</div>${wfGroupsUI(d.filters, kind, 'filters', 'filter')}
       ${T.criteria ? `<label class="check mt"><input type="checkbox" data-wf-bool="includeExisting" ${d.includeExisting ? 'checked' : ''}><span>Also enroll existing records that already match when the workflow is turned on</span></label>` : ''}
       <label class="check mt"><input type="checkbox" data-wf-bool="reenroll" ${d.reenroll ? 'checked' : ''}><span><b>Re-enrollment:</b> allow a record to enter again after it finishes</span></label>
@@ -4255,13 +4268,13 @@ ROUTES['workflow:after'] = () => {
     if (b.dataset.wfx === 'cond-add') { const arr = getByPath(d, p); arr.push({ field: wfFieldsFor(kind)[0][0], op: 'is', value: '' }); }
     if (b.dataset.wfx === 'cond-del') { const parts = p.split('.'), ci = +parts.pop(), gp = parts.join('.'), g = getByPath(d, gp); g.splice(ci, 1); if (!g.length) { const gi = +parts.pop(); getByPath(d, parts.join('.')).splice(gi, 1); } }
     if (b.dataset.wfx === 'ins') {
-      modal({ title: 'Add a step', body: `<div class="grid" style="gap:8px"><button class="btn" data-k="action" style="justify-content:flex-start">⚡ Action <span class="muted small">task, SMS/email, update field, rotate owner, create deal, notification, webhook…</span></button><button class="btn" data-k="delay" style="justify-content:flex-start">⏱ Delay <span class="muted small">wait minutes, hours, days or until a weekday/time</span></button><button class="btn" data-k="branch" style="justify-content:flex-start">◇ If / then branch <span class="muted small">split by conditions into YES and NO paths</span></button></div>`, onMount(bg, close) { bg.addEventListener('click', ev => { const k = ev.target.closest('[data-k]'); if (!k) return; const list = getByPath(d, p); const st = { id: uid(), type: k.dataset.k, ...(k.dataset.k === 'action' ? { action: { type: 'task', title: '', days: 0 } } : k.dataset.k === 'delay' ? { delay: { amount: 1, unit: 'days' } } : { branch: { label: '', groups: [[{ field: wfFieldsFor(kind)[0][0], op: 'is', value: '' }]], yes: [], no: [] } }) }; list.splice(i, 0, st); wfOpenSet().add(st.id); close(); render(); }); } });
+      modal({ title: 'Add a step', body: `<div class="grid" style="gap:8px"><button class="btn" data-k="action" style="justify-content:flex-start">⚡ Action <span class="muted small">task, SMS/email, update field, rotate owner, create deal, notification, webhook…</span></button><button class="btn" data-k="delay" style="justify-content:flex-start">⏱ Delay <span class="muted small">wait minutes, hours, days or until a weekday/time</span></button><button class="btn" data-k="branch" style="justify-content:flex-start">◇ If / then branch <span class="muted small">split by conditions into YES and NO paths</span></button><button class="btn" data-k="wait_reply" style="justify-content:flex-start">💬 Wait for a reply <span class="muted small">pause until the customer answers by SMS or email, or a time limit</span></button></div>`, onMount(bg, close) { bg.addEventListener('click', ev => { const k = ev.target.closest('[data-k]'); if (!k) return; const list = getByPath(d, p); const st = { id: uid(), type: k.dataset.k, ...(k.dataset.k === 'action' ? { action: { type: 'task', title: '', days: 0 } } : k.dataset.k === 'delay' ? { delay: { amount: 1, unit: 'days' } } : k.dataset.k === 'wait_reply' ? { wait: { amount: 1, unit: 'days' }, branch: { yes: [], no: [] } } : { branch: { label: '', groups: [[{ field: wfFieldsFor(kind)[0][0], op: 'is', value: '' }]], yes: [], no: [] } }) }; list.splice(i, 0, st); wfOpenSet().add(st.id); close(); render(); }); } });
       return;
     }
     if (b.dataset.wfx === 'toggle') { const o = wfOpenSet(); o.has(b.dataset.id) ? o.delete(b.dataset.id) : o.add(b.dataset.id); render(); return; }
     if (b.dataset.wfx === 'open-all' || b.dataset.wfx === 'close-all') { const o = wfOpenSet(); o.clear(); if (b.dataset.wfx === 'open-all') { const walk = l => (l || []).forEach(st => { o.add(st.id); if (st.branch) { walk(st.branch.yes); walk(st.branch.no); } }); walk(d.steps); } render(); return; }
     if (b.dataset.wfx === 'dup') { const list = getByPath(d, p), cp = JSON.parse(JSON.stringify(list[i])), re = st => { st.id = uid(); if (st.branch) { (st.branch.yes || []).forEach(re); (st.branch.no || []).forEach(re); } }; re(cp); list.splice(i + 1, 0, cp); wfOpenSet().add(cp.id); }
-    if (b.dataset.wfx === 'del') { const st = getByPath(d, p)[i]; if (st && st.type === 'branch' && wfCount([st]) > 1 && !confirm('Delete this branch and every step inside it?')) return; getByPath(d, p).splice(i, 1); }
+    if (b.dataset.wfx === 'del') { const st = getByPath(d, p)[i]; if (st && st.branch && wfCount([st]) > 1 && !confirm('Delete this branch and every step inside it?')) return; getByPath(d, p).splice(i, 1); }
     if (b.dataset.wfx === 'up' || b.dataset.wfx === 'down') { const list = getByPath(d, p), j = b.dataset.wfx === 'up' ? i - 1 : i + 1; [list[i], list[j]] = [list[j], list[i]]; }
     render();
   });
@@ -4286,7 +4299,7 @@ Object.assign(ACT, {
       $('#wtGo', bg).onclick = () => {
         const r = list.find(x => x.id === $('#wtR', bg).value); if (!r) return;
         const out = [`Filters: ${wfFiltersOk(d, kind, r) ? '✓ would enroll' : '✕ would NOT enroll (filters not met)'}`];
-        const walk = (steps, depth) => { for (const st of steps) { const pad = '&nbsp;'.repeat(depth * 4); if (d.goal && d.goal.length && wfGroupsOk(d.goal, kind, r)) { out.push(pad + '🎯 Goal already met — would stop here'); return true; } if (st.type === 'delay') out.push(pad + '⏱ ' + esc(wfDelayText(st.delay || {}))); else if (st.type === 'branch') { const y = wfGroupsOk(st.branch.groups, kind, r); out.push(pad + `◇ ${esc(st.branch.label || 'Branch')} → <b>${y ? 'YES' : 'NO'}</b> (with current data)`); if (walk(y ? st.branch.yes : st.branch.no, depth + 1)) return true; } else out.push(pad + '⚡ ' + esc(wfActionText(st.action || {}))); } return false; };
+        const walk = (steps, depth) => { for (const st of steps) { const pad = '&nbsp;'.repeat(depth * 4); if (d.goal && d.goal.length && wfGroupsOk(d.goal, kind, r)) { out.push(pad + '🎯 Goal already met — would stop here'); return true; } if (st.type === 'delay') out.push(pad + '⏱ ' + esc(wfDelayText(st.delay || {}))); else if (st.type === 'wait_reply') { out.push(pad + `💬 Wait up to ${num((st.wait || {}).amount ?? 1)} ${(st.wait || {}).unit || 'days'} for a reply → preview follows NO REPLY`); if (walk(st.branch.no || [], depth + 1)) return true; } else if (st.type === 'branch') { const y = wfGroupsOk(st.branch.groups, kind, r); out.push(pad + `◇ ${esc(st.branch.label || 'Branch')} → <b>${y ? 'YES' : 'NO'}</b> (with current data)`); if (walk(y ? st.branch.yes : st.branch.no, depth + 1)) return true; } else out.push(pad + '⚡ ' + esc(wfActionText(st.action || {}))); } return false; };
         walk(d.steps, 0);
         $('#wtOut', bg).innerHTML = `<div class="card"><div class="card-b small">${out.map(x => `<div style="padding:3px 0">${x}</div>`).join('')}<p class="muted mt">Preview only — nothing was created or sent.</p></div></div>`;
       };
@@ -9673,6 +9686,120 @@ Object.assign(ACT, {
       onMount(bg, close) { $('#whSave', bg).onclick = () => { const days = $$('.check input:checked', bg).map(i => +i.value), from = $('#whFrom', bg).value, to = $('#whTo', bg).value; if (!days.length || !from || !to || from >= to) { toast('Choose at least one day and an opening time before the closing time'); return; } db.settings.wfHours = { from, to, days }; runLog('settings', `Workflow business hours: ${wfHoursText()} (${me()})`); save(); close(); render(); toast('Business hours saved'); }; } });
   },
 });
+// ── Workflows Fase 3: nuevos disparadores (respuestas, formularios, citas, etiquetas, webhook, fechas) y pasos
+// (esperar hasta…, esperar respuesta, añadir/quitar de workflow, quitar etiqueta, aviso interno SMS/email) ──
+Object.assign(WF_TRIGGERS, {
+  'customer.replied': { label: 'Customer replies (SMS / email)', kind: 'customer', group: 'Contacts & conversations', param: 'channel' },
+  'form.submitted': { label: 'Form submitted (HighLevel)', kind: 'lead', group: 'Contacts & conversations', param: 'form' },
+  'appointment.booked': { label: 'Appointment booked', kind: 'lead', group: 'Contacts & conversations', param: 'calendar' },
+  'appointment.noshow': { label: 'Appointment no-show', kind: 'lead', group: 'Contacts & conversations', param: 'calendar' },
+  'appointment.cancelled': { label: 'Appointment cancelled', kind: 'lead', group: 'Contacts & conversations', param: 'calendar' },
+  'customer.tag': { label: 'Tag added to a contact', kind: 'customer', group: 'Contacts & conversations', param: 'tag' },
+  'webhook.inbound': { label: 'Inbound webhook (another system)', kind: 'customer', group: 'Contacts & conversations', param: 'hook' },
+  'time.contact_date': { label: 'Contact date (birthday / customer anniversary)', kind: 'customer', group: 'Time-based', timer: true, param: 'date' },
+});
+Object.assign(WF_ACTIONS, { untag: 'Remove a customer tag', wf_add: 'Add to another workflow', wf_remove: 'Remove from a workflow', notify_team: 'Internal SMS / email to a team member' });
+const WF_DATE_FIELDS = [['birthday', 'Birthday'], ['since', 'Customer since (anniversary)']];
+const WF_ACT_TEXT3 = {
+  untag: a => `Remove tag "${a.tag || ''}"`,
+  wf_add: a => `Add to workflow “${(byId('workflows', a.wf) || {}).name || '—'}”`,
+  wf_remove: a => a.wf === 'all' ? 'Remove from every other workflow' : a.wf ? `Remove from workflow “${(byId('workflows', a.wf) || {}).name || '—'}”` : 'Remove from this workflow',
+  notify_team: a => `${a.channel === 'sms' ? 'Internal SMS' : 'Internal email'} to ${(tech(a.to) || {}).name || '—'}: "${String(a.body || '').slice(0, 60)}"`,
+};
+// Disparadores con parámetro: comparar contra lo que trae el evento.
+{ const _m = wfMatches; wfMatches = (wf, kind, rec, extra = {}) => {
+  const t = wf.trigger || {}, low = x => String(x || '').trim().toLowerCase();
+  if (t.type === 'customer.replied' && t.channel && t.channel !== 'any' && low(extra.channel) !== t.channel) return false;
+  if (t.type === 'form.submitted' && t.form && !low(extra.form).includes(low(t.form))) return false;
+  if (/^appointment\./.test(t.type) && t.calendar && !low(extra.calendar).includes(low(t.calendar))) return false;
+  if (t.type === 'customer.tag' && t.tag && low(extra.tag) !== low(t.tag)) return false;
+  if (t.type === 'webhook.inbound' && extra.hook !== wf.id) return false;
+  return _m(wf, kind, rec, extra);
+}; }
+// Fecha del contacto: este año (o el pasado/siguiente) ± N días. Devuelve [registro, momento, versión].
+function wfContactDates(wf, list, local) {
+  const t = wf.trigger || {}, days = (t.when === 'on' ? 0 : num(t.days)) * (t.when === 'before' ? -1 : 1), out = [], Y = new Date().getFullYear();
+  for (const c of list) {
+    const src = t.field === 'since' ? String(c.createdAt || '').slice(0, 10) : String(c.birthday || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(src)) continue;
+    for (const y of [Y - 1, Y, Y + 1]) {
+      if (t.field === 'since' && y <= +src.slice(0, 4)) continue;
+      const md = src.slice(5) === '02-29' ? '02-28' : src.slice(5);
+      out.push([c, local(`${y}-${md}`) + days * DAY, String(y)]);
+    }
+  }
+  return out.filter(([, at]) => at >= Date.now() - 3 * DAY);
+}
+// Acciones nuevas (la app las ejecuta cuando el motor del servidor no lo hace).
+{ const _a2 = wfAction2; wfAction2 = (a, wf, kind, rec) => {
+  const c = wfInfo(kind, rec).c;
+  if (a.type === 'untag') { if (a.tag && c.tags) c.tags = c.tags.filter(x => x.toLowerCase() !== String(a.tag).trim().toLowerCase()); return; }
+  if (a.type === 'wf_add') { const w = byId('workflows', a.wf); if (!w || w.id === wf.id) throw new Error('pick another workflow'); if (!w.active) throw new Error('that workflow is off'); const k2 = (WF_TRIGGERS[w.trigger.type] || {}).kind; const r2 = k2 === kind ? rec : k2 === 'customer' ? c : null; if (!r2 || !r2.id) throw new Error(`that workflow works on ${k2} records`); wfEnroll(w, k2, r2, `wf:${w.id}:added:${r2.id}:${Date.now()}`); return; }
+  if (a.type === 'wf_remove') { const ids = new Set([rec.id, c.id].filter(Boolean)); (db.enrollments || []).filter(e => ids.has(e.recId) && ['active', 'waiting'].includes(e.status) && (a.wf === 'all' ? e.wfId !== wf.id : e.wfId === (a.wf || wf.id))).forEach(e => { e.status = 'unenrolled'; e.path = null; enLog(e, `Removed by workflow “${wf.name}”`); }); return; }
+  if (a.type === 'notify_team') { wfNotifyTeam(a, wf, kind, rec); return; }
+  return _a2(a, wf, kind, rec);
+}; }
+function wfNotifyTeam(a, wf, kind, rec) {
+  const t = tech(a.to); if (!t) throw new Error('pick a team member');
+  const body = wfFill(a.body || '', kind, rec), subject = wfFill(a.subject || `Tasquill: ${wf.name}`, kind, rec), link = { kind, id: rec.id };
+  db.tasks.unshift({ id: uid(), title: `📣 ${body.slice(0, 90)}`, notes: body, due: ymd(new Date()), assignee: t.id, done: false, customerId: wfInfo(kind, rec).c.id || '', link, wf: wf.name, createdAt: iso(new Date()) });
+  if (!cloud.on) return;
+  if (!db.settings.outboundLive) { runLog('wf.notify', `${wf.name}: internal ${a.channel === 'sms' ? 'SMS' : 'email'} to ${t.name} not sent (test mode)`, { status: 'test' }); return; }
+  if (a.channel === 'sms') {
+    if (!ghlOn() || !t.phone) { runLog('wf.notify', `${wf.name}: internal SMS to ${t.name} — ${t.phone ? 'HighLevel not connected' : 'no phone on file'}`, { status: 'error' }); return; }
+    ghlSend({ ...t, name: t.name, consent: {} }, 'SMS', body.slice(0, 1500), subject).then(() => runLog('wf.notify', `${wf.name}: internal SMS to ${t.name}`, { system: 'HighLevel' })).catch(e => runLog('wf.notify', `${wf.name}: internal SMS to ${t.name} · ${e.message}`, { status: 'error' }));
+    return;
+  }
+  emailRaw('notify_team', { techId: t.id, subject, message: body, link: location.origin + location.pathname + `#/${kind === 'lead' ? 'deal' : kind}/${rec.id}` }).then(() => runLog('wf.notify', `${wf.name}: internal email to ${t.name}`, { system: 'Email' })).catch(e => runLog('wf.notify', `${wf.name}: internal email to ${t.name} · ${e.message}`, { status: 'error' }));
+}
+// Editor: campos de las acciones nuevas.
+{ const _ui = wfActionUI; wfActionUI = (a, path, kind) => {
+  if (!['untag', 'wf_add', 'wf_remove', 'notify_team'].includes(a.type)) return _ui(a, path, kind);
+  const wfs = (db.workflows || []).filter(w => !state.wfDraft || w.id !== state.wfDraft._for).map(w => [w.id, w.name + (w.active ? '' : ' (off)')]);
+  let b = '';
+  if (a.type === 'untag') b = `<label class="f">Tag to remove<input class="inp" data-wf="${path}.tag" value="${esc(a.tag || '')}"></label>`;
+  if (a.type === 'wf_add') b = `<label class="f">Workflow${wsel(path + '.wf', [['', '— Pick —'], ...wfs], a.wf)}</label><div class="small muted full">The same record (or its customer) starts that workflow from step 1.</div>`;
+  if (a.type === 'wf_remove') b = `<label class="f">Remove from${wsel(path + '.wf', [['', 'This workflow (stop here)'], ['all', 'Every other workflow'], ...wfs], a.wf)}</label>`;
+  if (a.type === 'notify_team') b = `<label class="f">Send by${wsel(path + '.channel', [['email', 'Email'], ['sms', 'SMS']], a.channel || 'email')}</label><label class="f">To${wsel(path + '.to', [['', '— Pick —'], ...techOptsW()], a.to)}</label>${a.channel === 'sms' ? '' : `<label class="f full">Subject<input class="inp" data-wf="${path}.subject" value="${esc(a.subject || '')}" placeholder="e.g. New reply from {{customer}}"></label>`}<label class="f full">Message<textarea class="inp" data-wf="${path}.body">${esc(a.body || '')}</textarea></label><div class="small muted full">Also creates a task for them in Tasquill. Uses the person's phone / login email from Team.</div>`;
+  return `<div class="form" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))"><label class="f">Action${wsel(path + '.type', Object.entries(WF_ACTIONS), a.type)}</label>${b}</div>`;
+}; }
+// Editor: parámetros de los disparadores nuevos.
+function wfTrigParamsUI(d, T) {
+  const t = d.trigger, p = T.param;
+  if (p === 'channel') return `<label class="f">Channel${wsel('trigger.channel', [['any', 'SMS or email'], ['sms', 'SMS'], ['email', 'Email']], t.channel || 'any')}</label>`;
+  if (p === 'form') return `<label class="f">Form or source name contains (optional)${winp('trigger.form', t.form || '', 'placeholder="e.g. HVAC quote"')}</label>`;
+  if (p === 'calendar') return `<label class="f">Calendar name contains (optional)${winp('trigger.calendar', t.calendar || '', 'placeholder="e.g. Solar"')}</label>`;
+  if (p === 'tag') return `<label class="f">Tag${winp('trigger.tag', t.tag || '', 'placeholder="e.g. hot lead"')}</label>`;
+  if (p === 'date') return `<label class="f">Date${wsel('trigger.field', WF_DATE_FIELDS, t.field || 'birthday')}</label><label class="f">When${wsel('trigger.when', [['on', 'On the day'], ['before', 'N days before'], ['after', 'N days after']], t.when || 'on')}</label>${(t.when || 'on') === 'on' ? '' : `<label class="f">N days${winp('trigger.days', t.days ?? 3, 'type="number" min="0"')}</label>`}`;
+  if (p === 'hook') {
+    const key = cloud.ghl && cloud.ghl.webhookKey, id = d._for;
+    const url = id && id !== 'new' && key ? `${CFG.url}/functions/v1/opsboss-ghl-webhook?event=workflow&hook=${encodeURIComponent(id)}&key=${key}` : '';
+    return `<div class="f full"><span>Webhook URL (POST JSON with name, phone, email, address…)</span>${url ? `<input class="inp" readonly onclick="this.select()" value="${esc(url)}"><span class="small muted">Finds the contact by phone / email (or creates it) and enrolls it here. Keep this link private.</span>` : `<span class="small muted">${id === 'new' ? 'Save the workflow first to get its URL.' : 'Only owners and admins with HighLevel connected can see the URL (Settings → HighLevel).'}</span>`}</div>`;
+  }
+  return '';
+}
+// Etiqueta añadida en la app → dispara "Tag added to a contact" (las que llegan del servidor ya las disparó el servidor).
+let wfTagSnap = null, wfTagDb = null;
+const wfTagSnapNow = () => { wfTagSnap = new Map((db.customers || []).map(c => [c.id, new Set((c.tags || []).map(x => String(x).toLowerCase()))])); wfTagDb = db; };
+{ const _s = save; save = (...x) => {
+  try {
+    if (db && db.customers && db.workflows && db.workflows.some(w => w.active && w.trigger.type === 'customer.tag')) {
+      if (wfTagDb !== db || !wfTagSnap) wfTagSnapNow();
+      else for (const c of db.customers) { const before = wfTagSnap.get(c.id) || new Set(); for (const tg of c.tags || []) if (!before.has(String(tg).toLowerCase())) emit('customer.tag', 'customer', c, { tag: tg, to: String(tg).toLowerCase() }); wfTagSnap.set(c.id, new Set((c.tags || []).map(x => String(x).toLowerCase()))); }
+    } else wfTagSnap = null;
+  } catch (e) { console.warn('tag trigger', e); }
+  return _s(...x);
+}; }
+{ const _ar = applyRemote; applyRemote = (...x) => { const r = _ar(...x); if (wfTagSnap) wfTagSnapNow(); return r; }; }
+{ const _r = render; render = (...x) => { try { if (db && db.workflows && db.workflows.some(w => w.active && w.trigger.type === 'customer.tag') && (!wfTagSnap || wfTagDb !== db)) wfTagSnapNow(); } catch (e) { /* ignore */ } return _r(...x); }; }
+function wfTrigParamText(t) {
+  if (t.type === 'customer.replied' && t.channel && t.channel !== 'any') return `${t.channel.toUpperCase()} only · `;
+  if (t.type === 'form.submitted' && t.form) return `Form contains “${t.form}” · `;
+  if (/^appointment\./.test(t.type) && t.calendar) return `Calendar contains “${t.calendar}” · `;
+  if (t.type === 'customer.tag' && t.tag) return `Tag “${t.tag}” · `;
+  if (t.type === 'time.contact_date') return `${t.field === 'since' ? 'Customer anniversary' : 'Birthday'}${(t.when || 'on') === 'on' ? ', on the day' : `, ${num(t.days)} days ${t.when}`} · `;
+  return '';
+}
 hydrateIcons();
 boot();
 })();
