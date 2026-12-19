@@ -4065,6 +4065,9 @@ function wfAdvance(en) {
       en.waitKey = null; en.waitUntil = null; en.status = 'active'; en.path = wfNext(steps, en.path); continue;
     }
     if (st.type === 'branch') { const yes = wfGroupsOk((st.branch || {}).groups, en.kind, rec); enLog(en, `If/then “${st.branch.label || 'branch'}” → ${yes ? 'YES' : 'NO'}`); en.path = wfEnter(steps, en.path, yes ? 'yes' : 'no'); continue; }
+    const a0 = st.action || {};
+    if (a0.type === 'message' && wf.hoursOnly && en.waitKey !== pk + '#h') { const open = wfNextOpen(); if (open) { en.waitKey = pk + '#h'; en.waitUntil = iso(open); en.status = 'waiting'; enLog(en, `Outside business hours — message waits until ${open.toLocaleString('en-US')}`); return; } }
+    if (en.waitKey === pk + '#h') { en.waitKey = null; en.waitUntil = null; en.status = 'active'; }
     try { wfAction2(st.action || {}, wf, en.kind, rec); enLog(en, '✓ ' + wfActionText(st.action || {})); }
     catch (e) { enLog(en, '✕ ' + wfActionText(st.action || {}) + ': ' + e.message); }
     en.path = wfNext(steps, en.path);
@@ -4197,6 +4200,7 @@ ROUTES.workflow = id => {
       <div class="small b mt">${T.criteria ? 'Criteria — enroll records that match' : 'Only enroll if… (optional)'}</div>${wfGroupsUI(d.filters, kind, 'filters', 'filter')}
       ${T.criteria ? `<label class="check mt"><input type="checkbox" data-wf-bool="includeExisting" ${d.includeExisting ? 'checked' : ''}><span>Also enroll existing records that already match when the workflow is turned on</span></label>` : ''}
       <label class="check mt"><input type="checkbox" data-wf-bool="reenroll" ${d.reenroll ? 'checked' : ''}><span><b>Re-enrollment:</b> allow a record to enter again after it finishes</span></label>
+      <label class="check mt"><input type="checkbox" data-wf-bool="hoursOnly" ${d.hoursOnly ? 'checked' : ''}><span><b>Business hours only:</b> hold SMS and emails until business hours (${esc(wfHoursText())})</span></label>
     </div></div>
     <div class="card mb"><div class="card-h"><h3>2 · Steps</h3><span class="small muted">actions, delays and if/then branches run in order</span></div><div class="card-b">${wfStepsUI(d.steps, 'steps', kind)}</div></div>
     <div class="card mb"><div class="card-h"><h3>3 · Goal <span class="small muted" style="font-weight:400">(optional)</span></h3></div><div class="card-b"><p class="small muted">When a record meets the goal it leaves the workflow — for example the estimate gets approved or the lead reaches “Contract signed”, so no more follow-ups are sent.</p>${wfGroupsUI(d.goal, kind, 'goal', 'goal')}</div></div>
@@ -9592,6 +9596,59 @@ function payPlanCard(techId, title = 'My pay plan') {
     <div class="small muted mt">${p.updatedAt ? 'Updated ' + shortDay(String(p.updatedAt).slice(0, 10)) : ''}</div></div></div>`;
 }
 { const _h = ROUTES.home; ROUTES.home = () => { const html = _h(); if (!cloud.on || !['tech', 'sub'].includes(cloud.role) || !cloud.techId) return html; return html + payPlanCard(cloud.techId); }; }
+/* ═════════════ Workflows 24/7: server engine status, business hours and hand-off ═════════════ */
+// The server (edge function opsboss-workflows, every 5 min) resumes delays and runs time/criteria triggers.
+// While it is running, the app no longer runs those itself (so nothing runs twice); the app still enrolls records
+// the moment something happens, and runs the steps the server leaves for it (enrollment.needsApp).
+const WF_ENGINE = { lastRun: null, result: null, at: 0 };
+const wfServerOn = () => !!(cloud.on && WF_ENGINE.lastRun && Date.now() - new Date(WF_ENGINE.lastRun).getTime() < 15 * 6e4);
+async function wfEngineStatus(force) {
+  if (!cloud.on || (!force && Date.now() - WF_ENGINE.at < 4 * 6e4)) return;
+  try { const { data } = await cloud.sb.rpc('opsboss_wf_engine_status'); WF_ENGINE.lastRun = (data && data.lastRun) || null; WF_ENGINE.result = (data && data.result) || null; } catch (e) { /* older database: app keeps running workflows */ }
+  WF_ENGINE.at = Date.now();
+}
+const WF_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const wfHours = () => { const h = db.settings.wfHours || {}; return { from: h.from || '08:00', to: h.to || '20:00', days: Array.isArray(h.days) && h.days.length ? h.days.map(Number) : [1, 2, 3, 4, 5, 6] }; };
+const wfHoursText = () => { const h = wfHours(); return `${h.days.map(d => WF_DAYS[d]).join(', ')} · ${h.from}–${h.to}`; };
+// Next time business hours open; null when they are open now.
+function wfNextOpen(from = new Date()) {
+  const { from: f, to, days } = wfHours(), [fh, fm] = f.split(':').map(Number), [th, tm] = to.split(':').map(Number);
+  for (let i = 0; i < 8; i++) {
+    const d = addDays(from, i); if (!days.includes(d.getDay())) continue;
+    const open = new Date(d), close = new Date(d); open.setHours(fh || 0, fm || 0, 0, 0); close.setHours(th || 0, tm || 0, 0, 0);
+    if (i === 0 && from >= open && from < close) return null;
+    if (from < open) return open;
+  }
+  return null;
+}
+{ const _t = wfTimers; wfTimers = async () => { await wfEngineStatus(); if (!wfServerOn()) return _t(); wfTick(); }; }
+{ const _k = wfTick; wfTick = async () => {
+  if (!wfServerOn()) await _k();
+  if (!db || !db.enrollments) return; let n = 0;
+  for (const en of db.enrollments.filter(e => e.needsApp && e.status === 'active' && e.path)) {
+    if (cloud.on) { try { const { data: mine } = await cloud.sb.rpc('opsboss_lock', { p_key: `enr:${en.id}:app:${en.path.join('.')}:${en.updatedAt || ''}` }); if (!mine) continue; } catch (e) { continue; } }
+    en.needsApp = false; enLog(en, 'Continued by the Tasquill app'); wfAdvance(en); n++;
+  }
+  if (n) { save(); if (!$('#modalRoot').children.length) remoteRender(); }
+}; }
+{ const _r = ROUTES.workflows; ROUTES.workflows = () => {
+  const html = _r(), on = wfServerOn(), last = WF_ENGINE.lastRun ? Math.max(0, Math.round((Date.now() - new Date(WF_ENGINE.lastRun)) / 6e4)) : null;
+  const bar = `<div class="card mb wf-engine ${on ? 'on' : ''}" id="wfEngine"><div class="card-b row" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <div><b>${on ? '● Running 24/7 on the server' : cloud.on ? '○ Runs while Tasquill is open' : '○ Demo: runs in this browser'}</b><div class="small muted">${on ? `Delays, time-based and criteria triggers keep running when nobody has the app open · last check ${last === 0 ? 'just now' : last + ' min ago'}` : cloud.on ? 'The server engine hasn’t checked in yet. Workflows run whenever someone has Tasquill open.' : 'Sign in to run workflows on the server.'}</div></div>
+    <div class="small">Business hours: <b>${esc(wfHoursText())}</b> ${canAdmin() ? '<button class="btn sm ghost" data-act="wfHoursEdit">Change</button>' : ''}</div></div></div>`;
+  const i = html.indexOf('<div class="grid g3">'); return i > 0 ? html.slice(0, i) + bar + html.slice(i) : bar + html;
+}; }
+ROUTES['workflows:after'] = () => { if (cloud.on && Date.now() - WF_ENGINE.at > 6e4) wfEngineStatus(true).then(() => { if (location.hash.startsWith('#/workflows') && !$('#modalRoot').children.length) render(); }); };
+Object.assign(ACT, {
+  wfHoursEdit: () => {
+    if (!canAdmin()) return; const h = wfHours();
+    modal({ title: 'Business hours for workflow messages', body: `<div class="form"><p class="small muted full">Workflows with “business hours only” turned on hold their SMS and emails until the next open time. Company time zone.</p>
+      <label class="f">Opens<input class="inp" type="time" id="whFrom" value="${h.from}"></label><label class="f">Closes<input class="inp" type="time" id="whTo" value="${h.to}"></label>
+      <div class="f full"><span>Days</span><div class="row" style="flex-wrap:wrap;gap:10px">${WF_DAYS.map((d, i) => `<label class="check"><input type="checkbox" value="${i}" ${h.days.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}</div></div></div>`,
+      foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="whSave">Save</button>`,
+      onMount(bg, close) { $('#whSave', bg).onclick = () => { const days = $$('.check input:checked', bg).map(i => +i.value), from = $('#whFrom', bg).value, to = $('#whTo', bg).value; if (!days.length || !from || !to || from >= to) { toast('Choose at least one day and an opening time before the closing time'); return; } db.settings.wfHours = { from, to, days }; runLog('settings', `Workflow business hours: ${wfHoursText()} (${me()})`); save(); close(); render(); toast('Business hours saved'); }; } });
+  },
+});
 hydrateIcons();
 boot();
 })();
