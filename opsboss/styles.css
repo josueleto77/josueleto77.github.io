@@ -1282,3 +1282,8 @@ body.pf-acting .topbar{top:40px}
   .topbar #tasAiBtn { display: none !important; }
   .fab, .fab[data-tip] { position: fixed !important; right: 16px !important; left: auto !important; bottom: calc(76px + env(safe-area-inset-bottom)) !important; }
 }
+/* Google Maps: sugerencias de dirección */
+.pl-dd { position: fixed; z-index: 200; background: var(--card, #fff); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 30px rgba(27,36,48,.18); overflow: hidden; max-width: calc(100vw - 16px); }
+.pl-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; padding: 9px 12px; background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; color: inherit; font: inherit; }
+.pl-opt:hover, .pl-opt.on { background: var(--brand-soft, rgba(109,74,232,.08)); }
+.pl-by { padding: 4px 12px; text-align: right; font-size: 11px; }
