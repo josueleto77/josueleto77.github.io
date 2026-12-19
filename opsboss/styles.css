@@ -1299,3 +1299,4 @@ body.pf-acting .topbar{top:40px}
 .dl-row.up b{color:var(--ok,#16a34a)}.dl-row.down b{color:var(--bad,#dc2626)}
 .dl-adm{display:grid;gap:4px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--border)}
 @media (max-width:560px){.dl-add{grid-template-columns:1fr 100px auto}}
+.pp-list{display:grid;gap:4px;font-size:13px;margin-top:4px}
