@@ -729,7 +729,7 @@ function leadModal(l, pipe) {
   const drawDocBox = () => {
     if (!docBox) return;
     const P = PIPELINES[pSel && pSel.value], div = (P && P.division) || (dSel && dSel.value) || 'solar';
-    docBox.innerHTML = `<div class="ld-docs-h">Documents <span class="muted small">optional — you can also add them later from the deal</span></div>${cloud.on ? dealDocTypes(div).map(t => `<div class="ld-doc"><span class="ld-doc-l">${DEAL_DOC_LABEL[t]}</span><label class="btn sm ghost doc-up">⬆ Choose<input type="file" multiple hidden data-ld-cat="${t}" accept="${DOC_ACCEPT}"></label><span class="ld-doc-f small muted">No file</span></div>`).join('') : '<div class="small muted">Sign in to upload documents (demo mode keeps no files).</div>'}`;
+    docBox.innerHTML = `<div class="ld-docs-h">Documents <span class="muted small">optional — you can also add them later from the deal</span></div>${cloud.on ? (cloud.role === 'sales' ? ['utility'] : dealDocTypes(div)).map(t => `<div class="ld-doc"><span class="ld-doc-l">${cloud.role === 'sales' && t === 'utility' ? 'Electric bill' : DEAL_DOC_LABEL[t]}</span><label class="btn sm ghost doc-up">⬆ Choose<input type="file" multiple hidden data-ld-cat="${t}" accept="${DOC_ACCEPT}"></label><span class="ld-doc-f small muted">No file</span></div>`).join('') : '<div class="small muted">Sign in to upload documents (demo mode keeps no files).</div>'}`;
   };
   if (docBox) {
     docBox.className = 'f full ld-docs'; $('#mform', m.el).insertBefore(docBox, $('#mform button[type=submit]', m.el)); drawDocBox();
