@@ -14,7 +14,7 @@ const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode
     const j = { id: 'db1', number: 'J-8801', customerId: c.id, division: 'solar', title: 'Dashboard test', techIds: [d.techs[0].id], start: new Date(Date.now() + 3 * 864e5).toISOString(), duration: 8, status: 'scheduled', items: [{ id: 'x', name: 'System', qty: 1, price: 30000, cost: 20000 }], checklist: [], photos: [], financing: { mode: 'loan', payer: 'GoodLeap', release: 'PTO letter' }, createdAt: new Date().toISOString() };
     d.jobs.unshift(j);
     d.pos = [{ id: 'po1', number: 'PO-1001', projectId: 'db1', vendor: 'CED', category: 'Equipment', amount: 9000, status: 'approved', expected: new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10), date: new Date().toISOString().slice(0, 10) }];
-    d.invoices.unshift({ id: 'dbi', number: 'INV-8801', customerId: c.id, jobId: 'db1', division: 'solar', items: [{ id: 'y', name: 'Milestone 1', qty: 1, price: 10000, cost: 0 }], status: 'sent', createdAt: new Date().toISOString(), due: new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10), payments: [] });
+    d.invoices.unshift({ id: 'dbi', number: 'INV-8801', customerId: c.id, jobId: 'db1', division: 'solar', items: [{ id: 'y', name: 'Milestone 1', qty: 1, price: 10000, cost: 0 }], status: 'sent', createdAt: new Date().toISOString(), due: (() => { const x = new Date(); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; })(), payments: [] });
     localStorage.setItem('opsboss.v1', JSON.stringify(d));
   });
   await p.reload(); await p.waitForTimeout(1500);
