@@ -9638,7 +9638,7 @@ function wfNextOpen(from = new Date()) {
     <div class="small">Business hours: <b>${esc(wfHoursText())}</b> ${canAdmin() ? '<button class="btn sm ghost" data-act="wfHoursEdit">Change</button>' : ''}</div></div></div>`;
   const i = html.indexOf('<div class="grid g3">'); return i > 0 ? html.slice(0, i) + bar + html.slice(i) : bar + html;
 }; }
-ROUTES['workflows:after'] = () => { if (Date.now() - WF_ENGINE.at > 6e4) wfEngineStatus(true).then(() => { if (location.hash.startsWith('#/workflows') && !$('#modalRoot').children.length) render(); }); };
+ROUTES['workflows:after'] = () => { if (cloud.on && Date.now() - WF_ENGINE.at > 6e4) wfEngineStatus(true).then(() => { if (location.hash.startsWith('#/workflows') && !$('#modalRoot').children.length) render(); }); };
 Object.assign(ACT, {
   wfHoursEdit: () => {
     if (!canAdmin()) return; const h = wfHours();
