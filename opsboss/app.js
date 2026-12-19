@@ -278,7 +278,7 @@ function migrateEn(d) {
 
 /* ───────────── Nube (Supabase) ───────────── */
 const CFG = window.OPSBOSS_CONFIG || {};
-const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'portals', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'enrollments', 'compdocs', 'cwos'];
+const COLLS = ['customers', 'leads', 'estimates', 'comp', 'jobs', 'invoices', 'plans', 'permits', 'portals', 'pricebook', 'techs', 'activity', 'workflows', 'tasks', 'pos', 'bills', 'ledger', 'exceptions', 'runs', 'alerts', 'appts', 'tickets', 'warranties', 'enrollments', 'compdocs', 'cwos', 'payplans'];
 const TABLE = 'opsboss_records';
 // Marca de la app (Tasquill): pluma con check de tarea.
 const LOGO_GLYPH = '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><path d="M51 9C36 11 24 21 20 37l-2 8 8-2c15-4 24-16 25-34z" fill="#fff"/><path d="M48 12 21 43" stroke="#6d4ae6" stroke-width="2.4" stroke-linecap="round"/><path d="M30 24l6 1M26 30l6 1M36 19l5 0.5" stroke="#6d4ae6" stroke-width="2" stroke-linecap="round"/><path d="M19 45l-5 6" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="47" cy="49" r="6.5" fill="#fbbf24"/></svg>';
@@ -4669,7 +4669,7 @@ function inviteModal(t) {
     foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="ivGo">✉ Send invitation</button>`,
     onMount(bg, close) {
       const help = { tech: 'Only their assigned projects — no prices, costs or other customers.', sub: 'Only their assigned projects — no prices, costs or other customers.', sales: 'Only their own deals, customers and projects. They can create and edit deals and upload documents.', ops: 'Operations: projects, schedule, permits and purchasing.', admin: 'Full access except ownership.', office: 'Office: customers, scheduling, invoices.', finance: 'Finance, accounting and approvals.', purchasing: 'Material organizer: purchase orders, materials, vendor bills and the price book.', owner: 'Full access (CEO).', ops_manager: 'Operations manager: everything in operations plus purchasing, crew documents and approvals of exceptions. No accounting or commissions.', sales_manager: 'Sales manager: the whole pipeline, every rep’s deals, customers, estimates and sales reports. No invoices, costs or accounting.', marketing: 'Marketing: leads, customers, campaigns/workflows and reports. No prices, invoices or project operations.', scheduler: 'Scheduler: calendar, projects, crews, permits and customers. No prices, estimates or invoices.' };
-      const drawPay = () => { $('#ivPay', bg).innerHTML = payPlanHtml($('#ivTrade', bg).value, t.payPlan); };
+      const drawPay = () => { $('#ivPay', bg).innerHTML = payPlanHtml($('#ivTrade', bg).value, t.id ? payPlanOf(t.id) : null); };
       const upd = () => { const r = $('#ivRole', bg).value; $('#ivPerms', bg).style.display = $('#ivTradeBox', bg).style.display = $('#ivPay', bg).style.display = ['tech', 'sub'].includes(r) ? '' : 'none'; $('#ivComm', bg).style.display = r === 'sales' ? '' : 'none'; $('#ivHelp', bg).textContent = help[r] || ''; };
       payPlanWire(bg); drawPay(); $('#ivTrade', bg).addEventListener('change', drawPay);
       $('#ivRole', bg).onchange = upd; upd();
@@ -4680,7 +4680,7 @@ function inviteModal(t) {
         const trade = ['tech', 'sub'].includes(role) ? $('#ivTrade', bg).value : '', tdiv = (TRADES.find(x => x[0] === trade) || [])[2];
         if (!tr) { tr = { id: uid(), name, role: ROLE_LABEL[role], division: tdiv || (state.div !== 'all' ? state.div : 'solar'), color: '#6366f1', email, phone: '' }; db.techs.push(tr); }
         else { tr.email = email; if (!tr.name) tr.name = name; }
-        if (trade) { tr.trade = trade; tr.payPlan = readPayPlan(bg); }
+        if (trade) { tr.trade = trade; setPayPlan(tr.id, readPayPlan(bg)); }
         if (role === 'sales') { tr.role = ROLE_LABEL.sales; saveCommPlan($('#ivComm', bg), tr.id); }
         save(); close();
         await inviteLinkModal(email, role, name);
@@ -9556,12 +9556,12 @@ function readPayPlan(root) {
 function planModal(t) {
   const sales = /sales|rep/i.test(t.role || '') || (db.settings.repPlans || {})[t.id];
   const trade = t.trade || (t.division === 'hvac' ? 'hvac_elec' : t.division === 'roofing' ? 'roofer' : 'solar_elec');
-  modal({ title: `${sales ? 'Commission' : 'Pay'} plan · ${esc(t.name)}`, body: `<div class="form">${sales ? commPlanHtml(t.id) : `<label class="f">Trade<select class="inp" id="ppTrade">${TRADES.map(([k, l]) => `<option value="${k}" ${trade === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><div id="ppWrap">${payPlanHtml(trade, t.payPlan)}</div>`}</div>`,
+  modal({ title: `${sales ? 'Commission' : 'Pay'} plan · ${esc(t.name)}`, body: `<div class="form">${sales ? commPlanHtml(t.id) : `<label class="f">Trade<select class="inp" id="ppTrade">${TRADES.map(([k, l]) => `<option value="${k}" ${trade === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><div id="ppWrap">${payPlanHtml(trade, payPlanOf(t.id))}</div>`}</div>`,
     foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="ppSave">Save plan</button>`,
     onMount(bg, close) {
       payPlanWire(bg);
-      const ts = $('#ppTrade', bg); if (ts) ts.onchange = () => { $('#ppWrap', bg).innerHTML = payPlanHtml(ts.value, t.payPlan); };
-      $('#ppSave', bg).onclick = () => { if (sales) saveCommPlan(bg, t.id); else { t.trade = ts.value; t.payPlan = readPayPlan(bg); runLog('settings', `Pay plan for ${t.name} saved (${me()})`); } save(); close(); render(); toast('Plan saved'); };
+      const ts = $('#ppTrade', bg); if (ts) ts.onchange = () => { $('#ppWrap', bg).innerHTML = payPlanHtml(ts.value, payPlanOf(t.id)); };
+      $('#ppSave', bg).onclick = () => { if (sales) saveCommPlan(bg, t.id); else { t.trade = ts.value; setPayPlan(t.id, readPayPlan(bg)); runLog('settings', `Pay plan for ${t.name} saved (${me()})`); } save(); close(); render(); toast('Plan saved'); };
     } });
 }
 Object.assign(ACT, { planEdit: el => { if (!canAdmin()) return; const t = db.techs.find(x => x.id === el.dataset.id); if (t) planModal(t); } });
@@ -9569,9 +9569,29 @@ Object.assign(ACT, { planEdit: el => { if (!canAdmin()) return; const t = db.tec
   const h = _a(t, acc); if (!canAdmin()) return h;
   const email = String(t.email || '').toLowerCase(), m = acc.members.find(x => String(x.email || '').toLowerCase() === email), inv = acc.invites.find(x => x.email === email), role = (m || inv || {}).role;
   if (role === 'sales') return h + `<button class="btn sm mt" data-act="planEdit" data-id="${t.id}">% Commission plan</button>`;
-  if (role === 'tech' || role === 'sub') return h + `<button class="btn sm mt" data-act="planEdit" data-id="${t.id}">$ Pay plan${t.payPlan ? '' : ' (not set)'}</button>`;
+  if (role === 'tech' || role === 'sub') return h + `<button class="btn sm mt" data-act="planEdit" data-id="${t.id}">$ Pay plan${payPlanOf(t.id) ? '' : ' (not set)'}</button>`;
   return h;
 }; }
+/* ─── Plan de pago del contratista: colección "payplans" (el servidor solo le deja leer el suyo) ─── */
+const payPlanOf = techId => { const r = (db.payplans || []).find(x => x.techId === techId); if (r) return r; const t = tech(techId); return t && t.payPlan ? t.payPlan : null; };
+function setPayPlan(techId, plan) {
+  if (!plan) return; db.payplans = db.payplans || [];
+  const rec = { ...plan, id: 'pp_' + techId, techId, updatedAt: iso(new Date()), updatedBy: me() }, i = db.payplans.findIndex(x => x.techId === techId);
+  if (i >= 0) db.payplans[i] = rec; else db.payplans.push(rec);
+  const t = tech(techId); if (t && t.payPlan) t.payPlan = undefined; // ya no vive en la ficha de Team, que todos los contratistas leen
+}
+const PAY_TRADE_LABEL = Object.fromEntries(TRADES.map(([k, l]) => [k, l]));
+function payPlanCard(techId, title = 'My pay plan') {
+  const p = payPlanOf(techId);
+  if (!p) return `<div class="card mb pp-card"><div class="card-h"><h3>${title}</h3></div><div class="card-b small muted">Your pay plan hasn’t been set yet. Ask the office.</div></div>`;
+  const base = (PAY_BASE[p.trade] || []).filter(([k]) => p[k] !== '' && p[k] != null);
+  const fmt = (k, v) => ['res', 'com'].includes(k) ? `$${num(v).toFixed(2)} / W` : k === 'sq' ? `${money(v)} / square` : k === 'hour' ? `${money(v)} / hour` : money(v);
+  return `<div class="card mb pp-card"><div class="card-h"><h3>${title}</h3><span class="small muted">${esc(PAY_TRADE_LABEL[p.trade] || '')}</span></div><div class="card-b">
+    <div class="grid g4 pr-kpis">${base.map(([k, lb]) => `<div class="kpi"><div class="l">${esc(lb.replace(/\s*\(.*\)$/, ''))}</div><div class="v">${fmt(k, p[k])}</div></div>`).join('') || '<div class="small muted">No base rate set.</div>'}</div>
+    ${(p.adders || []).length ? `<div class="small b mt">Adders</div><div class="pp-list">${p.adders.map(a => `<div class="dl-row"><span>${esc(a.name)}</span><b>${money(a.amount)}</b></div>`).join('')}</div>` : ''}
+    <div class="small muted mt">${p.updatedAt ? 'Updated ' + shortDay(String(p.updatedAt).slice(0, 10)) : ''}</div></div></div>`;
+}
+{ const _h = ROUTES.home; ROUTES.home = () => { const html = _h(); if (!cloud.on || !['tech', 'sub'].includes(cloud.role) || !cloud.techId) return html; return html + payPlanCard(cloud.techId); }; }
 hydrateIcons();
 boot();
 })();
