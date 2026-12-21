@@ -9803,7 +9803,7 @@ function wfTrigParamText(t) {
 hydrateIcons();
 /* ═════════════ Navigation: one menu section open · Back inside the option · Dashboard when you come back ═════════════ */
 // Opciones del menú (nivel raíz). Todo lo demás (deal, customer, invoice/…) es un nivel dentro de la opción actual.
-const navRootsNow = () => new Set(['home', 'schedule', 'pipeline', 'customers', 'estimates', 'jobs', 'invoices', 'pricebook', 'mywork', 'tasks', 'alerts', 'inbox', ...NAV_GROUPS.flatMap(g => g.items)]);
+const navRootsNow = () => new Set(['home', 'schedule', 'pipeline', 'customers', 'estimates', 'jobs', 'invoices', 'pricebook', 'mywork', 'tasks', 'alerts', 'inbox', 'apps', 'me', ...NAV_GROUPS.flatMap(g => g.items)]);
 const navParse = h => { const s = String(h || '').replace(/^#\/?/, ''); return { r: s.split('?')[0].split('/')[0] || 'home', h: s || 'home' }; };
 const navSec = { root: '', stack: [] };
 let navIdx = 0, navMode = '', navLast = null;
@@ -10016,5 +10016,224 @@ INPUT.oppTypes = el => {
   db.settings.oppTypes = { ...(db.settings.oppTypes || {}), [d]: list.length ? list : OPP_DEFAULTS[d] };
   runLog('settings', `Opportunity types updated (${OPP_CATS[d][0]})`); oppApply(); save(); toast('Opportunity types saved');
 };
+/* ═════════════ Portal (Part 4): company header, switcher, top actions, mobile Home / Apps / Settings ═════════════ */
+{ const _ral = roleAllowList; roleAllowList = function () { const a = _ral(); return a ? [...new Set([...a, 'me', 'apps'])] : a; }; }
+const APP_VERSION = '20261221b';
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+// Empresa activa: logo, nombre y ciudad/estado (Settings › Company).
+function coInfo() {
+  const s = (db && db.settings) || {}, name = s.company || (cloud.acting && cloud.acting.name) || (cloud.company && cloud.company.name) || 'Tasquill';
+  const logo = /^https:\/\/[^\s"'<>]+$/.test(s.logo || '') ? s.logo : '';
+  return { name, logo, loc: [s.city, s.state].map(x => String(x || '').trim()).filter(Boolean).join(', '), color: /^#[0-9a-f]{6}$/i.test(s.brandColor || '') ? s.brandColor : '' };
+}
+const coCanSwitch = () => cloud.on && !!(cloud.platform || cloud.superadmin);
+const coLogo = (c, cls = 'co-logo') => `<span class="${cls}"${!c.logo && c.color ? ` style="background:${c.color}"` : ''}>${c.logo ? `<img src="${esc(c.logo)}" alt="">` : esc(initials(c.name))}</span>`;
+function coBlock(where) {
+  const c = coInfo(), sw = coCanSwitch();
+  return `${coLogo(c)}<span class="co-txt"><span class="co-name">${esc(c.name)}</span>${c.loc ? `<span class="co-loc">${esc(c.loc)}</span>` : ''}</span>${sw ? `<button type="button" class="co-sw" data-co-switch="${where}" aria-label="Switch company" aria-haspopup="menu">${ico('chev')}</button>` : ''}`;
+}
+async function coSwitchMenu(btn) {
+  const old = $('#coMenu'); if (old) { old.remove(); return; }
+  const m = document.createElement('div'); m.id = 'coMenu'; m.className = 'dropdown open co-menu'; m.setAttribute('role', 'menu');
+  m.innerHTML = '<div class="small muted" style="padding:8px 12px">Loading companies…</div>';
+  document.body.appendChild(m); const r = btn.getBoundingClientRect(); m.style.top = (r.bottom + 6) + 'px'; m.style.left = Math.max(8, Math.min(r.left - 200, innerWidth - 300)) + 'px';
+  let list = cloud.pfList; if (!list) { try { const { data } = await cloud.sb.rpc('platform_companies'); list = cloud.pfList = data || []; } catch (e) { list = []; } }
+  const cur = cloud.acting ? cloud.acting.id : cloud.company && cloud.company.id;
+  m.innerHTML = `<div class="co-menu-h">Switch company</div>${cloud.acting ? `<button role="menuitem" data-co-exit>${ico('home')} Back to my company</button>` : ''}${list.filter(c => !c.deletedAt).map(c => `<button role="menuitem" data-co-open="${esc(c.id)}" ${c.id === cur ? 'aria-current="true" class="on"' : ''}>${esc(c.name)}${c.id === cur ? ' <span class="small muted">· current</span>' : ''}</button>`).join('') || '<div class="small muted" style="padding:8px 12px">No other companies</div>'}<a role="menuitem" href="#/platform" class="co-menu-all">All companies →</a>`;
+}
+document.addEventListener('click', async e => {
+  const sw = e.target.closest('[data-co-switch]'); if (sw) { e.preventDefault(); e.stopPropagation(); coSwitchMenu(sw); return; }
+  const m = $('#coMenu'); if (!m) return;
+  const o = e.target.closest('[data-co-open]'), x = e.target.closest('[data-co-exit]');
+  if (o) { const cur = cloud.acting ? cloud.acting.id : cloud.company && cloud.company.id; m.remove(); if (o.dataset.coOpen === cur) return; try { await pfRpc('platform_open_company', { p_company: o.dataset.coOpen }); location.hash = '#/home'; location.reload(); } catch (er) { toast(er.message); } return; }
+  if (x) { m.remove(); ACT.pfExit(); return; }
+  if (!e.target.closest('#coMenu')) m.remove();
+}, true);
+
+// Acciones rápidas: solo las que el rol puede usar.
+const QUICK = [
+  { k: 'contact', label: 'Add Contact', ic: 'userPlus', ok: () => navOK('customers'), run: () => ACT.newCustomer({ dataset: {} }) },
+  { k: 'call', label: 'Make a Call', ic: 'phone', ok: () => navOK('customers'), run: () => qaCall() },
+  { k: 'message', label: 'New Message', ic: 'sms', ok: () => chatAllowed(), run: () => ACT.chatNew() },
+  { k: 'payment', label: 'New Payment', ic: 'dollar', ok: () => navOK('invoices'), run: () => ACT.newInvoice({ dataset: {} }) },
+  { k: 'opp', label: 'New Opportunity', ic: 'pipeline', ok: () => navOK('pipeline') || navOK('leads'), run: () => ACT.newLead({ dataset: {} }) },
+  { k: 'appt', label: 'Book Appointment', ic: 'calendar', ok: () => navOK('schedule') && navOK('jobs'), run: () => ACT.newJob({ dataset: {} }) },
+  { k: 'ai', label: 'New Ask AI Chat', ic: 'sparkle', ok: () => true, run: () => openHelp() },
+];
+const quickList = () => QUICK.filter(q => { try { return q.ok(); } catch (e) { return false; } });
+function qaCall() {
+  modal({ title: 'Make a call', body: '<div class="cp-box"></div><div id="qaCallOut" class="mt"></div>', onMount(bg) {
+    custPicker($('.cp-box', bg), { onPick(id) { const c = db.customers.find(x => x.id === id); const o = $('#qaCallOut', bg); if (!c) { o.innerHTML = ''; return; } o.innerHTML = c.phone ? `<a class="btn primary" href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}">${ico('phone')} Call ${esc(c.name)} · ${esc(c.phone)}</a>` : `<p class="small muted">${esc(c.name)} has no phone number.</p>`; } });
+  } });
+}
+function qaMenu(btn) {
+  const old = $('#qaMenu'); if (old) { old.remove(); return; }
+  const m = document.createElement('div'); m.id = 'qaMenu'; m.className = 'dropdown open qa-menu'; m.setAttribute('role', 'menu');
+  m.innerHTML = `<div class="co-menu-h">Quick actions</div>` + quickList().map(q => `<button role="menuitem" data-qa="${q.k}">${ico(q.ic)} ${esc(q.label)}</button>`).join('');
+  document.body.appendChild(m); const r = btn.getBoundingClientRect(); m.style.top = (r.bottom + 6) + 'px'; m.style.left = Math.max(8, Math.min(r.right - 240, innerWidth - 250)) + 'px';
+}
+function meMenu(btn) {
+  const old = $('#meMenu'); if (old) { old.remove(); return; }
+  const em = (cloud.user && cloud.user.email) || '', nm = myName() || (cloud.on ? em.split('@')[0] : 'Demo mode');
+  const m = document.createElement('div'); m.id = 'meMenu'; m.className = 'dropdown open me-menu'; m.setAttribute('role', 'menu');
+  m.innerHTML = `<div class="me-menu-h"><b>${esc(nm)}</b>${em ? `<span class="small muted em">${esc(em)}</span>` : ''}<span class="small muted">${esc(ROLE_LABEL[cloud.role] || (cloud.on ? '' : 'Demo'))} · ${esc(coInfo().name)}</span></div>
+    <a role="menuitem" href="#/me">${ico('settings')} My settings</a>${navOK('settings') ? `<a role="menuitem" href="#/settings">${ico('team')} Company settings</a>` : ''}${cloud.on ? `<button role="menuitem" data-act="signOut">${ico('logout')} Log out</button>` : ''}`;
+  document.body.appendChild(m); const r = btn.getBoundingClientRect(); m.style.top = (r.bottom + 6) + 'px'; m.style.left = Math.max(8, r.right - 260) + 'px';
+}
+document.addEventListener('click', e => {
+  const q = e.target.closest('[data-qa]'); if (q) { e.preventDefault(); const m = $('#qaMenu'); if (m) m.remove(); const a = QUICK.find(x => x.k === q.dataset.qa); if (a && a.ok()) a.run(); return; }
+  if (e.target.closest('#qaBtn')) { e.preventDefault(); qaMenu(e.target.closest('#qaBtn')); return; }
+  if (e.target.closest('#meMenuBtn')) { e.preventDefault(); meMenu(e.target.closest('#meMenuBtn')); return; }
+  if (e.target.closest('#supBtn')) { ACT.chatSupport(); return; }
+  if (e.target.closest('#askAiBtn')) { openHelp(); return; }
+  if (e.target.closest('[data-tab-chats]')) { chatsToggle(); return; }
+  if (e.target.closest('[data-tab-search]')) { openPalette(); return; }
+  ['#qaMenu', '#meMenu'].forEach(s => { const m = $(s); if (m && !e.target.closest(s)) m.remove(); });
+});
+
+// Encabezado: empresa (menú lateral y cabecera móvil) + acciones arriba a la derecha.
+function portalChrome() {
+  const brand = $('.sidebar .brand'); if (brand) { brand.classList.add('co-brand'); const html = coBlock('side'); if (brand.dataset.h !== html) { brand.innerHTML = html; brand.dataset.h = html; } }
+  const tb = $('.topbar'); if (!tb) return;
+  let ch = $('#coHead'); if (!ch) { ch = document.createElement('div'); ch.id = 'coHead'; ch.className = 'co-head m-only'; const bb = $('#backBtn'); (bb || $('#menuBtn')).after(ch); }
+  const html = coBlock('top'); if (ch.dataset.h !== html) { ch.innerHTML = html; ch.dataset.h = html; }
+  const kb = $('#searchBtn kbd'); if (kb) kb.textContent = isMac ? '⌘K' : 'Ctrl K';
+  const tr = $('.topbar .top-right'); if (!tr) return;
+  if (!$('#qaBtn')) tr.insertAdjacentHTML('afterbegin', `<button class="icon-btn d-only" id="qaBtn" aria-label="Quick actions" aria-haspopup="menu" data-tip="Quick actions">${ico('plus')}</button>`);
+  const askAi = $('#askAiBtn'); if (!$('#tasAiBtn') && !askAi) $('#qaBtn').insertAdjacentHTML('afterend', `<button class="icon-btn d-only" id="askAiBtn" aria-label="Ask AI" data-tip="Ask AI">${ico('sparkle')}</button>`); else if ($('#tasAiBtn') && askAi) askAi.remove();
+  if (!$('#supBtn')) tr.insertAdjacentHTML('beforeend', `<button class="icon-btn d-only" id="supBtn" aria-label="Support" data-tip="Support">${ico('help')}</button>`);
+  if (!$('#meGear')) tr.insertAdjacentHTML('beforeend', `<a class="icon-btn m-only" id="meGear" href="#/me" aria-label="Settings">${ico('settings')}</a>`);
+  const em = (cloud.user && cloud.user.email) || '', nm = myName() || (cloud.on ? em.split('@')[0] : 'Demo');
+  let mb = $('#meMenuBtn'); if (!mb) { tr.insertAdjacentHTML('beforeend', `<button class="me-av-btn d-only" id="meMenuBtn" aria-label="Profile menu" aria-haspopup="menu"></button>`); mb = $('#meMenuBtn'); }
+  const av = esc(initials(nm || 'U')); if (mb.textContent !== av) mb.textContent = initials(nm || 'U');
+  const bell = $('#bellBtn'); if (bell) bell.classList.toggle('has-dot', !$('#bellN').hidden);
+}
+// Barra inferior móvil: Home, Conversations, Search, Calendar, Apps.
+{ const _rn2 = renderNav; renderNav = function () {
+  _rn2.apply(this, arguments);
+  const tb = $('#tabbar'); if (tb) {
+    const r = navParse(location.hash).r, act = navActive(r), home = ['home', 'mywork'].find(navOK) || 'home';
+    const a = (href, ic, l, on) => `<a href="#/${href}" class="${on ? 'on' : ''}">${ico(ic)}<span>${l}</span></a>`;
+    const un = chatUnread();
+    tb.innerHTML = a(home, 'home', 'Home', act === home)
+      + (chatAllowed() ? `<button type="button" data-tab-chats>${ico('chat')}<span>Conversations</span>${un ? `<span class="cnt">${un > 99 ? '99+' : un}</span>` : ''}</button>` : '')
+      + `<button type="button" data-tab-search>${ico('search')}<span>Search</span></button>`
+      + (navOK('schedule') ? a('schedule', 'calendar', 'Calendar', act === 'schedule') : '')
+      + a('apps', 'more', 'Apps', act === 'apps');
+  }
+  try { portalChrome(); } catch (e) { /* ignore */ }
+}; }
+
+// Catálogo de apps (pantalla Apps y apps fijadas). Solo aparece lo que el rol puede abrir.
+const APP_CATS = [
+  ['Insights & Productivity', [['home', 'Dashboard', 'home'], ['dashboard', 'Business dashboard', 'chart'], ['schedule', 'Calendar', 'calendar'], ['tasks', 'Tasks', 'checkSquare'], ['mywork', 'My Work', 'star'], ['reports', 'Reports', 'chart'], ['@ai', 'Ask AI', 'sparkle']]],
+  ['Communication', [['@chats', 'Conversations', 'chat'], ['@call', 'Dialer', 'phone'], ['customers', 'Contacts', 'users'], ['alerts', 'Notifications', 'bell']]],
+  ['Sales & Operations', [['estimates', 'Estimates', 'file'], ['invoices', 'Invoices', 'receipt'], ['pricebook', 'Products', 'book'], ['pipeline', 'Opportunities', 'pipeline'], ['leads', 'Leads', 'userPlus'], ['jobs', 'Jobs', 'briefcase'], ['field', 'Field work orders', 'form'], ['permits', 'Permits', 'shield'], ['service', 'Service', 'settings'], ['plans', 'Memberships', 'clock'], ['purchasing', 'Purchasing', 'dollar'], ['tools', 'Calculators', 'code'], ['rebates', 'Rebates', 'star'], ['compdocs', 'Documents', 'file'], ['mydocs', 'My documents', 'file']]],
+  ['Marketing & Growth', [['workflows', 'Campaigns & workflows', 'megaphone'], ['runs', 'Automation log', 'clock']]],
+  ['Business', [['money', 'Money overview', 'dollar'], ['finance', 'Finance', 'dollar'], ['accounting', 'Accounting', 'book'], ['commissions', 'Commissions', 'dollar'], ['mycomm', 'My commissions', 'dollar'], ['boards', 'Team dashboards', 'chart'], ['team', 'Team', 'team'], ['integrations', 'Integrations', 'globe'], ['settings', 'Settings', 'settings'], ['platform', 'Companies', 'globe']]],
+];
+const appOK = k => k === '@ai' ? true : k === '@chats' ? chatAllowed() : k === '@call' ? navOK('customers') : navOK(k);
+function appsAll() {
+  const seen = new Set(), cats = APP_CATS.map(([c, list]) => [c, list.filter(([k]) => { if (seen.has(k) || !appOK(k)) return false; seen.add(k); return true; })]);
+  const rest = ['schedule', 'pipeline', 'customers', 'estimates', 'jobs', 'invoices', 'pricebook', ...NAV_GROUPS.flatMap(g => g.items)].filter(k => !seen.has(k) && navOK(k) && k !== 'home');
+  if (rest.length) cats.push(['More', [...new Set(rest)].map(k => [k, NAV_LABEL[k] || (NAV_ITEMS[k] || [])[2] || k, NAV_ICON[k] || 'more'])]);
+  return cats.filter(([, l]) => l.length);
+}
+const appTile = ([k, label, ic]) => k[0] === '@' ? `<button type="button" class="app-t" data-app="${k}">${ico(ic)}<span>${esc(label)}</span></button>` : `<a class="app-t" href="#/${k}">${ico(ic)}<span>${esc(label)}</span></a>`;
+document.addEventListener('click', e => { const t = e.target.closest('[data-app]'); if (!t) return; const k = t.dataset.app; if (k === '@ai') openHelp(); else if (k === '@chats') chatsToggle(); else if (k === '@call') qaCall(); });
+ROUTES.apps = () => {
+  const cats = appsAll();
+  return head('Apps', 'Everything you can open in ' + esc(coInfo().name)) + `<input class="inp mb" type="search" id="appQ" placeholder="Search Apps" aria-label="Search apps">
+    <div id="appCats">${cats.map(([c, l]) => `<section class="app-cat"><h3>${esc(c)}</h3><div class="app-grid">${l.map(appTile).join('')}</div></section>`).join('')}</div>`;
+};
+ROUTES['apps:after'] = () => { const q = $('#appQ'); if (!q) return; q.oninput = () => { const v = q.value.trim().toLowerCase(); $$('#appCats .app-cat').forEach(s => { let n = 0; $$('.app-t', s).forEach(t => { const hit = !v || t.textContent.toLowerCase().includes(v); t.hidden = !hit; n += hit; }); s.hidden = !n; }); }; };
+NAV_LABEL.apps = 'Apps'; NAV_LABEL.me = 'Settings';
+
+// Apps fijadas (cada usuario elige las suyas, en este dispositivo).
+const PIN_KEY = () => 'tasquill.pins.' + ((cloud.user && cloud.user.email) || 'local');
+const pinDefault = ['customers', 'pipeline', 'schedule', 'tasks', 'invoices', 'jobs'];
+function pinsGet() { let a = null; try { a = JSON.parse(localStorage.getItem(PIN_KEY()) || 'null'); } catch (e) { a = null; } const all = new Map(appsAll().flatMap(([, l]) => l).map(x => [x[0], x])); return (Array.isArray(a) ? a : pinDefault).filter(k => all.has(k)).slice(0, 8).map(k => all.get(k)); }
+ACT.pinsEdit = () => {
+  const cur = new Set(pinsGet().map(x => x[0]));
+  modal({ title: 'Pinned apps', body: `<p class="small muted" style="margin-top:0">Choose up to 8 apps for your Home screen.</p>${appsAll().map(([c, l]) => `<div class="small b mt">${esc(c)}</div><div class="pin-pick">${l.map(([k, label]) => `<label class="check"><input type="checkbox" value="${esc(k)}" ${cur.has(k) ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('')}</div>`).join('')}`,
+    foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="pinSave">Save</button>',
+    onMount(bg, close) {
+      bg.addEventListener('change', () => { const on = $$('input:checked', bg).length; $$('input', bg).forEach(i => { i.disabled = !i.checked && on >= 8; }); });
+      $('#pinSave', bg).onclick = () => { try { localStorage.setItem(PIN_KEY(), JSON.stringify($$('input:checked', bg).map(i => i.value))); } catch (e) { /* ignore */ } close(); render(); };
+    } });
+};
+
+// Home móvil: bienvenida, métricas, apps fijadas y acciones rápidas.
+function mHomeMetrics() {
+  const today = ymd(new Date()), since = Date.now() - 30 * DAY, out = [];
+  if (navOK('tasks')) { const t = (db.tasks || []).filter(x => !x.archived && (x.due === today || (x.done && String(x.doneAt || '').slice(0, 10) === today && x.due <= today))); out.push(['tasks', 'Tasks', `${t.filter(x => x.done).length}/${t.length}`, 'done today', 'checkSquare']); }
+  if (navOK('pipeline') || navOK('leads')) { const v = db.leads.filter(l => typeof divOK !== 'function' || divOK(l)).filter(l => !CLOSED.includes(l.stage) && new Date(l.createdAt || 0).getTime() >= since).reduce((s, l) => s + num(l.value), 0); out.push([navOK('pipeline') ? 'pipeline' : 'leads', 'Pipeline Value', money(v), 'last 30 days', 'pipeline']); }
+  if (chatAllowed()) out.push(['@chats', 'Unread Messages', String(chatUnread()), 'last 30 days', 'chat']);
+  if (navOK('schedule')) { const n = db.jobs.filter(j => String(j.start || '').slice(0, 10) === today && j.status !== 'cancelled').length + (db.appts || []).filter(a => a.status === 'booked' && a.start && ymd(new Date(a.start)) === today).length; out.push(['schedule', 'Appointments', String(n), 'today', 'calendar']); }
+  return out;
+}
+function mHome() {
+  const nm = myName() || (cloud.on ? ((cloud.user && cloud.user.email) || '').split('@')[0] : 'there'), pins = pinsGet(), qa = quickList();
+  const card = ([k, l, v, s, ic]) => { const inner = `<span class="mh-ic">${ico(ic)}</span><span class="mh-l">${l}</span><span class="mh-v">${esc(v)}</span><span class="mh-s">${s}</span>`; return k[0] === '@' ? `<button type="button" class="mh-card" data-app="${k}">${inner}</button>` : `<a class="mh-card" href="#/${k}">${inner}</a>`; };
+  return `<div class="m-home m-only">
+    <div class="mh-top"><h1>Welcome, ${esc(String(nm).split(' ')[0])}</h1><button class="icon-btn" data-act="mRefresh" aria-label="Refresh">${ico('clock')}</button></div>
+    <div class="mh-grid">${mHomeMetrics().map(card).join('')}</div>
+    <div class="mh-sec"><div class="mh-h"><h2>Pinned Apps</h2><button class="btn sm ghost" data-act="pinsEdit">Edit</button></div><div class="app-grid">${pins.map(appTile).join('') || '<p class="small muted">No pinned apps — tap Edit.</p>'}</div></div>
+    <div class="mh-sec"><div class="mh-h"><h2>Quick Actions</h2></div><div class="qa-list">${qa.map(q => `<button type="button" class="qa-it" data-qa="${q.k}">${ico(q.ic)}<span>${esc(q.label)}</span></button>`).join('')}</div></div>
+  </div>`;
+}
+ACT.mRefresh = async () => { toast('Refreshing…'); try { if (cloud.on) await sync(); } catch (e) { /* ignore */ } render(); toast('Up to date'); };
+{ const _h = ROUTES.home; ROUTES.home = id => mHome() + _h(id); }
+
+// Settings personales (engranaje en móvil, "My settings" en web).
+ROUTES.me = () => {
+  const em = (cloud.user && cloud.user.email) || '', nm = myName() || (cloud.on ? em.split('@')[0] : 'Demo mode');
+  let th = ''; try { th = localStorage.getItem('opsboss.theme') || ''; } catch (e) { th = ''; }
+  const row = (ic, label, sub, attrs) => `<${attrs.startsWith('href') ? 'a' : 'button type="button"'} class="me-row" ${attrs}>${ico(ic)}<span><b>${label}</b>${sub ? `<span class="small muted">${sub}</span>` : ''}</span>${ico('chev')}</${attrs.startsWith('href') ? 'a' : 'button'}>`;
+  return head('Settings', '') + `<div class="me-page">
+    <div class="card mb"><div class="card-b me-id"><span class="me-av">${esc(initials(nm))}</span><div><b>${esc(nm)}</b><div class="small muted">${esc(em)}</div><div class="small muted">${esc(ROLE_LABEL[cloud.role] || (cloud.on ? '' : 'Demo'))} · ${esc(coInfo().name)}</div></div></div></div>
+    <div class="me-grp"><h3>Account</h3>
+      ${row('users', 'My profile', 'Name, email and role', 'data-act="meProfile"')}
+      ${cloud.on ? row('shield', 'Security', 'Change your password', 'data-act="mePassword"') : ''}
+      ${navOK('settings') && canAdmin() ? row('dollar', 'Payment settings', 'Card / ACH payments in the customer portal', 'href="#/settings"') : ''}
+      ${navOK('settings') && canAdmin() ? row('phone', 'Inbound call settings', 'Calls and texts come in through HighLevel', 'href="#/integrations"') : ''}
+      ${navOK('settings') ? row('team', 'Company settings', 'Business profile, industry, logo', 'href="#/settings"') : ''}
+    </div>
+    <div class="me-grp"><h3>App settings</h3>
+      <div class="me-row static">${ico('moon')}<span><b>Appearance</b></span><span class="seg" role="radiogroup" aria-label="Appearance">${[['light', 'Light'], ['dark', 'Dark'], ['', 'System']].map(([v, l]) => `<button type="button" role="radio" aria-checked="${th === v}" class="${th === v ? 'on' : ''}" data-act="meTheme" data-v="${v}">${l}</button>`).join('')}</span></div>
+      <div class="me-row static">${ico('globe')}<span><b>Language</b><span class="small muted">You choose it; it never changes on its own</span></span><select class="inp" style="width:auto" aria-label="Language"><option selected>English</option><option disabled>Español (coming soon)</option></select></div>
+    </div>
+    <div class="me-grp"><h3>Additional resources</h3>
+      ${row('bell', 'Diagnose notifications', 'Check that alerts can reach this device', 'data-act="meNotif"')}
+      ${row('help', 'Support & diagnostics', 'Write to support or copy diagnostic info', 'data-act="meSupport"')}
+      ${row('file', 'View licenses', 'Open-source software used in Tasquill', 'data-act="meLicenses"')}
+    </div>
+    ${cloud.on ? `<button class="btn danger full mt" data-act="signOut">${ico('logout')} Log out</button>` : ''}
+    <p class="small muted center mt">Tasquill · version ${APP_VERSION}</p>
+  </div>`;
+};
+Object.assign(ACT, {
+  meTheme: el => { const v = el.dataset.v; try { v ? localStorage.setItem('opsboss.theme', v) : localStorage.removeItem('opsboss.theme'); } catch (e) { /* ignore */ } if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; render(); },
+  meProfile: () => { const em = (cloud.user && cloud.user.email) || ''; modal({ title: 'My profile', body: `<div class="form"><label class="f">Name<input class="inp" value="${esc(myName() || em.split('@')[0])}" disabled></label><label class="f">Email<input class="inp" value="${esc(em)}" disabled></label><label class="f">Role<input class="inp" value="${esc(ROLE_LABEL[cloud.role] || '')}" disabled></label><label class="f">Company<input class="inp" value="${esc(coInfo().name)}" disabled></label></div><p class="small muted">Your name and role are managed by your company’s owner or admin in Settings › Team.</p>`, foot: '<button class="btn" data-dismiss>Close</button>' }); },
+  mePassword: () => modal({ title: 'Change password', body: `<form class="form" id="pwF" style="grid-template-columns:1fr"><label class="f">New password<input class="inp" type="password" name="p1" minlength="8" required autocomplete="new-password"></label><label class="f">Repeat it<input class="inp" type="password" name="p2" minlength="8" required autocomplete="new-password"></label></form>`, foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="pwGo">Change password</button>', onMount(bg, close) {
+    $('#pwGo', bg).onclick = async () => { const f = $('#pwF', bg); if (!f.reportValidity()) return; if (f.p1.value !== f.p2.value) { toast('The passwords don’t match'); return; } const b = $('#pwGo', bg); b.disabled = true; const { error } = await cloud.sb.auth.updateUser({ password: f.p1.value }); b.disabled = false; if (error) { toast(error.message); return; } close(); toast('Password changed'); };
+  } }),
+  meNotif: async () => {
+    const has = 'Notification' in window, perm = has ? Notification.permission : 'unsupported', sw = 'serviceWorker' in navigator ? !!(await navigator.serviceWorker.getRegistration().catch(() => null)) : false;
+    const li = (okv, t) => `<li>${okv ? '✅' : '⚠️'} ${t}</li>`;
+    modal({ title: 'Diagnose notifications', body: `<ul class="plain">${li(has, has ? 'This browser supports notifications' : 'This browser doesn’t support notifications')}${li(perm === 'granted', 'Permission: ' + perm)}${li(sw, sw ? 'App installed / offline support active' : 'Offline support not active yet')}${li(cloud.on, cloud.on ? 'Signed in — alerts sync live' : 'Demo mode — alerts stay on this device')}</ul><p class="small muted">In-app alerts (the bell) always work while the app is open.</p>`,
+      foot: `${has && perm === 'default' ? '<button class="btn primary" id="nfAsk">Allow notifications</button>' : ''}<button class="btn" data-dismiss>Close</button>`, onMount(bg, close) { const b = $('#nfAsk', bg); if (b) b.onclick = async () => { await Notification.requestPermission().catch(() => {}); close(); ACT.meNotif(); }; } });
+  },
+  meSupport: () => { const info = `Tasquill ${APP_VERSION} · ${cloud.on ? 'cloud' : 'demo'} · role ${cloud.role || '-'} · company ${coInfo().name} · ${navigator.userAgent}`; modal({ title: 'Support & diagnostics', body: `<p>Copy this and include it when you write to support:</p><textarea class="inp" rows="4" readonly id="diagT">${esc(info)}</textarea>`, foot: '<button class="btn" id="diagCp">Copy</button><button class="btn primary" id="diagSup">Write to support</button>', onMount(bg, close) { $('#diagCp', bg).onclick = () => { navigator.clipboard && navigator.clipboard.writeText(info).then(() => toast('Copied'), () => {}); }; $('#diagSup', bg).onclick = () => { close(); ACT.chatSupport(); }; } }); },
+  meLicenses: () => modal({ title: 'Licenses', body: `<ul class="plain"><li><b>Supabase JS</b> — MIT License</li><li><b>Inter</b> typeface — SIL Open Font License 1.1</li><li>Icons — drawn for Tasquill</li></ul><p class="small muted">Tasquill © ${new Date().getFullYear()}. All rights reserved.</p>`, foot: '<button class="btn" data-dismiss>Close</button>' }),
+});
+
+// Settings › Company: ciudad y estado para el encabezado.
+{ const _st2 = ROUTES.settings; ROUTES.settings = () => {
+  const html = _st2(), s = db.settings, i = html.indexOf('data-k="address"'); if (i < 0) return html;
+  const j = html.indexOf('</label>', i); if (j < 0) return html;
+  const f = (k, l, ph) => `<label class="f">${l}<input class="inp" data-act-input="setting" data-k="${k}" value="${esc(s[k] || '')}" placeholder="${ph}" maxlength="60"></label>`;
+  return html.slice(0, j + 8) + f('city', 'City', 'Boston') + f('state', 'State', 'MA') + html.slice(j + 8);
+}; }
 boot();
 })();
