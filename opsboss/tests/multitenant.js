@@ -54,13 +54,11 @@ async function session(b, { home, superadmin, rows }) {
   assert(/Solar|HVAC|Roofing/.test(await p.textContent('#view')), 'default Solar / HVAC / Roofing pipelines available');
   await p.evaluate(() => location.hash = '#/settings'); await p.waitForTimeout(700);
   let v = await p.textContent('#view');
-  assert(/Your Tasquill workspace/.test(v) && /Integration keys/.test(v) && /opsboss-stripe-webhook\?c=/.test(await p.innerHTML('#keysBox')), 'settings: company workspace, logo and integration keys with the company webhook URL');
+  assert(/Your Tasquill workspace/.test(v) && !/Integration keys/.test(v.replace(/below, in Integration keys/, '')) && !(await p.$('#keysBox')), 'settings: company workspace and logo; integration keys are only in Agency View');
   await p.setInputFiles('[data-up="company.logo"]', { name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') }); await p.waitForTimeout(800);
   const paths = await p.evaluate(() => window.__paths);
   assert(paths.length === 1 && paths[0].startsWith(CO + '/proposal/'), `logo uploaded under the company folder (${paths[0]})`);
   assert(await p.evaluate(() => !!document.querySelector('#view .qb-ph img[src^="https://cdn.test/"]')), 'logo shows in Settings');
-  await p.fill('#key_stripe_secretKey', 'sk_test_abcd1234'); await p.click('[data-act="keySave"][data-field="secretKey"]'); await p.waitForTimeout(500);
-  assert(/saved …1234/.test(await p.textContent('#keysBox')) && !/abcd1234/.test(await p.innerHTML('#keysBox')), 'Stripe key saved write-only (only the last 4 shown)');
   await p.evaluate(() => location.hash = '#/companies'); await p.waitForTimeout(300);
   assert(/isn’t available/.test(await p.textContent('#view')) && !(await p.$$eval('#nav a', a => a.map(x => x.getAttribute('href')))).includes('#/companies'), 'company owner cannot open Companies');
   assert(!/Nexis/.test(await p.evaluate(() => { location.hash = '#/settings'; return document.body.innerText; })), 'no “Nexis” text for another company');
@@ -78,6 +76,9 @@ async function session(b, { home, superadmin, rows }) {
   assert(/aaaaaaaa/.test(await p.innerHTML('#modalRoot')), 'when email is not set up, the invite link is shown to send manually');
   const tn = await p.evaluate(() => { location.hash = '#/settings'; return 0; }); void tn; await p.waitForTimeout(500);
   const paths2 = await p.evaluate(() => window.__paths);
+  await p.evaluate(() => { const m = document.getElementById('modalRoot'); if (m) m.innerHTML = ''; }); await p.waitForTimeout(300); await p.$eval('#keysBox', e => e.scrollIntoView());
+  await p.fill('#key_stripe_secretKey', 'sk_test_abcd1234'); await p.click('[data-act="keySave"][data-field="secretKey"]'); await p.waitForTimeout(500);
+  assert(/saved …1234/.test(await p.textContent('#keysBox')) && !/abcd1234/.test(await p.innerHTML('#keysBox')) && /Tasquill agency/.test(await p.textContent('#view')), 'agency: Stripe key saved write-only (only the last 4 shown), card marked Tasquill agency');
   assert(paths2.length === 0, 'nothing uploaded');
   assert(!errs.length, 'super-admin: no page errors ' + errs.join(' | ')); await p.close();
   await b.close();

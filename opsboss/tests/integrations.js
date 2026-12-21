@@ -45,8 +45,8 @@ async function session(b, { platform, acting, missing }) {
 }
 const go = async (p, h) => { await p.evaluate(x => { location.hash = x; }, h); await p.waitForTimeout(600); };
 const J = (r, o, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
-async function mock(b, prov) {
-  const s = await session(b, { platform: false, acting: false }); s.calls = [];
+async function mock(b, prov, platform = true) {
+  const s = await session(b, { platform, acting: false }); s.calls = [];
   await s.p.route('**/functions/v1/opsboss-connect', r => { const body = JSON.parse(r.request().postData() || '{}'); s.calls.push(body);
     if (body.action === 'status') return J(r, { providers: prov, redirectUri: 'https://x.supabase.co/functions/v1/opsboss-connect' });
     if (body.action === 'connect') return J(r, { url: 'http://localhost:8765/opsboss/?fake-oauth=1#/integrations?conn=' + body.provider + ':connected' });
@@ -69,13 +69,16 @@ async function mock(b, prov) {
   await go(p, '#/integrations'); await p.waitForTimeout(1200);
   const card = k => p.textContent(`[data-integ="${k}"]`);
   for (const n of ['Google Calendar', 'Google Drive', 'Gmail', 'Outlook', 'Stripe', 'QuickBooks', 'HighLevel', 'HubSpot']) ok((await p.textContent('#view')).includes(n), 'card: ' + n);
+  { const c = await mock(b, JSON.parse(JSON.stringify(prov)), false); await go(c.p, '#/integrations'); await c.p.waitForTimeout(800); const v = await c.p.textContent('#view');
+    ok(/Google Calendar/.test(v) && !/Company accounts/.test(v) && !(await c.p.$('[data-integ="stripe"], [data-integ="ghl"], [data-integ="hubspot"], [data-integ="qbo"]')), 'company owner (not Tasquill): personal accounts only, company integrations live in Agency View');
+    ok(!/MICROSOFT_CLIENT|GOOGLE_CLIENT|secret/i.test(await c.p.textContent('.in-grid')), 'companies see no technical steps or secret names'); await c.p.close(); }
   ok(/Connected/.test(await card('gcal')) && /me@gmail\.test/.test(await card('gcal')), 'Google Calendar shows connected with the account');
   ok(/Connected/.test(await card('gmail')) && await p.$('[data-integ="gmail"] [data-act="integOff"]'), 'Gmail connected → Disconnect button');
   ok(/Not connected/.test(await card('gdrive')) && await p.$('[data-integ="gdrive"] [data-act="integOn"]'), 'Google Drive not connected → Connect button');
-  ok(/Coming soon/.test(await card('outlook')) && !(await p.$('[data-integ="outlook"] [data-act="integOn"]')) && !/MICROSOFT_CLIENT/.test(await card('outlook')), 'Outlook not switched on → “Coming soon”, no technical steps for companies');
+  ok(/Coming soon/.test(await card('outlook')) && !(await p.$('[data-integ="outlook"] [data-act="integOn"]')) , 'Outlook not switched on → “Coming soon”');
   ok(/Connected/.test(await card('stripe')) && /4242/.test(await card('stripe')), 'Stripe shows the saved key (last 4 only)');
   ok(/Not connected/.test(await card('hubspot')) && /Not connected/.test(await card('qbo')), 'HubSpot and QuickBooks show not connected');
-  ok(!/sk_live|secret/i.test(await p.textContent('.in-grid')), 'no secret values on the page');
+  ok(!/sk_live_|sk_test_|whsec_/i.test(await p.textContent('.in-grid')), 'no secret values on the page');
   // one-click connect
   await p.click('[data-integ="gdrive"] [data-act="integOn"]'); await p.waitForTimeout(2500);
   const cn = calls.find(c => c.action === 'connect');
