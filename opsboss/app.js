@@ -7149,14 +7149,14 @@ function navBadges() {
 }
 let navOpen = null;
 function renderNav() {
-  const route = (location.hash.slice(2).split('?')[0] || 'home').split('/')[0], active = NAV_PARENT[route] || route, B = navBadges();
+  const route = (location.hash.slice(2).split('?')[0] || 'home').split('/')[0], active = navActive(route), B = navBadges();
   if (!navOpen) { navOpen = {}; try { navOpen = JSON.parse(localStorage.getItem('tasquill.navOpen') || '{}') || {}; } catch (e) { navOpen = {}; } }
   const link = (r, sub) => `<a href="#/${r}" class="${active === r ? 'active' : ''}"${active === r ? ' aria-current="page"' : ''}>${sub ? '' : `<span class="ic">${ico(NAV_ICON[r] || 'more')}</span>`}<span>${NAV_LABEL[r] || (NAV_ITEMS[r] ? NAV_ITEMS[r][2] : r)}</span>${B[r] ? `<span class="badge" aria-label="${B[r]} pending">${B[r]}</span>` : ''}</a>`;
   const g1 = ['home', 'schedule', 'pipeline'].filter(navOK), g2 = ['customers', 'estimates', 'jobs', 'invoices', 'pricebook'].filter(navOK);
   const groups = NAV_GROUPS.map(g => ({ ...g, items: g.items.filter(navOK) })).filter(g => g.items.length);
-  const grp = g => { const has = g.items.includes(active), open = has || navOpen[g.k] === true || (navOpen[g.k] === undefined && !g1.length); return `<details class="nav-g${has ? ' has-active' : ''}" data-navg="${g.k}" ${open ? 'open' : ''}><summary><span class="ic">${ico(g.ic)}</span><span>${g.label}</span><span class="chev">${ico('chev')}</span></summary><div class="sub">${g.items.map(r => link(r, true)).join('')}</div></details>`; };
+  const grp = g => { const has = g.items.includes(active), open = state.navG === undefined ? has : state.navG === g.k; return `<details class="nav-g${has ? ' has-active' : ''}" data-navg="${g.k}" ${open ? 'open' : ''}><summary><span class="ic">${ico(g.ic)}</span><span>${g.label}</span><span class="chev">${ico('chev')}</span></summary><div class="sub">${g.items.map(r => link(r, true)).join('')}</div></details>`; };
   $('#nav').innerHTML = g1.map(r => link(r)).join('') + (g1.length && g2.length ? '<div class="nav-sep" role="separator"></div>' : '') + g2.map(r => link(r)).join('') + (groups.length ? '<div class="nav-sep" role="separator"></div>' : '') + groups.map(grp).join('');
-  $$('#nav .nav-g').forEach(d => { d.ontoggle = () => { navOpen[d.dataset.navg] = d.open; try { localStorage.setItem('tasquill.navOpen', JSON.stringify(navOpen)); } catch (e) { /* ignore */ } }; });
+  $$('#nav .nav-g').forEach(d => { d.ontoggle = () => { const k = d.dataset.navg; if (d.open) { state.navG = k; $$('#nav .nav-g').forEach(o => { if (o !== d && o.open) o.open = false; }); } else if (state.navG === k) state.navG = null; }; });
   $('#divFilter').innerHTML = [['all', 'All'], ...divOptions()].map(([k, v]) => `<button data-div="${k}" class="${state.div === k ? 'on' : ''}" aria-pressed="${state.div === k}">${k !== 'all' ? `<span class="div-dot d-${k}"></span> ` : ''}${v}</button>`).join('');
   const tn = $('#tasksN'); if (tn) { tn.textContent = B.tasks > 99 ? '99+' : B.tasks; tn.hidden = !B.tasks; }
   // Mobile bottom bar: Home, Schedule, Inbox, Jobs, More
@@ -9801,5 +9801,220 @@ function wfTrigParamText(t) {
   return '';
 }
 hydrateIcons();
+/* ═════════════ Navigation: one menu section open · Back inside the option · Dashboard when you come back ═════════════ */
+// Opciones del menú (nivel raíz). Todo lo demás (deal, customer, invoice/…) es un nivel dentro de la opción actual.
+const navRootsNow = () => new Set(['home', 'schedule', 'pipeline', 'customers', 'estimates', 'jobs', 'invoices', 'pricebook', 'mywork', 'tasks', 'alerts', 'inbox', ...NAV_GROUPS.flatMap(g => g.items)]);
+const navParse = h => { const s = String(h || '').replace(/^#\/?/, ''); return { r: s.split('?')[0].split('/')[0] || 'home', h: s || 'home' }; };
+const navSec = { root: '', stack: [] };
+let navIdx = 0, navMode = '', navLast = null;
+function navEnter(p) {
+  if (navRootsNow().has(p.r)) { navSec.root = p.r; navSec.stack = [p.h]; return; }
+  if (!navSec.root) { const par = NAV_PARENT[p.r] && navRootsNow().has(NAV_PARENT[p.r]) ? NAV_PARENT[p.r] : 'home'; navSec.root = par; navSec.stack = [par, p.h]; return; }
+  const i = navSec.stack.indexOf(p.h);
+  if (i >= 0) navSec.stack = navSec.stack.slice(0, i + 1); else navSec.stack.push(p.h);
+  if (navSec.stack.length > 40) navSec.stack.splice(1, navSec.stack.length - 40);
+}
+const navAtHome = () => navSec.stack.length <= 1 && navParse(location.hash).r === 'home';
+function navBackTarget() {
+  if (navSec.stack.length > 1) { navSec.stack.pop(); return navSec.stack[navSec.stack.length - 1]; }
+  navSec.root = 'home'; navSec.stack = ['home']; return 'home';
+}
+// El menú resalta la opción en la que estás, aunque estés dentro de un registro de otra lista.
+function navActive(route) { return navRootsNow().has(route) ? route : (navSec.root && navSec.root !== 'home' ? navSec.root : NAV_PARENT[route] || route); }
+const navStamp = i => { try { const st = history.state && typeof history.state === 'object' ? history.state : {}; history.replaceState({ ...st, tq: i }, '', location.href); } catch (e) { /* ignore */ } };
+// Cada entrada del historial del navegador lleva un número: si llegas a una más vieja es "Atrás" (botón del navegador o de Android).
+function navOnHash() {
+  const p = navParse(location.hash), st = history.state && typeof history.state === 'object' ? history.state : {};
+  navLast = location.hash; state.navG = undefined;
+  if (navMode === 'back') { navMode = ''; navStamp(++navIdx); return; }
+  if (navMode === 'fix' || navMode === 'home') { if (navMode === 'home') { navSec.root = 'home'; navSec.stack = ['home']; } navMode = ''; navStamp(navIdx); return; }
+  if (typeof st.tq === 'number' && st.tq < navIdx) {
+    const wasHome = navSec.stack.length <= 1 && navSec.root === 'home';
+    navIdx = st.tq;
+    if (wasHome && st.tq > 1) { navMode = 'first'; history.go(1 - st.tq); return 'redirect'; } // Atrás en el Dashboard: el siguiente Atrás sale de la app
+    const t = navBackTarget();
+    if (navParse('#/' + t).h !== p.h) { navMode = 'fix'; location.replace('#/' + t); return 'redirect'; }
+    return;
+  }
+  if (typeof st.tq === 'number' && st.tq > navIdx) { navIdx = st.tq; navEnter(p); return; }
+  navStamp(++navIdx); navEnter(p);
+}
+window.addEventListener('popstate', () => {
+  if (navMode !== 'first') return;
+  navMode = ''; const st = history.state || {}; if (typeof st.tq === 'number') navIdx = st.tq;
+  navSec.root = 'home'; navSec.stack = ['home']; navLast = location.hash;
+  if (navParse(location.hash).h !== 'home') { navMode = 'fix'; location.replace('#/home'); } else render();
+});
+function navBack() {
+  const t = navBackTarget();
+  if (navParse(location.hash).h === navParse('#/' + t).h) { render(); return; }
+  navMode = 'back'; location.hash = '#/' + t;
+}
+function navBackBtn() {
+  const tb = $('.topbar'); if (!tb) return;
+  let b = $('#backBtn');
+  if (!b) { b = document.createElement('button'); b.className = 'icon-btn back-btn'; b.id = 'backBtn'; b.type = 'button'; b.setAttribute('aria-label', 'Back'); b.title = 'Back'; b.innerHTML = ico('chevL'); b.onclick = () => navBack(); const mb = $('#menuBtn'); mb ? mb.after(b) : tb.prepend(b); }
+  const r = navParse(location.hash).r; b.hidden = r === 'home' || !!$('#auth:not([hidden])');
+  const t = navSec.stack.length > 1 ? navSec.stack[navSec.stack.length - 2] : 'home', lbl = NAV_LABEL[navParse('#/' + t).r] || (NAV_ITEMS[navParse('#/' + t).r] || [])[2] || 'Home';
+  b.title = 'Back to ' + lbl; b.setAttribute('aria-label', 'Back to ' + lbl);
+}
+{ const _rn = render; render = function () {
+  if (location.hash !== navLast) { if (navOnHash() === 'redirect') return; }
+  else if (!(history.state && typeof history.state.tq === 'number')) navStamp(navIdx);
+  const out = _rn.apply(this, arguments); try { navBackBtn(); } catch (e) { /* ignore */ } return out;
+}; }
+
+// Borradores: si sales de la app con un formulario a medias, se guarda y te lo ofrece al volver a abrirlo.
+const DRAFT_KEY = 'tasquill.draft';
+function draftSaveOpen() {
+  const bg = [...$$('#modalRoot .modal-bg')].reverse().find(b => b._tqDirty && $('#mform', b)); if (!bg) return false;
+  const vals = {}; $$('#mform [name]', bg).forEach(i => { if (i.type !== 'file' && i.type !== 'password') vals[i.name] = i.type === 'checkbox' ? i.checked : i.value; });
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: bg._tqTitle, vals, ts: Date.now(), hash: location.hash })); } catch (e) { return false; }
+  return true;
+}
+const draftGet = () => { try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); return d && Date.now() - d.ts < 7 * DAY ? d : null; } catch (e) { return null; } };
+const draftClear = () => { try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ } };
+{ const _form = form; form = function (o) {
+  const m = _form(o); const bg = m && m.el; if (!bg) return m;
+  bg._tqTitle = String(o.title || '');
+  const mark = e => { if (e.isTrusted) bg._tqDirty = true; };
+  bg.addEventListener('input', mark); bg.addEventListener('change', mark);
+  const sv = $('[data-save]', bg); if (sv) sv.addEventListener('click', () => { const d = draftGet(); if (d && d.title === bg._tqTitle) draftClear(); });
+  const d = draftGet();
+  if (d && d.title === bg._tqTitle) {
+    const bar = document.createElement('div'); bar.className = 'draft-bar';
+    bar.innerHTML = `<span>You have an unsaved draft of this form from ${esc(new Date(d.ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.</span><button type="button" class="btn sm primary" data-draft="restore">Restore</button><button type="button" class="btn sm ghost" data-draft="discard">Discard</button>`;
+    const f = $('#mform', bg); f.parentNode.insertBefore(bar, f);
+    bar.onclick = e => {
+      const b = e.target.closest('[data-draft]'); if (!b) return;
+      if (b.dataset.draft === 'restore') Object.entries(d.vals).forEach(([k, v]) => { const i = $(`#mform [name="${k}"]`, bg); if (!i) return; if (i.type === 'checkbox') i.checked = !!v; else i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); });
+      draftClear(); bar.remove(); bg._tqDirty = b.dataset.draft === 'restore';
+    };
+  }
+  return m;
+}; }
+
+// Al volver a la app después de salir (segundo plano), abre el Dashboard con el menú cerrado.
+// No pasa si saliste solo un momento (menos de 1 minuto) ni mientras eliges una foto o archivo.
+const NAV_RESUME_MS = 60000;
+let navHiddenAt = 0, navPicking = 0;
+document.addEventListener('click', e => { const t = e.target; if (t.closest && (t.closest('input[type=file]') || (t.closest('label') && t.closest('label').querySelector('input[type=file]')))) navPicking = Date.now(); }, true);
+document.addEventListener('change', e => { if (e.target && e.target.type === 'file') navPicking = 0; }, true);
+function navGoHome() {
+  draftSaveOpen();
+  $$('#modalRoot .modal-bg').forEach(b => b.remove());
+  const sb = $('#sidebar'); if (sb) sb.classList.remove('open');
+  state.navG = null;
+  if (navParse(location.hash).h === 'home') { navSec.root = 'home'; navSec.stack = ['home']; render(); } else { navMode = 'home'; location.replace('#/home'); }
+  window.scrollTo(0, 0);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { navHiddenAt = Date.now(); draftSaveOpen(); return; }
+  const away = navHiddenAt ? Date.now() - navHiddenAt : 0; navHiddenAt = 0;
+  if (away < NAV_RESUME_MS || (navPicking && Date.now() - navPicking < 10 * 60000)) return;
+  const au = $('#auth'); if (au && !au.hidden) return;
+  navGoHome();
+});
+// Nueva pestaña o la app abierta de nuevo: entra al Dashboard. Los links a un registro (#/job/123) y los regresos de Google/QuickBooks (?…) se respetan.
+try {
+  if (!sessionStorage.getItem('tasquill.tab')) {
+    sessionStorage.setItem('tasquill.tab', '1');
+    const p = navParse(location.hash);
+    if (location.hash.startsWith('#/') && !location.hash.includes('?') && !p.h.includes('/') && p.r !== 'home') history.replaceState(history.state, '', location.pathname + location.search + '#/home');
+  }
+} catch (e) { /* ignore */ }
+
+/* ═════════════ Deals: only the company's industry calculator · "Customer - Type" names · editable opportunity types ═════════════ */
+const IND_KEYS = ['solar', 'hvac', 'roofing'];
+const compInds = () => { const a = db && db.settings && db.settings.industries; return Array.isArray(a) && a.length ? IND_KEYS.filter(k => a.includes(k)) : null; };
+const indWarn = () => `<div class="ind-warn">${ico('help')}<div><b>Your company has no industry assigned yet.</b> ${canAdmin() ? '<a href="#/settings">Choose it in Settings › Company (business profile)</a> and the matching calculator appears here.' : 'Ask an owner or admin to choose it in Settings › Company (business profile).'}</div></div>`;
+{ const _rd = render; render = function () { if (db && db.settings && !cloud.on && !Array.isArray(db.settings.industries)) db.settings.industries = [...IND_KEYS]; oppApply(); return _rd.apply(this, arguments); }; }
+
+// Tipos de oportunidad editables (Settings › Pipelines). Por defecto, los de siempre.
+const OPP_DEFAULTS = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(OPP_CATS).map(([d, [, list]]) => [d, list]))));
+let oppSig = '';
+function oppApply() {
+  const s = (db && db.settings && db.settings.oppTypes) || {}, sig = JSON.stringify(s); if (sig === oppSig) return; oppSig = sig;
+  Object.keys(OPP_CATS).forEach(d => { OPP_CATS[d][1] = Array.isArray(s[d]) && s[d].length ? s[d] : OPP_DEFAULTS[d]; });
+  OPP_FLAT.splice(0, OPP_FLAT.length, ...Object.entries(OPP_CATS).flatMap(([d, [, list]]) => list.map(x => [d + ':' + x, x])));
+}
+const oppOptionsFor = (cur, allowed) => `<option value="">Choose…</option>` + Object.entries(OPP_CATS).filter(([d]) => !allowed || allowed.includes(d) || String(cur).startsWith(d + ':')).map(([d, [g, list]]) => `<optgroup label="${esc(g)}">${list.map(x => `<option value="${d}:${esc(x)}" ${cur === d + ':' + x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</optgroup>`).join('');
+
+{ const _lfx = leadFormUX; leadFormUX = function (root, l, isNew) {
+  const out = _lfx.apply(this, arguments);
+  const fld = n => $(`[name="${n}"]`, root);
+  const cat = fld('category'), title = fld('title'), sel = fld('customerId'), nn = fld('newName'), dSel = fld('division'), pSel = fld('pipeKey');
+  const inds = compInds();
+  // Solo la industria (o industrias) de la compañía; un deal viejo conserva la suya.
+  if (inds) {
+    if (dSel) [...dSel.options].forEach(o => { if (!inds.includes(o.value) && o.value !== l.division) o.remove(); });
+    if (pSel) [...pSel.options].forEach(o => { const P = PIPELINES[o.value]; if (P && P.division && !inds.includes(P.division) && o.value !== pSel.value) o.remove(); });
+    if (pSel && PIPELINES[pSel.value] && PIPELINES[pSel.value].division && !inds.includes(PIPELINES[pSel.value].division) && isNew) { const alt = [...pSel.options].find(o => PIPELINES[o.value] && PIPELINES[o.value].division); if (alt) { pSel.value = alt.value; pSel.onchange && pSel.onchange(); } }
+    if (dSel && isNew && !inds.includes(dSel.value)) { dSel.value = inds[0]; dSel.dispatchEvent(new Event('change')); }
+  }
+  if (cat) cat.innerHTML = oppOptionsFor(l.category || '', inds);
+  // Nombre de la oportunidad = "Cliente - Tipo", hasta que la persona lo cambie a mano.
+  if (title && cat) {
+    title.placeholder = 'Filled in as “Customer - Type” — change it if you like';
+    const typeOf = () => (cat.value.split(':')[1]) || '';
+    const custName = () => sel && sel.value && sel.value !== '__new' ? ((db.customers.find(c => c.id === sel.value) || {}).name || '') : (nn ? nn.value.trim() : '');
+    const compute = () => { const t = typeOf(), c = custName(); return t ? (c ? `${c} - ${t}` : t) : ''; };
+    let manual = !isNew && !!title.value.trim() && title.value !== compute() && title.value !== typeOf();
+    title.addEventListener('input', e => { if (e.isTrusted) manual = !!title.value.trim() && title.value !== compute(); });
+    const upd = () => { if (manual) return; const v = compute(); if (v && title.value !== v) title.value = v; };
+    cat.addEventListener('change', upd);
+    if (nn) nn.addEventListener('input', upd);
+    const sum = $('.cp-sum', root); if (sum) new MutationObserver(upd).observe(sum, { childList: true, subtree: true });
+  }
+  return out;
+}; }
+
+// Sin industria asignada: aviso en vez de la calculadora del deal.
+{ const _dpb = dealPriceBox; dealPriceBox = function (m, l) {
+  if (compInds()) return _dpb.apply(this, arguments);
+  const box = document.createElement('div'); box.className = 'f full dl-box'; box.innerHTML = '<div class="ld-docs-h">Pricing &amp; commission</div>' + indWarn();
+  const before = $('.ld-docs', m.el) || $('#mform button[type=submit]', m.el); $('#mform', m.el).insertBefore(box, before);
+  return () => l.deal;
+}; }
+{ const _dpc = dealPriceCard; dealPriceCard = l => { const inds = compInds(); if (!inds) return `<div class="card mb dl-card"><div class="card-h"><h3>Pricing &amp; commission</h3></div><div class="card-b">${indWarn()}</div></div>`; return _dpc(l); }; }
+
+// Calculadoras: solo las de la industria de la compañía.
+{ const _tl = ROUTES.tools; ROUTES.tools = () => {
+  const inds = compInds(); if (!inds) return head('Calculators', 'Field tools to quote faster') + `<div class="card"><div class="card-b">${indWarn()}</div></div>`;
+  const TAB = { solar: 'solar', roof: 'roofing', hvac: 'hvac' }, ok = Object.keys(TAB).filter(k => inds.includes(TAB[k]));
+  if (!ok.includes(state.tabs.tools || 'solar')) state.tabs.tools = ok[0];
+  let html = _tl();
+  Object.keys(TAB).filter(k => !ok.includes(k)).forEach(k => { html = html.replace(new RegExp(`<button data-act="tab" data-t="tools" data-v="${k}"[^>]*>[^<]*</button>`), ''); });
+  return html;
+}; }
+
+// Settings › Company: industria(s) de la compañía. Es lo que usan los deals y las calculadoras.
+{ const _st = ROUTES.settings; ROUTES.settings = () => {
+  const html = _st(), inds = compInds() || [], i = html.indexOf('data-k="company"'); if (i < 0) return html;
+  const j = html.indexOf('</label>', i); if (j < 0) return html;
+  const box = `<div class="f full ind-pick"><span>Industry <span class="muted small">— the deal calculator and the calculators page show only these</span></span><div class="row">${IND_KEYS.map(k => `<label class="check"><input type="checkbox" data-act-input="industry" data-k="${k}" ${inds.includes(k) ? 'checked' : ''} ${canAdmin() ? '' : 'disabled'}><span>${DIV[k].icon} ${esc(DIV[k].name)}</span></label>`).join('')}</div>${inds.length ? '' : '<span class="small warn-t">No industry assigned yet — deals show a notice instead of a calculator.</span>'}</div>`;
+  return html.slice(0, j + 8) + box + html.slice(j + 8);
+}; }
+INPUT.industry = el => {
+  if (!canAdmin()) return;
+  const a = new Set(compInds() || []); el.checked ? a.add(el.dataset.k) : a.delete(el.dataset.k);
+  db.settings.industries = IND_KEYS.filter(k => a.has(k));
+  runLog('settings', `Company industry set to ${db.settings.industries.map(k => DIV[k].name).join(', ') || 'none'}`);
+  save(); render();
+};
+
+// Settings › Pipelines: tipos de oportunidad (uno por línea).
+{ const _pe = ROUTES.pipelinesEdit; ROUTES.pipelinesEdit = () => {
+  const html = _pe(); if (!canEditSettings()) return html;
+  const inds = compInds() || IND_KEYS;
+  const card = `<div class="card mb" id="oppTypesCard"><div class="card-h"><h3>Opportunity types</h3></div><div class="card-b"><p class="small muted" style="margin-top:0">One per line. New deals are named “Customer - Type” automatically.</p><div class="grid g3">${inds.map(d => `<label class="f">${esc(OPP_CATS[d][0])}<textarea class="inp" rows="7" data-act-input="oppTypes" data-k="${d}">${esc(OPP_CATS[d][1].join('\n'))}</textarea></label>`).join('')}</div></div></div>`;
+  return html + card;
+}; }
+INPUT.oppTypes = el => {
+  if (!canEditSettings()) return;
+  const d = el.dataset.k, list = [...new Set(el.value.split('\n').map(x => x.trim().replace(/:/g, ' ')).filter(Boolean))].slice(0, 60);
+  db.settings.oppTypes = { ...(db.settings.oppTypes || {}), [d]: list.length ? list : OPP_DEFAULTS[d] };
+  runLog('settings', `Opportunity types updated (${OPP_CATS[d][0]})`); oppApply(); save(); toast('Opportunity types saved');
+};
 boot();
 })();

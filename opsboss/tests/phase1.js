@@ -27,7 +27,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   const opts = await p.$$eval('.modal select[name="category"] option', o => o.map(x => x.textContent));
   ok(['Solar and EV Charger', 'Reroof with Plywood', 'Water Heater', 'Flat Roof', 'Heat Pumps'].every(x => opts.includes(x)), 'all the requested types are listed');
   await p.selectOption('.modal select[name="category"]', 'hvac:Heat Pumps'); await p.waitForTimeout(150);
-  ok(await p.$eval('.modal [name="title"]', i => i.value) === 'Heat Pumps', 'choosing a type fills the title');
+  ok(await p.$eval('.modal [name="title"]', i => i.value) === c0.name + ' - Heat Pumps', 'choosing a type fills the title as Customer - Type');
   const div = await p.$('.modal [name="division"]');
   if (div) ok(await div.evaluate(s => s.value) === 'hvac', 'choosing a type sets the service');
   await p.click('.modal [data-dismiss], .modal .btn:has-text("Cancel")').catch(() => p.keyboard.press('Escape')); await p.waitForTimeout(300);
@@ -42,7 +42,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   await p.click('.modal .btn.primary'); await p.waitForTimeout(500);
   d = await DB(); const zc = d.customers.find(c => c.name === 'Zelda Quill'); const zl = zc && d.leads.find(l => l.customerId === zc.id);
   ok(zc && zc.email === 'zelda@example.com' && zc.phone && /Elm/.test(zc.address || '') && /Worcester/.test(zc.city || ''), 'contact created with phone, email and address');
-  ok(zl && zl.category === 'solar:Solar and Battery' && zl.title === 'Solar and Battery' && !('newName' in zl), 'deal linked to the new contact with its type');
+  ok(zl && zl.category === 'solar:Solar and Battery' && zl.title === 'Zelda Quill - Solar and Battery' && !('newName' in zl), 'deal linked to the new contact with its type');
 
   // ── Proposals replace Estimates
   const nav = await p.textContent('#nav, nav, .sidebar').catch(() => '');

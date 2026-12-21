@@ -1328,3 +1328,11 @@ body.pf-acting .topbar{top:40px}
 .wfc-node.wait_reply{border-left-color:var(--info)}
 .wfc-col .wfc-tools{display:none}.wfc-col .wfc-node:hover .wfc-tools,.wfc-col .wfc-node.open .wfc-tools{display:flex}
 @media (hover:none){.wfc-col .wfc-tools{display:flex}}
+/* Navigation & deals (Part 2/3) */
+.back-btn[hidden]{display:none}
+.draft-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;padding:9px 12px;border-radius:10px;background:var(--brand-soft,#efeafe);font-size:13px}
+.draft-bar span{flex:1;min-width:180px}
+.ind-warn{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:10px;background:var(--warn-soft,#fff7e6);border:1px solid var(--warn,#d97706);font-size:13.5px;line-height:1.45}
+.ind-warn svg{flex:none;width:18px;height:18px;color:var(--warn,#d97706)}
+.ind-pick .row{gap:14px;flex-wrap:wrap;margin-top:6px}
+.warn-t{color:var(--warn,#b45309)}
