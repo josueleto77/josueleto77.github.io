@@ -83,7 +83,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   const m = await b.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   m.on('pageerror', e => errs.push('mobile: ' + e.message));
   await m.goto('http://localhost:8765/opsboss/?demo#/home'); await m.waitForTimeout(1500);
-  ok(await m.isVisible('#menuBtn') && /More/.test(await m.textContent('#menuBtn')), 'More button is visible on the phone');
+  ok(await m.isVisible('#tabbar [href="#/apps"]') && await m.isVisible('#coHead'), 'phone shows the company header and the Apps tab (replaces More)');
   const mb = await m.$eval('#menuBtn', e => e.getBoundingClientRect().left); ok(mb < 80, 'More sits at the top-left');
   ok(!(await m.$('#tabbar [data-tab-more]')), 'More is no longer in the bottom bar');
   await m.click('#fab'); await m.waitForSelector('.hb-modal');

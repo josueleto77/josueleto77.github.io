@@ -132,7 +132,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   await go('#/pricebook'); await p.click('[data-act=pbTab][data-v=templates]'); ok(/No estimate templates yet/.test(await text('#view')), 'estimate templates tab');
   // Mobile
   await p.setViewportSize({ width: 390, height: 844 }); await go('#/home'); await p.waitForTimeout(300);
-  ok(await p.isVisible('#tabbar') && (await p.$$eval('#tabbar a, #tabbar button', a => a.map(x => x.textContent.trim()))).join(',') === 'Home,Schedule,Inbox,Jobs,Contacts' && await p.isVisible('#menuBtn') && /More/.test(await p.textContent('#menuBtn')), 'mobile bottom bar Home, Schedule, Inbox, Jobs, Contacts; More is top-left');
+  ok(await p.isVisible('#tabbar') && (await p.$$eval('#tabbar a, #tabbar button', a => a.map(x => x.textContent.trim()))).join(',') === 'Home,Conversations,Search,Calendar,Apps' && await p.isVisible('#coHead'), 'mobile bottom bar Home, Conversations, Search, Calendar, Apps; company on top');
   ok(await p.isVisible('#fab') && !(await p.isVisible('#sidebar .create-btn').catch(() => false) && (await p.$eval('#sidebar', e => e.getBoundingClientRect().left)) >= 0), 'purple + button on mobile; menu hidden');
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on mobile');
   ok(await p.isVisible('.hm-mob') && !(await p.isVisible('.hm-desk')) && (await p.$$eval('.hm-tile .l', e => e.map(x => x.textContent))).join(',') === 'Jobs today,Proposals,Invoices,New leads', 'mobile Home: 2×2 Jobs / Proposals / Invoices / New leads');
