@@ -63,7 +63,7 @@ const closeAll = p => p.evaluate(() => { const m = document.getElementById('moda
   const shown = await p.$$eval('#appCats .app-t', xs => xs.filter(x => !x.hidden).map(x => x.textContent.trim()));
   ok(shown.length >= 1 && shown.every(t => /invo/i.test(t)), 'Apps search filters the tiles: ' + shown.join(', '));
   await go(p, '#/me'); let me = await p.textContent('#view');
-  ok(/Account/.test(me) && /Security/.test(me) && /Appearance/.test(me) && /Language/.test(me) && /20261221b/.test(me), 'Settings page: account, security, appearance, language, version');
+  ok(/Account/.test(me) && /Security/.test(me) && /Appearance/.test(me) && /Language/.test(me) && /version 2026\d{4}[a-z]/.test(me), 'Settings page: account, security, appearance, language, version');
   ok(await p.$eval('#view', v => /English/.test(v.textContent) && !!v.querySelector('[disabled]')), 'language stays English; Spanish is an option that is not applied automatically');
   await go(p, '#/settings');
   ok(!!(await p.$('[data-key=city], input[data-k=city], [name=city]')) || /City/.test(await p.textContent('#view')), 'company settings have City and State');

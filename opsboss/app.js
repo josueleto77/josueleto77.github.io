@@ -285,7 +285,9 @@ const LOGO_GLYPH = '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" v
 const ROLE_LABEL = { owner: 'CEO / Owner', admin: 'Admin (direction)', ops_manager: 'Operations manager', sales_manager: 'Sales manager', sales: 'Sales rep', ops: 'Operations', scheduler: 'Scheduler', purchasing: 'Material organizer', finance: 'Accounting', marketing: 'Marketing', office: 'Office', tech: 'Field technician', sub: 'Contractor' };
 // Oficio de técnicos y contratistas (electricista solar, de HVAC o roofer).
 const TRADES = [['solar_elec', 'Solar electrician', 'solar'], ['hvac_elec', 'HVAC electrician', 'hvac'], ['roofer', 'Roofer', 'roofing'], ['laborer', 'Laborer / helper', '']];
-const tradeName = k => (TRADES.find(t => t[0] === k) || [])[1] || '';
+// Puestos de ventas (ficha de Team): no son cuadrilla de campo, llevan plan de comisión.
+const SALES_TRADES = [['sales_solar', 'Solar Sales Consultant', 'solar'], ['sales_hvac', 'HVAC Sales', 'hvac'], ['sales_roof', 'Roofing Sales', 'roofing'], ['sales_all', 'All Services Sales', '']];
+const tradeName = k => (TRADES.find(t => t[0] === k) || SALES_TRADES.find(t => t[0] === k) || [])[1] || '';
 // Rol "base" para tableros y listas: los roles nuevos se comportan como uno existente.
 const ROLE_PERSONA = { ops_manager: 'ops', scheduler: 'ops', sales_manager: 'sales', marketing: 'sales' };
 const cloud = { on: false, sb: null, user: null, role: null, company: null, superadmin: false, shadow: new Map(), timer: null, busy: false, again: false, pendingRender: false };
@@ -9595,7 +9597,7 @@ function readPayPlan(root) {
   return o;
 }
 function planModal(t) {
-  const sales = /sales|rep/i.test(t.role || '') || (db.settings.repPlans || {})[t.id];
+  const sales = /sales|rep/i.test(t.role || '') || /^sales_/.test(t.trade || '') || (db.settings.repPlans || {})[t.id];
   const trade = t.trade || (t.division === 'hvac' ? 'hvac_elec' : t.division === 'roofing' ? 'roofer' : 'solar_elec');
   modal({ title: `${sales ? 'Commission' : 'Pay'} plan · ${esc(t.name)}`, body: `<div class="form">${sales ? commPlanHtml(t.id) : `<label class="f">Trade<select class="inp" id="ppTrade">${TRADES.map(([k, l]) => `<option value="${k}" ${trade === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><div id="ppWrap">${payPlanHtml(trade, payPlanOf(t.id))}</div>`}</div>`,
     foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="ppSave">Save plan</button>`,
@@ -10018,7 +10020,7 @@ INPUT.oppTypes = el => {
 };
 /* ═════════════ Portal (Part 4): company header, switcher, top actions, mobile Home / Apps / Settings ═════════════ */
 { const _ral = roleAllowList; roleAllowList = function () { const a = _ral(); return a ? [...new Set([...a, 'me', 'apps'])] : a; }; }
-const APP_VERSION = '20261221b';
+const APP_VERSION = '20261221c';
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
 // Empresa activa: logo, nombre y ciudad/estado (Settings › Company).
 function coInfo() {
@@ -10234,6 +10236,283 @@ Object.assign(ACT, {
   const j = html.indexOf('</label>', i); if (j < 0) return html;
   const f = (k, l, ph) => `<label class="f">${l}<input class="inp" data-act-input="setting" data-k="${k}" value="${esc(s[k] || '')}" placeholder="${ph}" maxlength="60"></label>`;
   return html.slice(0, j + 8) + f('city', 'City', 'Boston') + f('state', 'State', 'MA') + html.slice(j + 8);
+}; }
+
+/* ═════════════ Parte 1a: Settings, Business Profile, My Profile, Users, permisos por rol, Agency View ═════════════ */
+// Agency View: solo el equipo técnico de Tasquill (platform admins). Las compañías ven solo lo de su negocio.
+const isAgency = () => !cloud.on || !!(cloud.platform || cloud.superadmin);
+const AGENCY_ROUTES = ['agency', 'audit', 'platform', 'companies'];
+// Módulos que el dueño puede apagar por rol. invoices y estimates también los bloquea el servidor.
+const PERM_MODULES = [
+  ['pipeline', 'Opportunities', ['pipeline', 'deal', 'leads', 'lead', 'pipelinesEdit']],
+  ['customers', 'Contacts', ['customers', 'customer', 'duplicates']],
+  ['schedule', 'Calendar', ['schedule']],
+  ['tasks', 'Tasks', ['tasks']],
+  ['jobs', 'Jobs & projects', ['jobs', 'job', 'sheet']],
+  ['estimates', 'Proposals & estimates', ['estimates', 'estimate', 'quote', 'proposal']],
+  ['invoices', 'Payments & invoices', ['invoices', 'invoice', 'money']],
+  ['pricebook', 'Products', ['pricebook']],
+  ['field', 'Field work', ['field', 'wo', 'photos', 'permits', 'service', 'ticket']],
+  ['workflows', 'Automation', ['workflows', 'workflow', 'runs']],
+  ['dashboard', 'Reporting', ['dashboard', 'boards', 'reports']],
+  ['finance', 'Finance & commissions', ['finance', 'accounting', 'exceptions', 'purchasing', 'commissions', 'rebates', 'plans']],
+  ['tools', 'Calculators', ['tools']],
+  ['team', 'Team', ['team']],
+];
+const PERM_ROLES = () => Object.keys(ROLE_LABEL).filter(r => r !== 'owner');
+cloud.rolePerms = cloud.rolePerms || {};
+const ROLE_DENY_BASE = JSON.parse(JSON.stringify(ROLE_DENY));
+const INTEG_ROLES = Object.fromEntries(INTEG.map(x => [x.k, x.roles]));
+let permSig = '';
+// Aplica: módulos apagados por la compañía + rutas solo de agencia + integraciones de compañía solo para agencia.
+function permApply() {
+  const ag = isAgency(), sig = JSON.stringify([ag, cloud.role, cloud.rolePerms]);
+  if (sig === permSig) return; permSig = sig;
+  INTEG.forEach(x => { if (x.scope === 'co') x.roles = ag ? INTEG_ROLES[x.k] : []; });
+  Object.keys(ROLE_LABEL).forEach(r => {
+    const extra = r === 'owner' ? [] : ((cloud.rolePerms[r] || {}).deny || []).flatMap(k => (PERM_MODULES.find(m => m[0] === k) || [, , []])[2]);
+    ROLE_DENY[r] = [...new Set([...(ROLE_DENY_BASE[r] || []), ...extra, ...(ag ? [] : AGENCY_ROUTES), ...(['owner', 'admin'].includes(r) ? [] : ['perms'])])];
+  });
+}
+{ const _ral = roleAllowList; roleAllowList = function () {
+  const a = _ral(); if (!a) return a;
+  const deny = new Set(ROLE_DENY[cloud.role] || []);
+  return [...new Set([...a, 'myprofile', 'users', 'setsoon'])].filter(r => !deny.has(r) || ['me', 'apps', 'myprofile'].includes(r));
+}; }
+async function rolePermsLoad(force) {
+  if (!cloud.on || !cloud.sb || !cloud.role) return;
+  if (!force && cloud.rpAt && Date.now() - cloud.rpAt < 60000) return;
+  cloud.rpAt = Date.now();
+  try { const { data, error } = await cloud.sb.from('opsboss_role_perms').select('role,deny,grants'); if (error) return; const o = {}; (data || []).forEach(r => { o[r.role] = { deny: r.deny || [], grants: r.grants || [] }; }); const ch = JSON.stringify(o) !== JSON.stringify(cloud.rolePerms); cloud.rolePerms = o; if (ch) render(); } catch (e) { /* tabla aún no existe */ }
+}
+const canSeeProfiles = () => !cloud.on || isAgency() || ['owner', 'admin'].includes(cloud.role) || ((cloud.rolePerms[cloud.role] || {}).grants || []).includes('profiles');
+{ const _r = render; render = function (...a) { try { permApply(); } catch (e) { /* ignore */ } if (cloud.on && cloud.role && !cloud.rpAt) rolePermsLoad(); return _r.apply(this, a); }; }
+
+// ── Submenú de Settings (web: columna izquierda; móvil: chips) ──
+const SET_SOON = { email: 'Email Services', phone: 'Phone System', whatsapp: 'WhatsApp', objects: 'Objects', fields: 'Custom Fields', values: 'Custom Values', import: 'Import Data', scoring: 'Manage Scoring', domains: 'Domains & URL Redirects', tracking: 'External Tracking', tags: 'Tags', labs: 'Labs', brand: 'Brand Boards' };
+function setNavGroups() {
+  const g = [
+    ['My business', [['bizprofile', 'Business Profile', 'home'], ['myprofile', 'My Profile', 'users'], ['settings', 'Company & billing', 'settings'], ['users', 'Users', 'team'], ['perms', 'Roles & permissions', 'shield'], ['pipelinesEdit', 'Opportunities & Pipelines', 'pipeline']]],
+    ['Business services', [['integrations', 'Calendars & accounts', 'calendar'], ['setsoon/email', 'Email Services', 'mail'], ['setsoon/phone', 'Phone System', 'phone'], ['setsoon/whatsapp', 'WhatsApp', 'chat']]],
+    ['Other settings', [['setsoon/fields', 'Custom Fields', 'form'], ['setsoon/values', 'Custom Values', 'form'], ['setsoon/import', 'Import Data', 'file'], ['setsoon/tags', 'Tags', 'star'], ['setsoon/scoring', 'Manage Scoring', 'chart'], ['setsoon/objects', 'Objects', 'book'], ['setsoon/domains', 'Domains & URL Redirects', 'globe'], ['setsoon/tracking', 'External Tracking', 'code'], ['setsoon/brand', 'Brand Boards', 'star'], ['setsoon/labs', 'Labs', 'sparkle']]],
+  ];
+  if (isAgency() && cloud.on) g.push(['Tasquill agency', [['agency', 'Agency View', 'globe'], ['audit', 'Audit Logs', 'clock']]]);
+  return g.map(([h, l]) => [h, l.filter(([r]) => navOK(r.split('/')[0]))]).filter(([, l]) => l.length);
+}
+function setNav(active) {
+  const gs = setNavGroups();
+  return `<nav class="set-nav" aria-label="Settings sections">${gs.map(([h, l]) => `<div class="set-g"><div class="set-gh">${esc(h)}</div>${l.map(([r, lb, ic]) => `<a href="#/${r}" class="${r === active ? 'on' : ''}" ${r === active ? 'aria-current="page"' : ''}>${ico(ic)}<span>${esc(lb)}</span>${r.startsWith('setsoon/') ? '<em>soon</em>' : ''}</a>`).join('')}</div>`).join('')}</nav>`;
+}
+const setWrap = (active, html) => `<div class="set-wrap">${setNav(active)}<div class="set-main">${html}</div></div>`;
+['settings', 'pipelinesEdit', 'integrations', 'audit'].forEach(r => { const _f = ROUTES[r]; if (!_f) return; ROUTES[r] = (...a) => setWrap(r, _f(...a)); });
+Object.assign(NAV_LABEL, { bizprofile: 'Business Profile', myprofile: 'My Profile', users: 'Users', perms: 'Roles & permissions', setsoon: 'Settings', agency: 'Agency View' });
+Object.assign(NAV_PARENT, { bizprofile: 'settings', myprofile: 'settings', users: 'settings', perms: 'settings', setsoon: 'settings', pipelinesEdit: 'settings' });
+ROUTES.setsoon = k => setWrap('setsoon/' + k, head(SET_SOON[k] || 'Settings', '') + `<div class="card"><div class="card-b"><span class="pill">Coming soon</span><p class="muted">${esc(SET_SOON[k] || 'This section')} is part of the next phases of Tasquill. ${k === 'phone' || k === 'email' ? 'Today calls, texts and email go through the connections the Tasquill team set up for your company.' : ''}</p></div></div>`);
+
+// ── Business Profile ──
+const BP_TZ = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu', 'America/Puerto_Rico'];
+const BP_TYPES = ['Sole proprietorship', 'Partnership', 'LLC', 'Corporation', 'Non-profit', 'Other'];
+const BP_REG = ['EIN (USA)', 'State business ID', 'Other'];
+const bpVal = () => db.settings.bp || {};
+function bpField(sec, k, label, o = {}) {
+  const v = o.top ? db.settings[k] : (o.sub ? (bpVal()[o.sub] || {})[k] : bpVal()[k]);
+  const attrs = `data-bp="${sec}" data-k="${k}" ${o.top ? 'data-top="1"' : ''} ${o.sub ? `data-sub="${o.sub}"` : ''} ${canAdmin() ? '' : 'disabled'}`;
+  if (o.options) return `<label class="f">${label}<select class="inp" ${attrs}>${o.options.map(x => { const [val, lb] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(val)}" ${String(v ?? o.def ?? '') === String(val) ? 'selected' : ''}>${esc(lb)}</option>`; }).join('')}</select></label>`;
+  if (o.check) return `<label class="check"><input type="checkbox" ${attrs} ${v ?? o.def ? 'checked' : ''}><span>${label}</span></label>`;
+  return `<label class="f ${o.full ? 'full' : ''}">${label}${o.area ? `<textarea class="inp" ${attrs} placeholder="${esc(o.ph || '')}">${esc(v ?? '')}</textarea>` : `<input class="inp" type="${o.type || 'text'}" ${attrs} value="${esc(v ?? '')}" placeholder="${esc(o.ph || '')}">`}</label>`;
+}
+const bpSec = (sec, title, sub, body) => `<div class="card mb bp-sec" data-sec="${sec}"><div class="card-h"><div><h3>${title}</h3>${sub ? `<div class="small muted">${sub}</div>` : ''}</div></div><div class="card-b"><div class="form">${body}</div>${canAdmin() ? `<div class="row mt bp-foot"><span class="small muted bp-msg"></span><button class="btn primary" data-act="bpUpdate" data-sec="${sec}">Update</button></div>` : ''}</div></div>`;
+ROUTES.bizprofile = () => {
+  const s = db.settings, inds = compInds();
+  const logo = `<div class="qb-ph full"><div class="th">${/^https:\/\//.test(s.logo || '') ? `<img src="${esc(s.logo)}" alt="">` : '<span>No logo</span>'}</div><div class="bd"><b>Company logo</b><span class="small muted">Shown in the header, customer portal, proposals and emails.</span><div class="row">${canAdmin() ? upBtn('company.logo') : ''}${s.logo && canAdmin() ? '<button class="btn sm ghost" data-act="coLogoDel">Remove</button>' : ''}</div></div></div>`;
+  const indBox = `<div class="f full"><span>Niche / industry <span class="small muted">(drives the calculators and opportunity types)</span></span><div class="ind-pick">${IND_KEYS.map(k => `<label class="check"><input type="checkbox" data-bp="general" data-ind="${k}" ${inds.includes(k) ? 'checked' : ''} ${canAdmin() ? '' : 'disabled'}><span>${esc((DIV[k] || {}).name || k)}</span></label>`).join('')}</div></div>`;
+  return setWrap('bizprofile', head('Business Profile', 'Your company details. The logo, name and location feed the portal header.') + (canAdmin() ? '' : '<div class="auth-msg mb">Only the owner or an admin can change the Business Profile.</div>') +
+    bpSec('general', 'General Information', '', logo + bpField('general', 'company', 'Business name', { top: 1 }) + bpField('general', 'legalName', 'Legal business name') + bpField('general', 'email', 'Business email', { top: 1, type: 'email' }) + bpField('general', 'phone', 'Business phone', { top: 1, type: 'tel' }) + bpField('general', 'brandDomain', 'Branded domain', { ph: 'app.yourcompany.com' }) + bpField('general', 'website', 'Website', { top: 1, ph: 'https://' }) + bpField('general', 'currency', 'Currency', { options: [['USD', 'USD — US dollar'], ['CAD', 'CAD — Canadian dollar'], ['MXN', 'MXN — Mexican peso'], ['EUR', 'EUR — Euro']], def: 'USD' }) + indBox) +
+    bpSec('address', 'Physical address', '', bpField('address', 'address', 'Street address', { top: 1, full: 1 }) + bpField('address', 'city', 'City', { top: 1 }) + bpField('address', 'zip', 'Postal / ZIP code') + bpField('address', 'state', 'State / region', { top: 1 }) + bpField('address', 'country', 'Country', { options: [['US', 'United States'], ['CA', 'Canada'], ['MX', 'Mexico'], ['PR', 'Puerto Rico']], def: 'US' }) + bpField('address', 'timezone', 'Time zone', { options: BP_TZ, def: 'America/New_York' }) + bpField('address', 'platformLang', 'Platform language', { options: [['en', 'English'], ['es', 'Español (optional per user, coming soon)']], def: 'en' }) + bpField('address', 'outboundLang', 'Outbound communication language', { options: [['en', 'English'], ['es', 'Spanish']], def: 'en' })) +
+    bpSec('business', 'Business Information', '', bpField('business', 'businessType', 'Business type', { options: [['', '—'], ...BP_TYPES] }) + bpField('business', 'license', 'Licenses', { top: 1 }) + bpField('business', 'regType', 'Registration type', { options: [['', '—'], ...BP_REG] }) + bpField('business', 'regNumber', 'Registration number', { ph: '12-3456789' }) + bpField('business', 'regions', 'Regions of operation', { full: 1, ph: 'Massachusetts, Rhode Island, New Hampshire' })) +
+    bpSec('rep', 'Authorized Representative', 'The person who can sign for the business.', bpField('rep', 'first', 'First name', { sub: 'rep' }) + bpField('rep', 'last', 'Last name', { sub: 'rep' }) + bpField('rep', 'email', 'Email', { sub: 'rep', type: 'email' }) + bpField('rep', 'title', 'Job title', { sub: 'rep' }) + bpField('rep', 'phone', 'Phone', { sub: 'rep', type: 'tel' })) +
+    bpSec('prefs', 'General settings', '', bpField('prefs', 'dupContacts', 'Allow duplicate contacts', { sub: 'prefs', check: 1 }) + bpField('prefs', 'dupOpps', 'Allow duplicate opportunities', { sub: 'prefs', check: 1, def: true }) + bpField('prefs', 'fbMerge', 'Merge Facebook leads by name', { sub: 'prefs', check: 1 }) + bpField('prefs', 'contactTz', 'Use the contact’s time zone for messages', { sub: 'prefs', check: 1, def: true }) + bpField('prefs', 'emailValidation', 'Validate email addresses', { sub: 'prefs', check: 1, def: true }) + bpField('prefs', 'missedCall', 'Missed-call text-back', { sub: 'prefs', check: 1 }) + bpField('prefs', 'missedCallMsg', 'Missed-call text', { sub: 'prefs', full: 1, area: 1, ph: 'Sorry we missed your call! How can we help?' }) + bpField('prefs', 'voicemail', 'Voicemail greeting', { sub: 'prefs', full: 1, area: 1, ph: 'You reached …' }) + bpField('prefs', 'forwardTo', 'Forward calls to', { sub: 'prefs', type: 'tel' }) + bpField('prefs', 'smsSignature', 'Message signature', { sub: 'prefs', ph: '— Nexis Power' })));
+};
+const BP_CHECK = {
+  email: v => !v || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) || 'Enter a valid email',
+  phone: v => !v || String(v).replace(/\D/g, '').length >= 10 || 'Enter a 10-digit phone number',
+  forwardTo: v => !v || String(v).replace(/\D/g, '').length >= 10 || 'Enter a 10-digit phone number',
+  website: v => !v || /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(v) || 'Enter a valid website',
+  brandDomain: v => !v || /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(v) || 'Enter a domain like app.yourcompany.com',
+  zip: v => !v || /^[A-Za-z0-9 -]{3,10}$/.test(v) || 'Enter a valid postal code',
+  company: v => !!String(v || '').trim() || 'Business name is required',
+};
+ACT.bpUpdate = el => {
+  if (!canAdmin()) return;
+  const sec = el.dataset.sec, box = el.closest('.bp-sec'), msg = $('.bp-msg', box), errs = [];
+  $$('.inp.bad', box).forEach(i => i.classList.remove('bad'));
+  const vals = $$('[data-bp][data-k]', box).map(i => ({ i, k: i.dataset.k, top: !!i.dataset.top, sub: i.dataset.sub, v: i.type === 'checkbox' ? i.checked : i.value.trim() }));
+  vals.forEach(x => { if (sec === 'rep' && x.k === 'email' && x.v && BP_CHECK.email(x.v) !== true) { errs.push('Representative: enter a valid email'); x.i.classList.add('bad'); return; } if (sec === 'rep' && x.k === 'phone' && x.v && BP_CHECK.phone(x.v) !== true) { errs.push('Representative: enter a 10-digit phone number'); x.i.classList.add('bad'); return; } const c = (!x.sub || x.k === 'forwardTo') && BP_CHECK[x.k] && BP_CHECK[x.k](x.v); if (c && c !== true) { errs.push(c); x.i.classList.add('bad'); } });
+  const regT = vals.find(x => x.k === 'regType'), regN = vals.find(x => x.k === 'regNumber');
+  if (regT && regN && regT.v === 'EIN (USA)' && regN.v && !/^\d{2}-?\d{7}$/.test(regN.v)) { errs.push('An EIN has 9 digits, like 12-3456789'); regN.i.classList.add('bad'); }
+  const inds = $$('[data-ind]', box).filter(i => i.checked).map(i => i.dataset.ind);
+  if (errs.length) { msg.textContent = errs[0]; msg.className = 'small bp-msg bad-t'; toast(errs[0]); return; }
+  const s = db.settings; s.bp = { ...(s.bp || {}) };
+  vals.forEach(x => { if (x.top) s[x.k] = x.v; else if (x.sub) s.bp[x.sub] = { ...(s.bp[x.sub] || {}), [x.k]: x.v }; else s.bp[x.k] = x.v; });
+  if ($$('[data-ind]', box).length) s.industries = inds;
+  if (sec === 'address' && s.bp.timezone) s.timezone = s.bp.timezone;
+  runLog('settings', `Business Profile · ${({ general: 'General Information', address: 'Physical address', business: 'Business Information', rep: 'Authorized Representative', prefs: 'General settings' })[sec]} updated (${me()})`);
+  save(); msg.textContent = 'Saved ✓'; msg.className = 'small bp-msg ok-t'; toast('Business Profile updated');
+  setTimeout(() => { try { if (typeof oppApply === 'function') oppApply(); } catch (e) { /* ignore */ } render(); }, 600);
+};
+
+// ── My Profile (colección "profiles": cada uno el suyo; owner/admin y roles autorizados ven todos) ──
+const myUid = () => (cloud.user && cloud.user.id) || 'local';
+const PROFILE_KEY = 'tasquill.profile.local';
+cloud.profiles = cloud.profiles || {};
+async function profilesLoad(all) {
+  if (!cloud.on) { try { cloud.profiles = { local: JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}') }; } catch (e) { cloud.profiles = {}; } return; }
+  let q = cloud.sb.from('opsboss_records').select('id,data').eq('coll', 'profiles'); if (!all) q = q.eq('id', myUid());
+  try { const { data } = await q; (data || []).forEach(r => { cloud.profiles[r.id] = r.data || {}; }); } catch (e) { /* ignore */ }
+}
+const PF_FIELDS = [['title', 'Job title'], ['phone', 'Mobile phone', 'tel'], ['phone2', 'Office phone', 'tel'], ['timezone', 'Time zone'], ['signature', 'Email / text signature'], ['bio', 'About me'], ['emergency', 'Emergency contact']];
+ROUTES.myprofile = () => {
+  const em = (cloud.user && cloud.user.email) || '', nm = myName() || (cloud.on ? em.split('@')[0] : 'Demo mode'), p = cloud.profiles[myUid()] || {};
+  const inp = ([k, lb, type]) => k === 'timezone' ? `<label class="f">${lb}<select class="inp" name="${k}">${['', ...BP_TZ].map(z => `<option value="${z}" ${p[k] === z ? 'selected' : ''}>${z || '— Company time zone —'}</option>`).join('')}</select></label>` : ['signature', 'bio'].includes(k) ? `<label class="f full">${lb}<textarea class="inp" name="${k}">${esc(p[k] || '')}</textarea></label>` : `<label class="f">${lb}<input class="inp" name="${k}" type="${type || 'text'}" value="${esc(p[k] || '')}"></label>`;
+  return setWrap('myprofile', head('My Profile', 'How your team sees you') + `<div class="card mb"><div class="card-b me-id"><span class="me-av">${esc(initials(nm))}</span><div><b>${esc(nm)}</b><div class="small muted">${esc(em)}</div><div class="small muted">${esc(ROLE_LABEL[cloud.role] || (cloud.on ? '' : 'Demo'))} · ${esc(coInfo().name)}</div></div></div></div>
+    <div class="card"><div class="card-h"><h3>Personal information</h3></div><div class="card-b"><form class="form" id="pfForm">${PF_FIELDS.map(inp).join('')}</form><div class="row mt bp-foot"><span class="small muted" id="pfMsg">Your name, email and role are set by your company admin.</span><button class="btn primary" data-act="pfSave">Update</button></div></div></div>
+    ${cloud.on ? `<div class="card mt"><div class="card-h"><h3>Security</h3></div><div class="card-b row"><span class="small muted" style="flex:1">Change the password you use to sign in.</span><button class="btn" data-act="mePassword">Change password</button></div></div>` : ''}`);
+};
+ROUTES['myprofile:after'] = () => { if (!cloud.profilesMine) { cloud.profilesMine = true; profilesLoad(false).then(() => { if (location.hash.startsWith('#/myprofile')) render(); }); } };
+ACT.pfSave = async () => {
+  const f = $('#pfForm'); if (!f) return; const o = {};
+  $$('[name]', f).forEach(i => { o[i.name] = i.value.trim(); });
+  if (o.phone && o.phone.replace(/\D/g, '').length < 10) { toast('Enter a 10-digit mobile phone'); return; }
+  o.updatedAt = iso(new Date());
+  if (!cloud.on) { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(o)); } catch (e) { /* ignore */ } cloud.profiles.local = o; toast('Profile updated'); return; }
+  const { error } = await cloud.sb.from('opsboss_records').upsert({ company_id: cloud.company && cloud.company.id, coll: 'profiles', id: myUid(), data: o });
+  if (error) { toast(error.message); return; }
+  cloud.profiles[myUid()] = o; const m = $('#pfMsg'); if (m) m.textContent = 'Saved ✓'; toast('Profile updated');
+};
+ACT.meProfile = () => { location.hash = '#/myprofile'; };
+
+// ── Users: el equipo con acceso; perfiles para owner/admin y roles autorizados ──
+ROUTES.users = () => setWrap('users', head('Users', 'Everyone with access to ' + esc(coInfo().name), canAdmin() ? '<a class="btn" href="#/settings">✉ Invite or change roles</a>' : '') + `<div class="card"><div id="usersBox" class="card-b"><span class="small muted">${cloud.on ? 'Loading…' : 'Sign in to see your team.'}</span></div></div>`
+  + (canSeeProfiles() ? '' : '<p class="small muted mt">Ask the owner if you need to see your teammates’ profiles.</p>'));
+ROUTES['users:after'] = async () => {
+  const box = $('#usersBox'); if (!box || !cloud.on) return;
+  const [{ data: mem, error }] = await Promise.all([cloud.sb.from('opsboss_members').select('user_id,email,name,role,created_at').order('created_at'), canSeeProfiles() ? profilesLoad(true) : Promise.resolve()]);
+  if (!$('#usersBox')) return;
+  if (error) { box.innerHTML = `<div class="auth-msg bad">${esc(error.message)}</div>`; return; }
+  cloud.usersList = mem || [];
+  box.innerHTML = (mem || []).map(m => { const p = cloud.profiles[m.user_id] || {}; return `<div class="list-item"><span class="avatar" style="background:#6366f1">${initials(m.name || m.email)}</span><div style="flex:1;min-width:0"><div class="b">${esc(m.name || m.email.split('@')[0])}</div><div class="small muted">${esc(m.email)}${p.title ? ' · ' + esc(p.title) : ''}</div></div><span class="pill">${esc(ROLE_LABEL[m.role] || m.role)}</span>${canSeeProfiles() || m.user_id === myUid() ? `<button class="btn sm" data-act="userProfile" data-id="${m.user_id}">Profile</button>` : ''}</div>`; }).join('') || '<div class="empty">No users yet.</div>';
+};
+function profileModal(m, p, extra) {
+  p = p || {};
+  modal({ title: esc(m.name || m.email), body: `<div class="me-id mb"><span class="me-av">${esc(initials(m.name || m.email))}</span><div><b>${esc(m.name || '')}</b><div class="small muted">${esc(m.email)}</div><div class="small muted">${esc(ROLE_LABEL[m.role] || m.role || '')}${extra ? ' · ' + esc(extra) : ''}</div></div></div>
+    <dl class="pf-dl">${PF_FIELDS.map(([k, lb]) => `<dt>${lb}</dt><dd>${p[k] ? esc(p[k]) : '<span class="muted">—</span>'}</dd>`).join('')}</dl>`, foot: '<button class="btn" data-dismiss>Close</button>' });
+}
+ACT.userProfile = el => { const m = (cloud.usersList || []).find(x => x.user_id === el.dataset.id); if (m) profileModal(m, cloud.profiles[m.user_id]); };
+
+// ── Roles & permissions (matriz por módulo) ──
+function permBase(role, mod) {
+  const keep = [cloud.role, cloud.rolePerms, cloud.perms], dsave = ROLE_DENY[role];
+  try { cloud.role = role; cloud.rolePerms = {}; cloud.perms = null; ROLE_DENY[role] = ROLE_DENY_BASE[role] || []; const m = PERM_MODULES.find(x => x[0] === mod); return m[2].some(r => ROUTES[r] && routeAllowed(r)); }
+  catch (e) { return false; } finally { [cloud.role, cloud.rolePerms, cloud.perms] = keep; ROLE_DENY[role] = dsave; }
+}
+ROUTES.perms = () => {
+  const roles = PERM_ROLES(), owner = !cloud.on || cloud.role === 'owner' || isAgency();
+  const cell = (r, mod) => { const base = permBase(r, mod), on = base && !((cloud.rolePerms[r] || {}).deny || []).includes(mod), lock = !base || (r === 'admin' && !owner); return `<td class="center"><input type="checkbox" aria-label="${esc(ROLE_LABEL[r])}: ${esc(mod)}" data-pm="${r}" data-mod="${mod}" ${on ? 'checked' : ''} ${lock ? 'disabled' : ''} ${!base ? 'title="Not available for this role"' : ''}></td>`; };
+  const gcell = r => { const on = ['admin'].includes(r) || ((cloud.rolePerms[r] || {}).grants || []).includes('profiles'); return `<td class="center"><input type="checkbox" aria-label="${esc(ROLE_LABEL[r])}: profiles" data-pg="${r}" ${on ? 'checked' : ''} ${r === 'admin' || !owner ? 'disabled' : ''}></td>`; };
+  return setWrap('perms', head('Roles & permissions', 'Turn modules off for a role. Hidden modules disappear from the menu, Apps, Quick Actions and Home.') +
+    (cloud.on ? '' : '<div class="auth-msg mb">Demo mode: changes are not saved.</div>') +
+    `<div class="card"><div class="table-wrap perm-wrap"><table class="perm-t"><thead><tr><th>Module</th><th class="center">${esc(ROLE_LABEL.owner)}</th>${roles.map(r => `<th class="center">${esc(ROLE_LABEL[r])}</th>`).join('')}</tr></thead><tbody>
+      ${PERM_MODULES.map(([k, lb]) => `<tr><td class="b">${esc(lb)}${['invoices', 'estimates'].includes(k) ? ' <span class="pill sm" title="Also enforced by the server">server</span>' : ''}</td><td class="center"><input type="checkbox" checked disabled aria-label="Owner always"></td>${roles.map(r => cell(r, k)).join('')}</tr>`).join('')}
+      <tr class="perm-g"><td class="b">View every user’s profile</td><td class="center"><input type="checkbox" checked disabled aria-label="Owner always"></td>${roles.map(gcell).join('')}</tr>
+    </tbody></table></div><div class="card-b small muted">The owner always has everything. Greyed-out boxes are not part of that role. Only the owner can change admins and give access to user profiles.</div></div>`);
+};
+ROUTES['perms:after'] = () => { rolePermsLoad(true); };
+async function permSave(role) {
+  const cur = cloud.rolePerms[role] || { deny: [], grants: [] };
+  const deny = PERM_MODULES.map(m => m[0]).filter(k => { const i = $(`[data-pm="${role}"][data-mod="${k}"]`); return i && !i.disabled ? !i.checked : (cur.deny || []).includes(k); });
+  const g = $(`[data-pg="${role}"]`), grants = g && !g.disabled ? (g.checked ? ['profiles'] : []) : (cur.grants || []);
+  if (!cloud.on) { cloud.rolePerms = { ...cloud.rolePerms, [role]: { deny, grants } }; toast('Saved for this demo'); render(); return; }
+  const { data, error } = await cloud.sb.rpc('opsboss_role_perms_set', { p_role: role, p_deny: deny, p_grants: grants });
+  if (error) { toast(error.message); render(); return; }
+  cloud.rolePerms = { ...cloud.rolePerms, [role]: { deny: data.deny || deny, grants: data.grants || grants } }; toast(`${ROLE_LABEL[role]} permissions saved`); render();
+}
+document.addEventListener('change', e => { const t = e.target; if (t.dataset && (t.dataset.pm || t.dataset.pg) && (canAdmin() || isAgency())) permSave(t.dataset.pm || t.dataset.pg); });
+
+// ── Agency View: todo lo técnico, solo para el equipo de Tasquill ──
+ROUTES.agency = () => {
+  const tile = (href, ic, t, d) => `<a class="ag-t" href="${href}">${ico(ic)}<span><b>${t}</b><span class="small muted">${d}</span></span></a>`;
+  return head('Tasquill Agency View', 'Only the Tasquill technical team sees this page. Companies only see what they need to run their business.') + `
+    <div class="ag-grid">
+      ${tile('#/platform', 'globe', 'Companies', 'Every company on Tasquill: plans, status, open as admin')}
+      ${tile('#/agency?profiles', 'users', 'Company profiles', 'Business Profile and users of any company')}
+      ${tile('#/integrations', 'plug', 'Integrations & keys', `Stripe, QuickBooks, HighLevel and HubSpot for ${esc(coInfo().name)}`)}
+      ${tile('#/settings#agencyKeys', 'shield', 'Private keys & HighLevel', 'Write-only keys, HighLevel token and webhook URLs')}
+      ${tile('#/audit', 'clock', 'Audit logs', 'Server log of sensitive changes in this company')}
+      ${tile('#/agency?log', 'file', 'Platform log', 'Who opened which company and when')}
+      ${tile('#/perms', 'team', 'Roles & permissions', `Module access per role in ${esc(coInfo().name)}`)}
+    </div>
+    <div id="agBox" class="mt"></div>`;
+};
+ROUTES['agency:after'] = async () => {
+  const box = $('#agBox'); if (!box || !cloud.on) return; const q = location.hash.split('?')[1] || '';
+  if (q === 'log') { const { data, error } = await cloud.sb.rpc('platform_audit', { p_company: null, p_limit: 100 }); if (!$('#agBox')) return; box.innerHTML = `<div class="card"><div class="card-h"><h3>Platform log</h3></div><div class="table-wrap"><table><tbody>${error ? `<tr><td>${esc(error.message)}</td></tr>` : (data || []).map(a => `<tr><td class="small">${new Date(a.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td class="small">${esc(a.actor_email || '')}</td><td class="small">${esc(a.action)}</td><td class="small">${esc(a.company_name || '')}</td></tr>`).join('') || '<tr><td class="empty">Nothing yet.</td></tr>'}</tbody></table></div></div>`; return; }
+  if (q === 'profiles') {
+    const { data, error } = await cloud.sb.rpc('platform_companies'); if (!$('#agBox')) return;
+    box.innerHTML = `<div class="card"><div class="card-h"><h3>Company profiles</h3></div>${error ? `<div class="card-b">${esc(error.message)}</div>` : (data || []).filter(c => !c.deletedAt).map(c => `<div class="list-item"><div style="flex:1"><div class="b">${esc(c.name)}</div><div class="small muted">${c.users} users · ${esc(c.plan || '')}</div></div><button class="btn sm" data-act="agProfile" data-id="${c.id}">View profile</button></div>`).join('')}</div>`;
+  }
+};
+ACT.agProfile = async el => {
+  const { data: c, error } = await cloud.sb.rpc('platform_company_profile', { p_company: el.dataset.id }); if (error) { toast(error.message); return; }
+  const p = c.profile || {}, bp = p.bp || {}, rep = bp.rep || {}, row = (l, v) => `<dt>${l}</dt><dd>${v ? esc(v) : '<span class="muted">—</span>'}</dd>`;
+  modal({ title: esc(c.name), wide: true, body: `<dl class="pf-dl">${row('Legal name', bp.legalName)}${row('Industries', (p.industries || []).map(k => (DIV[k] || {}).name || k).join(', ') || 'Not set')}${row('Email', p.email)}${row('Phone', p.phone)}${row('Website', p.website)}${row('Address', [p.address, p.city, p.state, bp.zip].filter(Boolean).join(', '))}${row('Time zone', bp.timezone)}${row('Business type', bp.businessType)}${row('Registration', [bp.regType, bp.regNumber].filter(Boolean).join(' · '))}${row('Representative', [rep.first, rep.last, rep.title].filter(Boolean).join(' '))}${row('Plan', c.plan + ' · ' + c.status)}</dl>
+    <h4 class="mt">Users</h4>${(c.users || []).map(u => `<div class="list-item"><div style="flex:1"><div class="b">${esc(u.name || u.email)}</div><div class="small muted">${esc(u.email)} · ${esc(ROLE_LABEL[u.role] || u.role)}${u.profile && u.profile.title ? ' · ' + esc(u.profile.title) : ''}${u.profile && u.profile.phone ? ' · ' + esc(u.profile.phone) : ''}</div></div></div>`).join('') || '<p class="muted">No users.</p>'}`, foot: '<button class="btn" data-dismiss>Close</button>' });
+};
+NAV_GROUPS.find(g => g.k === 'team').items.push('agency');
+APP_CATS.find(c => c[0] === 'Business')[1].push(['agency', 'Agency View', 'globe'], ['bizprofile', 'Business Profile', 'home'], ['users', 'Users', 'team'], ['perms', 'Roles & permissions', 'shield']);
+// Tarjetas técnicas de Settings (llaves, HighLevel) solo en Agency View.
+{ const _sa = ROUTES['settings:after']; ROUTES['settings:after'] = (...a) => {
+  const r = _sa ? _sa(...a) : undefined;
+  $$('#view .card').forEach(c => { const h = $('.card-h h3', c); if (!h) return; const t = h.textContent; if (/Integration keys|HighLevel/.test(t)) { if (!isAgency()) c.remove(); else { c.classList.add('ag-card'); if (/Integration keys/.test(t)) c.id = 'agencyKeys'; if (!$('.ag-pill', c)) $('.card-h', c).insertAdjacentHTML('beforeend', '<span class="pill ag-pill">Tasquill agency</span>'); } } });
+  if (!isAgency()) $$('#view .card-b p.small').forEach(x => { if (/below, in/.test(x.textContent)) x.textContent = 'Card and bank payments use your company’s Stripe account, connected for you by the Tasquill team. When off, customers can still view, sign and approve.'; });
+  if (location.hash.endsWith('#agencyKeys')) { const k = $('#agencyKeys'); if (k) k.scrollIntoView(); }
+  if (!$('#bpLink') && $('#view .set-main .page-head')) $('#view .set-main .page-head').insertAdjacentHTML('afterend', `<a id="bpLink" class="card mb bp-link" href="#/bizprofile"><div class="card-b row">${ico('home')}<span style="flex:1"><b>Business Profile</b><span class="small muted"> · legal name, address, time zone, representative and general settings</span></span>${ico('chev')}</div></a>`);
+  return r;
+}; }
+Object.assign(NAV_ICON, { agency: 'globe' });
+
+// ── Ficha de Team: puestos de ventas y su plan de comisión ──
+function salesPlanHtml(techId, trade) {
+  const p = repPlanFull(techId), raw = (db.settings.repPlans || {})[techId] || {}, tier = raw.tier || 'rep';
+  const f = (k, lb, step) => `<label class="f">${lb}<input class="inp" type="number" step="${step}" min="0" data-cp="${k}" value="${p[k]}"></label>`;
+  const sol = ['sales_solar', 'sales_all'].includes(trade), hv = ['sales_hvac', 'sales_all'].includes(trade), rf = ['sales_roof', 'sales_all'].includes(trade);
+  return `<div class="cp-box"><div class="small b">Commission plan</div>
+    <label class="f">Plan<select class="inp" data-cp-tier>${REP_TIERS.map(([t, l, e]) => `<option value="${t}" ${tier === t ? 'selected' : ''}>${l}${e ? ` (${e.toFixed(2)} EPC)` : ''}</option>`).join('')}</select></label>
+    ${sol ? `<div class="small muted">Solar self-generated: (EPC − baseline) × watts − adders</div><div class="dl-grid">${f('epc', 'Self-generated baseline EPC', '0.01')}</div><div class="small muted">Solar company deal: base at the company EPC, plus the step for every $0.10 above it</div><div class="dl-grid">${f('coBase', 'Company deal base ($)', '1')}${f('coEpc', 'At EPC', '0.01')}${f('coStep', '+ $ per $0.10 above', '1')}</div>` : ''}
+    ${hv || rf ? `<div class="small muted">% of the deal amount</div><div class="dl-grid">${hv ? f('hvacPct', 'HVAC %', '0.1') : ''}${rf ? f('roofPct', 'Roofing %', '0.1') : ''}</div>` : ''}</div>`;
+}
+{ const _tm = techModal; techModal = function (t) {
+  _tm(t);
+  const bg = $$('.modal-bg').pop(); if (!bg) return; const sel = $('[name=trade]', bg); if (!sel) return;
+  const cur = (t && t.trade) || '', isNew = !t, admin = canAdmin() || !cloud.on;
+  sel.innerHTML = `<option value="">—</option><optgroup label="Field crew">${TRADES.map(([k, l]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup><optgroup label="Sales">${SALES_TRADES.map(([k, l]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`;
+  const lab = sel.closest('label'); if (lab && lab.firstChild && lab.firstChild.nodeType === 3) lab.firstChild.textContent = 'Trade';
+  const wrap = document.createElement('div'); wrap.className = 'f full'; wrap.id = 'tmPlan'; $('#mform', bg).insertBefore(wrap, $('#mform button[type=submit]', bg));
+  const draw = () => { const v = sel.value; wrap.innerHTML = /^sales_/.test(v) && admin ? salesPlanHtml((t && t.id) || '__new', v) : ''; wrap.hidden = !wrap.innerHTML; };
+  sel.addEventListener('change', () => { draw(); const d = (SALES_TRADES.find(x => x[0] === sel.value) || TRADES.find(x => x[0] === sel.value) || [])[2], ds = $('[name=division]', bg); if (d && ds) ds.value = d; });
+  wrap.addEventListener('change', e => { if (e.target.matches('[data-cp-tier]')) { const tr = REP_TIERS.find(x => x[0] === e.target.value), ep = $('[data-cp=epc]', wrap); if (tr && tr[2] != null && ep) ep.value = tr[2]; } else if (e.target.dataset.cp === 'epc') { const s2 = $('[data-cp-tier]', wrap), m = REP_TIERS.find(x => x[2] != null && Math.abs(x[2] - num(e.target.value)) < 1e-9); if (s2) s2.value = m ? m[0] : 'custom'; } });
+  draw();
+  const before = isNew ? db.techs.length : 0;
+  const keep = () => {
+    if (!/^sales_/.test(sel.value) || !admin || !$('[data-cp]', wrap)) return;
+    const vals = {}; $$('[data-cp]', wrap).forEach(i => { vals[i.dataset.cp] = i.value === '' ? '' : num(i.value); }); const tier = ($('[data-cp-tier]', wrap) || {}).value || 'custom';
+    setTimeout(() => {
+      const tt = isNew ? (db.techs.length > before ? db.techs[db.techs.length - 1] : null) : t; if (!tt || tt.trade !== sel.value) return;
+      const all = db.settings.repPlans = db.settings.repPlans || {}, p = all[tt.id] = { ...(all[tt.id] || {}), ...vals, tier }; if (vals.hvacPct !== undefined) p.pct = vals.hvacPct;
+      runLog('settings', `Commission plan for ${tt.name} saved (${me()})`); save();
+    }, 0);
+  };
+  const sb = $('[data-save]', bg); if (sb) sb.addEventListener('click', keep, true);
+  $('#mform', bg).addEventListener('submit', keep, true);
 }; }
 boot();
 })();
