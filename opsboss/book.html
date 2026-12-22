@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Book an appointment</title>
+<meta name="theme-color" content="#0b1220">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="stylesheet" href="styles.css?v=20261222b">
+<style>
+  :root{color-scheme:light;--acc:#6d4aff}
+  body{background:#eef1f7;color:#0f172a}
+  body.embed{background:transparent}
+  .pwrap{max-width:920px;margin:0 auto;padding:24px 16px 60px}
+  body.embed .pwrap{padding:8px}
+  .pcard{background:#fff;border:1px solid #e5e8ef;border-radius:16px;box-shadow:0 1px 2px rgba(15,23,42,.05),0 8px 24px rgba(15,23,42,.06);padding:24px;margin-bottom:16px}
+  .muted{color:#64748b}
+  .bk{display:grid;grid-template-columns:280px 1fr;gap:24px}
+  .bk-side{border-right:1px solid #e5e8ef;padding-right:20px}
+  .bk-logo{max-height:44px;max-width:180px;display:block;margin-bottom:12px}
+  .bk-co{font-size:13px;color:#64748b;font-weight:600}
+  .bk h1{font-size:22px;margin:4px 0 8px}
+  .bk-meta{display:flex;flex-direction:column;gap:6px;font-size:14px;color:#334155;margin-top:10px}
+  .bk-days{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}
+  .bk-day{flex:none;border:1px solid #e5e8ef;background:#fff;border-radius:12px;padding:8px 10px;min-width:64px;text-align:center;cursor:pointer;font:inherit;color:#0f172a}
+  .bk-day b{display:block;font-size:18px}
+  .bk-day span{font-size:11.5px;color:#64748b;text-transform:uppercase}
+  .bk-day.on{border-color:var(--acc);background:var(--acc);color:#fff}.bk-day.on span{color:#e9e5ff}
+  .bk-slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:14px}
+  .bk-slot{border:1px solid var(--acc);color:var(--acc);background:#fff;border-radius:10px;padding:10px;font:inherit;font-weight:600;cursor:pointer}
+  .bk-slot:hover,.bk-slot:focus-visible{background:var(--acc);color:#fff;outline:none}
+  .bk-slot small{display:block;font-weight:500;font-size:11px}
+  .bk-form{display:grid;gap:12px}
+  .bk-form label{display:flex;flex-direction:column;gap:4px;font-size:13.5px;font-weight:600}
+  .bk-form label.chk{flex-direction:row;align-items:center;gap:8px;font-weight:500}
+  input.inp,textarea.inp,select.inp{background:#fff;color:#0f172a;width:100%}
+  .err{background:#fef2f2;color:#dc2626;border-radius:10px;padding:10px 12px;font-size:14px}
+  .done{text-align:center;padding:30px 10px}
+  .done .ic{width:60px;height:60px;border-radius:50%;background:#ecfdf5;color:#059669;display:grid;place-items:center;font-size:30px;margin:0 auto 12px}
+  .bigbtn{width:100%;justify-content:center;padding:13px;font-size:16px;border-radius:12px;background:var(--acc);border-color:var(--acc)}
+  .bk-tz{font-size:12.5px;color:#64748b;margin-top:10px}
+  @media (max-width:720px){.bk{grid-template-columns:1fr}.bk-side{border-right:0;border-bottom:1px solid #e5e8ef;padding:0 0 14px}.pcard{padding:18px}}
+</style>
+</head>
+<body>
+<div class="pwrap"><div class="pcard" id="bk"><p class="muted">Loading…</p></div><p class="muted" style="text-align:center;font-size:12px">Scheduling by Tasquill</p></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js?v=20261222b"></script>
+<script src="book.js?v=20261222b"></script>
+</body>
+</html>
