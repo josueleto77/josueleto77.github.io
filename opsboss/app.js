@@ -1885,6 +1885,7 @@ function wfFill(tpl, kind, rec) {
   const { c, value, division, balance } = wfInfo(kind, rec), s = db.settings;
   const vars = { customer: c.name, first_name: String(c.name || '').split(' ')[0], phone: c.phone, email: c.email, title: rec.title || rec.name || '', number: rec.number || '', amount: money(value), balance: money2(balance), division: division ? DIV[division].name : '', company: s.company, company_phone: s.phone };
   // alias en español para workflows antiguos
+  Object.assign(vars, calVars(c));
   Object.assign(vars, { cliente: vars.customer, nombre: vars.first_name, telefono: vars.phone, titulo: vars.title, numero: vars.number, monto: vars.amount, saldo: vars.balance, empresa: vars.company, telefono_empresa: vars.company_phone });
   return String(tpl || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => vars[k] ?? m);
 }
@@ -1948,6 +1949,7 @@ function wfTimers() {
     if (wf.trigger.type === 'time.job_completed_ago') cands = db.jobs.filter(j => j.status === 'completed').map(j => [j, new Date(j.completedAt || j.start || j.createdAt).getTime() + days, 'x']);
     if (wf.trigger.type === 'time.contact_date') cands = wfContactDates(wf, db.customers, d => parseLocal(d).getTime());
     if (wf.trigger.type === 'time.plan_visit_due') cands = db.plans.filter(p => p.status === 'active').map(p => [p, parseLocal(p.nextVisit).getTime() - days, p.nextVisit]);
+    if (wf.trigger.type === 'time.appt_before') cands = calApptCands(wf);
     for (const [rec, at, ver] of cands) {
       if (at > now || at < since) continue;
       const key = wf.id + ':' + ver; rec._wf = rec._wf || {};
@@ -4232,7 +4234,7 @@ ROUTES.workflow = id => {
       <div class="form"><label class="f">When…${trigSel}</label>
       ${T.param === 'stage' ? `<label class="f">New stage${wsel('trigger.stage', [['any', 'Any'], ...ALL_STAGES], d.trigger.stage || 'any')}</label>` : ''}
       ${T.param === 'status' ? `<label class="f">New status${wsel('trigger.status', [['any', 'Any'], ...Object.entries(JOB_ST).map(([k, v]) => [k, v[0]])], d.trigger.status || 'any')}</label>` : ''}
-      ${T.timer && !T.criteria && T.param !== 'date' ? `<label class="f">N days${winp('trigger.days', d.trigger.days ?? 3, 'type="number" min="0"')}</label>` : ''}${wfTrigParamsUI(d, T)}</div>
+      ${T.timer && !T.criteria && T.param !== 'date' && !T.hours ? `<label class="f">N days${winp('trigger.days', d.trigger.days ?? 3, 'type="number" min="0"')}</label>` : ''}${wfTrigParamsUI(d, T)}</div>
       <div class="small b mt">${T.criteria ? 'Criteria — enroll records that match' : 'Only enroll if… (optional)'}</div>${wfGroupsUI(d.filters, kind, 'filters', 'filter')}
       ${T.criteria ? `<label class="check mt"><input type="checkbox" data-wf-bool="includeExisting" ${d.includeExisting ? 'checked' : ''}><span>Also enroll existing records that already match when the workflow is turned on</span></label>` : ''}
       <label class="check mt"><input type="checkbox" data-wf-bool="reenroll" ${d.reenroll ? 'checked' : ''}><span><b>Re-enrollment:</b> allow a record to enter again after it finishes</span></label>
@@ -4618,7 +4620,7 @@ function roleAllowList() {
   if (!['tech', 'sub'].includes(cloud.role)) return ROLE_ALLOW[cloud.role] || null;
   const p = cloud.perms || ['photos', 'calendar', 'projects'], a = ['home', 'mywork', 'alerts', 'tasks'];
   if (p.includes('photos')) a.push('field', 'wo', 'photos');
-  if (p.includes('calendar')) a.push('schedule');
+  if (p.includes('calendar')) a.push('schedule', 'calendar', 'calappts');
   if (p.includes('projects')) a.push('jobs', 'job');
   return a;
 }
@@ -10020,7 +10022,7 @@ INPUT.oppTypes = el => {
 };
 /* ═════════════ Portal (Part 4): company header, switcher, top actions, mobile Home / Apps / Settings ═════════════ */
 { const _ral = roleAllowList; roleAllowList = function () { const a = _ral(); return a ? [...new Set([...a, 'me', 'apps'])] : a; }; }
-const APP_VERSION = '20261222a';
+const APP_VERSION = '20261222b';
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
 // Empresa activa: logo, nombre y ciudad/estado (Settings › Company).
 function coInfo() {
@@ -10862,7 +10864,7 @@ Object.assign(ACT, {
     const jv = db.jobs.filter(j => j.customerId === c.id && j.start).map(j => ({ id: j.id, title: j.title, start: j.start, status: j.status, job: true }));
     const all = [...ap, ...jv].sort((a, b) => String(b.start).localeCompare(String(a.start)));
     const st = a => a.job ? `<span class="pill">${esc((JOB_ST[a.status] || [a.status])[0])}</span>` : `<span class="pill ${a.status === 'cancelled' || a.status === 'noshow' ? 'bad' : a.status === 'completed' ? 'ok' : 'brand'}">${esc({ booked: 'Booked', confirmed: 'Confirmed', cancelled: 'Cancelled', noshow: 'No-show', completed: 'Completed', rescheduled: 'Rescheduled' }[a.status] || a.status || 'Booked')}</span>`;
-    return html + `<div class="card"><div class="card-h"><h3>Appointments & visits</h3>${navOK('schedule') ? `<a class="btn sm" href="#/schedule">${ico('calendar')} Open calendar</a>` : ''}</div><div class="card-b">${all.map(a => `<div class="list-item"><div style="flex:1;min-width:0"><div class="b">${a.job ? `<a href="#/job/${a.id}">${esc(a.title)}</a>` : esc(a.title || 'Appointment')}</div><div class="small muted">${fDay(a.start)} · ${fTime(a.start)}${a.assignedTo ? ' · ' + esc(a.assignedTo) : ''}${new Date(a.start) > now ? ' · upcoming' : ''}</div></div>${st(a)}</div>`).join('') || '<div class="muted">No appointments yet.</div>'}</div></div>`;
+    return html + `<div class="card"><div class="card-h"><h3>Appointments & visits</h3><div class="row">${navOK('calendar') && ctCanEdit() ? `<button class="btn sm primary" data-act="ctApptNew" data-id="${c.id}">${ico('plus')} Book appointment</button>` : ''}${navOK('calendar') ? `<a class="btn sm" href="#/calendar">${ico('calendar')} Open calendar</a>` : ''}</div></div><div class="card-b">${all.map(a => `<div class="list-item"><div style="flex:1;min-width:0"><div class="b">${a.job ? `<a href="#/job/${a.id}">${esc(a.title)}</a>` : `<button class="linkbtn" data-act="calOpen" data-kind="appt" data-id="${a.id}">${esc(a.title || 'Appointment')}</button>`}</div><div class="small muted">${fDay(a.start)} · ${fTime(a.start)}${a.assignedTo ? ' · ' + esc(a.assignedTo) : ''}${new Date(a.start) > now ? ' · upcoming' : ''}</div></div>${st(a)}</div>`).join('') || '<div class="muted">No appointments yet.</div>'}</div></div>`;
   }
   return html;
 }; }
@@ -10982,5 +10984,345 @@ ACT.ctImportLeads = () => csvImportModal('leads');
   if (!p.dupContacts && v && !v._force) { const ph = normPhone(v.phone), em = String(v.email || '').trim().toLowerCase(); const d = db.customers.find(c => (ph && normPhone(c.phone) === ph) || (em && String(c.email || '').trim().toLowerCase() === em)); if (d && 'commPref' in v) { toast(`${d.name} already has that phone or email — opened that contact`); return d; } }
   const c = _nc(v); c.createdBy = c.createdBy || me(); return c;
 }; }
+/* ═════════════ Parte 1c: Calendars (vista de calendario, citas, calendarios de reserva, página pública) ═════════════ */
+// Colección nueva "calendars". Las citas siguen en "appts" (kind: 'appt' o 'block' = tiempo bloqueado).
+if (!COLLS.includes('calendars')) COLLS.push('calendars');
+const CAL_ROUTES = ['calendar', 'calappts', 'calsettings', 'caledit'];
+PERM_MODULES.find(m => m[0] === 'schedule')[2].push(...CAL_ROUTES);
+Object.keys(ROLE_ALLOW).forEach(r => { if (ROLE_ALLOW[r].includes('schedule')) ROLE_ALLOW[r].push(...CAL_ROUTES); });
+ROLE_ALLOW.marketing.push(...CAL_ROUTES);
+['tech', 'sub', 'sales', 'finance', 'purchasing'].forEach(r => { ROLE_DENY_BASE[r] = [...new Set([...(ROLE_DENY_BASE[r] || []), 'calsettings', 'caledit'])]; });
+permSig = '';
+Object.assign(NAV_LABEL, { schedule: 'Calendars', calendar: 'Calendar', calappts: 'Appointments', calsettings: 'Calendar settings', caledit: 'Calendar' });
+Object.assign(NAV_PARENT, { calendar: 'schedule', calappts: 'schedule', calsettings: 'settings', caledit: 'settings' });
+{ const _sng = setNavGroups; setNavGroups = function () {
+  return _sng().map(([h, l]) => [h, h === 'Business services' && navOK('calsettings') && !l.some(([r]) => r === 'calsettings') ? [['calsettings', 'Calendars', 'calendar'], ...l.map(x => x[0] === 'integrations' ? [x[0], 'Connected accounts', x[2]] : x)] : l]);
+}; }
+
+const CAL_TYPES = [
+  ['personal', 'Personal', 'One team member. Customers book open times on their calendar.'],
+  ['round_robin', 'Round robin', 'Bookings rotate between team members, balanced by weight.'],
+  ['collective', 'Collective', 'Everyone selected must be free; all of them attend.'],
+  ['class', 'Class booking', 'Many people can book the same time slot, up to a capacity.'],
+  ['service', 'Service', 'Customers book a service; the first free team member takes it.'],
+  ['event', 'Event', 'One date and time with a limited number of seats.'],
+];
+const CAL_LOC = [['', 'None'], ['address', 'In person (address)'], ['phone', 'Phone call'], ['video', 'Video meeting (Zoom / Google Meet link)'], ['custom', 'Custom']];
+const CAL_STATUS = { booked: ['Booked', ''], confirmed: ['Confirmed', 'won'], showed: ['Showed', 'won'], noshow: ['No-show', 'lost'], cancelled: ['Cancelled', 'lost'] };
+const CAL_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const CAL_COLORS = ['#6d4aff', '#0ea5e9', '#16a34a', '#f59e0b', '#ef4444', '#db2777', '#0d9488', '#64748b'];
+const calDefAvail = () => ({ 0: [], 1: [['09:00', '17:00']], 2: [['09:00', '17:00']], 3: [['09:00', '17:00']], 4: [['09:00', '17:00']], 5: [['09:00', '17:00']], 6: [] });
+const calKey = () => { const a = new Uint8Array(15); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : a.forEach((_, i) => a[i] = Math.random() * 256); return [...a].map(x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('') + 'cal'; };
+const calSlug = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'calendar';
+function calInit() {
+  db.calendars = db.calendars || []; db.appts = db.appts || [];
+  const s = db.settings; s.calGroups = s.calGroups || []; s.calRooms = s.calRooms || [];
+  s.calPrefs = Object.assign({ view: 'week', h0: 7, h1: 20, jobs: true, weekStart: 'mon' }, s.calPrefs || {}); s.calPrefs.userAvail = s.calPrefs.userAvail || {};
+}
+const calCanEdit = () => !cloud.on || ['owner', 'admin', 'ops', 'ops_manager', 'office', 'scheduler', 'sales_manager', 'marketing'].includes(cloud.role);
+const calById = id => (db.calendars || []).find(c => c.id === id);
+const calGroupName = id => ((db.settings.calGroups || []).find(g => g.id === id) || {}).name || '';
+const calRoomName = id => ((db.settings.calRooms || []).find(g => g.id === id) || {}).name || '';
+const calTypeName = t => (CAL_TYPES.find(x => x[0] === t) || CAL_TYPES[0])[1];
+const calBookUrl = c => new URL('book.html?k=' + encodeURIComponent(c.pub || ''), location.href.split('#')[0]).href;
+const apptEnd = a => a.end || iso(new Date(new Date(a.start).getTime() + num((calById(a.calendarId) || {}).duration || 60) * 6e4));
+const apptWho = a => [...new Set([a.techId, ...(a.techIds || [])].filter(Boolean))];
+const calColor = a => a.kind === 'block' ? '#94a3b8' : ((calById(a.calendarId) || {}).color || (tech(a.techId) || {}).color || '#6d4aff');
+function calNew(type) {
+  calInit();
+  const c = { id: uid(), name: calTypeName(type) + ' calendar', desc: '', type, groupId: '', slug: '', pub: calKey(), active: true, color: CAL_COLORS[db.calendars.length % CAL_COLORS.length],
+    duration: 30, interval: 30, bufBefore: 0, bufAfter: 0, minNotice: 4, maxPerDay: 0, rangeDays: 30, capacity: type === 'class' || type === 'event' ? 10 : 1, eventAt: '',
+    avail: calDefAvail(), overrides: [], location: { kind: type === 'event' || type === 'class' ? 'address' : 'phone', value: '' }, fields: [], phoneReq: true, emailReq: true,
+    confirmMsg: 'You’re booked! We’ll see you then.', redirect: '', division: '', users: cloud.techId ? [{ id: cloud.techId, w: 1 }] : (db.techs[0] ? [{ id: db.techs[0].id, w: 1 }] : []), createdAt: iso(new Date()) };
+  c.slug = calSlug(c.name); db.calendars.push(c); log(`Calendar created: ${c.name}`); return c;
+}
+
+// ── Sub-navegación de Calendars ──
+const calNav = active => `<nav class="ct-nav" aria-label="Calendar sections">${[['calendar', 'Calendar', 'calendar'], ['calappts', 'Appointments', 'clock'], ['schedule', 'Dispatch board', 'truck'], ['calsettings', 'Calendar settings', 'settings']].filter(([r]) => navOK(r))
+  .map(([r, l, i]) => `<a href="#/${r}" class="${r === active ? 'on' : ''}" ${r === active ? 'aria-current="page"' : ''}>${ico(i)}<span>${l}</span></a>`).join('')}</nav>`;
+{ const _s = ROUTES.schedule; ROUTES.schedule = (...a) => calNav('schedule') + _s(...a); }
+
+// ── Estado de la vista ──
+const CALV = () => { calInit(); const P = db.settings.calPrefs; state.cal = state.cal || { view: innerWidth < 700 && P.view !== 'month' ? 'day' : (P.view || 'week'), day: ymd(new Date()), user: ['tech', 'sub'].includes(cloud.role) ? (cloud.techId || '') : '', calId: '', group: '', jobs: P.jobs !== false, cancelled: false, list: 'upcoming', q: '' }; return state.cal; };
+const calWeek0 = d => { const x = sod(d); return (db.settings.calPrefs || {}).weekStart === 'sun' ? addDays(x, -x.getDay()) : weekStart(x); };
+function calRange(V) {
+  const d = parseLocal(V.day);
+  if (V.view === 'day') return [sod(d), addDays(sod(d), 1)];
+  if (V.view === 'week') { const a = calWeek0(d); return [a, addDays(a, 7)]; }
+  const f = new Date(d.getFullYear(), d.getMonth(), 1), a = calWeek0(f); return [a, addDays(a, 42)];
+}
+function calEvents(from, to, V) {
+  const inG = a => !V.group || (calById(a.calendarId) || {}).groupId === V.group;
+  const ev = (db.appts || []).filter(a => a.start && new Date(a.start) < to && new Date(apptEnd(a)) > from && (V.cancelled || a.status !== 'cancelled')
+    && (!V.user || apptWho(a).includes(V.user) || a.assignedTo === (tech(V.user) || {}).name) && (!V.calId || a.calendarId === V.calId) && inG(a))
+    .map(a => ({ id: a.id, kind: a.kind === 'block' ? 'block' : 'appt', title: a.kind === 'block' ? (a.title || 'Busy') : (a.title || (cust(a.customerId) || {}).name || 'Appointment'), start: a.start, end: apptEnd(a), color: calColor(a), st: a.status || 'booked', who: apptWho(a).map(id => (tech(id) || {}).name).filter(Boolean).join(', ') || a.assignedTo || '', a }));
+  if (V.jobs && !V.calId && !V.group) db.jobs.filter(j => j.start && !['cancelled', 'unscheduled'].includes(j.status) && divOK(j) && (!V.user || (j.techIds || []).includes(V.user))).forEach(j => {
+    const e = new Date(new Date(j.start).getTime() + (num(j.duration) || 2) * 36e5); if (new Date(j.start) < to && e > from) ev.push({ id: j.id, kind: 'job', title: `${j.number || 'Job'} · ${(cust(j.customerId) || {}).name || ''}`, start: j.start, end: iso(e), color: (DIV_COLOR || {})[j.division] || '#475569', st: j.status, who: (j.techIds || []).map(id => (tech(id) || {}).name).filter(Boolean).join(', '), j });
+  });
+  return ev.sort((a, b) => new Date(a.start) - new Date(b.start));
+}
+function calLanes(list) { // columnas para eventos que se cruzan
+  const lanes = []; list.forEach(e => { let i = lanes.findIndex(end => end <= new Date(e.start).getTime()); if (i < 0) { i = lanes.length; lanes.push(0); } lanes[i] = new Date(e.end).getTime(); e.lane = i; });
+  list.forEach(e => e.lanes = lanes.length); return list;
+}
+const calEvHtml = (e, top, h) => `<button class="cal-ev ${e.kind} st-${e.st}" style="top:${top}px;height:${Math.max(h, 20)}px;left:calc(${e.lane / e.lanes * 100}% + 2px);width:calc(${100 / e.lanes}% - 4px);--c:${e.color}" data-act="calOpen" data-kind="${e.kind}" data-id="${e.id}" title="${esc(e.title)} · ${fTime(e.start)}–${fTime(e.end)}${e.who ? ' · ' + esc(e.who) : ''}"><b>${esc(e.title)}</b><span>${fTime(e.start)}${e.who ? ' · ' + esc(e.who) : ''}</span></button>`;
+function calGrid(V, days, evs) {
+  const P = db.settings.calPrefs, H0 = num(P.h0) || 7, H1 = Math.max(H0 + 1, num(P.h1) || 20), PX = 48, now = new Date();
+  const hours = [...Array(H1 - H0)].map((_, i) => `<div class="cal-hr" style="height:${PX}px"><span>${hourLbl(H0 + i)}</span></div>`).join('');
+  const cols = days.map(d => {
+    const dayEv = calLanes(evs.filter(e => sameDay(e.start, d) || (new Date(e.start) < d && new Date(e.end) > d)));
+    const nh = now.getHours() + now.getMinutes() / 60;
+    return `<div class="cal-col ${sameDay(d, now) ? 'today' : ''}" data-cslot="${ymd(d)}" style="height:${(H1 - H0) * PX}px">${dayEv.map(e => { const s = Math.max(H0, sameDay(e.start, d) ? fH(e.start) : H0), en = Math.min(H1, sameDay(e.end, d) ? fH(e.end) || 24 : H1); return s >= H1 ? '' : calEvHtml(e, (s - H0) * PX, (Math.max(en, s + 0.25) - s) * PX - 2); }).join('')}${sameDay(d, now) && nh >= H0 && nh <= H1 ? `<div class="sch-now" style="top:${(nh - H0) * PX}px"></div>` : ''}</div>`;
+  }).join('');
+  return `<div class="cal-grid" style="--cols:${days.length}"><div class="cal-head"><div></div>${days.map(d => `<div class="cal-dh ${sameDay(d, now) ? 'today' : ''}"><span>${CAL_DOW[d.getDay()]}</span><b>${d.getDate()}</b></div>`).join('')}</div>
+    <div class="cal-body"><div class="cal-gut">${hours}</div>${cols}</div></div>`;
+}
+function calMonth(V, evs) {
+  const [a] = calRange(V), m = parseLocal(V.day).getMonth(), now = new Date();
+  const cells = [...Array(42)].map((_, i) => { const d = addDays(a, i), list = evs.filter(e => sameDay(e.start, d));
+    return `<div class="cal-mc ${d.getMonth() !== m ? 'out' : ''} ${sameDay(d, now) ? 'today' : ''}"><button class="cal-md" data-act="calDay" data-v="${ymd(d)}" aria-label="Open ${esc(fDay(d))}">${d.getDate()}</button>${list.slice(0, 3).map(e => `<button class="cal-chip ${e.kind} st-${e.st}" style="--c:${e.color}" data-act="calOpen" data-kind="${e.kind}" data-id="${e.id}">${fTime(e.start).replace(':00', '')} ${esc(e.title)}</button>`).join('')}${list.length > 3 ? `<button class="cal-more" data-act="calDay" data-v="${ymd(d)}">+${list.length - 3} more</button>` : ''}</div>`; }).join('');
+  const w0 = calWeek0(now); return `<div class="cal-month"><div class="cal-mh">${[...Array(7)].map((_, i) => `<div>${CAL_DOW[addDays(w0, i).getDay()]}</div>`).join('')}</div><div class="cal-mg">${cells}</div></div>`;
+}
+const calTitle = V => { const d = parseLocal(V.day), [a, b] = calRange(V); if (V.view === 'day') return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }); if (V.view === 'month') return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); const e = addDays(b, -1); return a.getMonth() === e.getMonth() ? `${a.toLocaleDateString('en-US', { month: 'long' })} ${a.getDate()} – ${e.getDate()}, ${e.getFullYear()}` : `${a.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${e.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`; };
+const calFilters = V => { const tc = ['tech', 'sub'].includes(cloud.role);
+  return `${tc ? '' : `<select class="inp sm" data-act-input="calFil" data-k="user" aria-label="Team member"><option value="">All team members</option>${db.techs.filter(t => t.active !== false).map(t => `<option value="${t.id}" ${V.user === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`}
+  <select class="inp sm" data-act-input="calFil" data-k="calId" aria-label="Calendar"><option value="">All calendars</option>${db.calendars.map(c => `<option value="${c.id}" ${V.calId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+  ${db.settings.calGroups.length ? `<select class="inp sm" data-act-input="calFil" data-k="group" aria-label="Group"><option value="">All groups</option>${db.settings.calGroups.map(g => `<option value="${g.id}" ${V.group === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>` : ''}`; };
+ROUTES.calendar = () => {
+  const V = CALV(), [from, to] = calRange(V), evs = calEvents(from, to, V), ed = calCanEdit() || !cloud.on || !['tech', 'sub', 'finance', 'purchasing'].includes(cloud.role);
+  const days = V.view === 'day' ? [parseLocal(V.day)] : [...Array(7)].map((_, i) => addDays(from, i));
+  const nAppt = evs.filter(e => e.kind === 'appt' && e.st !== 'cancelled').length;
+  return calNav('calendar') + `<div class="page-head"><div><h1>Calendar</h1><p>${nAppt} appointment${nAppt === 1 ? '' : 's'} in view${V.jobs ? ' · jobs shown' : ''}</p></div><div class="row">${ed ? `<div class="new-wrap"><button class="btn primary" data-act="calNewMenu" aria-haspopup="menu" aria-expanded="${!!state.calMenu}">${ico('plus')} New</button><div class="dropdown ${state.calMenu ? 'open' : ''}" role="menu"><button role="menuitem" data-act="calNewAppt">${ico('calendar')} Appointment</button><button role="menuitem" data-act="calNewAppt" data-kind="block">${ico('clock')} Block off time</button></div></div>` : ''}</div></div>
+  <div class="cal-bar">
+    <button class="btn" data-act="calNav" data-n="0">Today</button>
+    <button class="icon-btn" data-act="calNav" data-n="-1" aria-label="Previous">${ico('chevL')}</button><button class="icon-btn" data-act="calNav" data-n="1" aria-label="Next">${ico('chev')}</button>
+    <h2 class="sch-title">${calTitle(V)}</h2><span style="flex:1"></span>
+    <div class="seg" role="group" aria-label="View">${[['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(([k, v]) => `<button data-act="calView" data-v="${k}" class="${V.view === k ? 'on' : ''}" aria-pressed="${V.view === k}">${v}</button>`).join('')}<button data-act="go" data-href="#/calappts">List</button></div>
+  </div>
+  <div class="cal-fil">${calFilters(V)}
+    <label class="small"><input type="checkbox" data-act-input="calFil" data-k="jobs" ${V.jobs ? 'checked' : ''}> Show jobs</label>
+    <label class="small"><input type="checkbox" data-act-input="calFil" data-k="cancelled" ${V.cancelled ? 'checked' : ''}> Show cancelled</label>
+    <button class="btn sm ghost" data-act="calManage">${ico('settings')} Manage view</button></div>
+  ${V.view === 'month' ? calMonth(V, evs) : calGrid(V, days, evs)}
+  ${db.calendars.length ? '' : `<div class="card mt"><div class="card-b row" style="flex-wrap:wrap"><span>Create a booking calendar so customers can pick a time online.</span>${navOK('calsettings') ? '<a class="btn sm primary" href="#/calsettings">Set up calendars</a>' : ''}</div></div>`}`;
+};
+ROUTES['calendar:after'] = () => {
+  $$('[data-cslot]').forEach(col => col.addEventListener('click', e => {
+    if (e.target.closest('.cal-ev') || !(calCanEdit() || !['tech', 'sub', 'finance', 'purchasing'].includes(cloud.role))) return;
+    const P = db.settings.calPrefs, r = col.getBoundingClientRect(), mins = (num(P.h0) || 7) * 60 + Math.floor((e.clientY - r.top) / 48 * 2) * 30;
+    calApptModal(null, { start: iso(parseLocal(col.dataset.cslot, `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`)) });
+  }));
+  const b = $('.cal-body'); if (b && !state.calScrolled) { state.calScrolled = true; const P = db.settings.calPrefs; b.scrollTop = Math.max(0, (8 - (num(P.h0) || 7)) * 48); }
+};
+// ── Lista de citas ──
+ROUTES.calappts = () => {
+  const V = CALV(), now = new Date(), q = String(V.q || '').toLowerCase();
+  const list = (db.appts || []).filter(a => a.start && a.kind !== 'block').filter(a => V.list === 'all' || (V.list === 'past' ? new Date(a.start) < now : new Date(apptEnd(a)) >= now))
+    .filter(a => !V.st || (a.status || 'booked') === V.st).filter(a => (!V.user || apptWho(a).includes(V.user)) && (!V.calId || a.calendarId === V.calId) && (!V.group || (calById(a.calendarId) || {}).groupId === V.group))
+    .filter(a => !q || [a.title, (cust(a.customerId) || {}).name, (a.contact || {}).email, (a.contact || {}).phone, a.assignedTo].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => V.list === 'past' ? new Date(b.start) - new Date(a.start) : new Date(a.start) - new Date(b.start));
+  const shown = list.slice(0, 300);
+  return calNav('calappts') + head(`Appointments <span class="muted" style="font-weight:500">${list.length}</span>`, 'Every appointment from every calendar, including online bookings.', calCanEdit() || !['tech', 'sub', 'finance', 'purchasing'].includes(cloud.role) ? `<button class="btn primary" data-act="calNewAppt">${ico('plus')} New appointment</button>` : '')
+    + `<div class="cal-fil"><input class="inp sm" id="caQ" placeholder="Search name, email, phone" value="${esc(V.q || '')}" data-act-input="calFil" data-k="q" aria-label="Search appointments">
+      <div class="seg" role="group" aria-label="When">${[['upcoming', 'Upcoming'], ['past', 'Past'], ['all', 'All']].map(([k, v]) => `<button data-act="calList" data-v="${k}" class="${V.list === k ? 'on' : ''}" aria-pressed="${V.list === k}">${v}</button>`).join('')}</div>
+      <select class="inp sm" data-act-input="calFil" data-k="st" aria-label="Status"><option value="">Any status</option>${Object.entries(CAL_STATUS).map(([k, [l]]) => `<option value="${k}" ${V.st === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${calFilters(V)}</div>
+    <div class="card"><div class="tbl-wrap"><table class="cal-tbl"><thead><tr><th>When</th><th>Appointment</th><th>Contact</th><th>Calendar</th><th>With</th><th>Status</th><th>Source</th></tr></thead><tbody>${shown.map(a => { const c = cust(a.customerId) || {}, st = CAL_STATUS[a.status || 'booked'] || CAL_STATUS.booked;
+      return `<tr class="click" data-act="calOpen" data-kind="appt" data-id="${a.id}"><td><b>${esc(fDay(a.start))}</b><div class="small muted">${fTime(a.start)} – ${fTime(apptEnd(a))}</div></td><td>${esc(a.title || '')}</td><td>${c.id ? `<a href="#/customer/${c.id}" onclick="event.stopPropagation()">${esc(c.name)}</a>` : esc((a.contact || {}).name || '—')}<div class="small muted">${esc(c.phone || (a.contact || {}).phone || '')}</div></td><td>${esc((calById(a.calendarId) || {}).name || '—')}</td><td>${esc(apptWho(a).map(id => (tech(id) || {}).name).filter(Boolean).join(', ') || a.assignedTo || '—')}</td><td><span class="chip ${st[1]}">${st[0]}</span></td><td class="small">${a.source === 'booking' ? 'Online booking' : esc(a.source === 'opsboss' || !a.source ? 'Tasquill' : a.source)}</td></tr>`; }).join('') || '<tr><td colspan="7"><div class="empty">No appointments here.</div></td></tr>'}</tbody></table></div>${list.length > shown.length ? `<div class="card-b small muted">Showing the first ${shown.length}. Narrow the filters to see more.</div>` : ''}</div>`;
+};
+// ── Crear / editar cita ──
+function apptClash(v, id) {
+  const s = new Date(v.start).getTime(), e = new Date(v.end).getTime(), out = [];
+  (db.appts || []).forEach(a => { if (a.id === id || a.status === 'cancelled' || !a.start) return; const as = new Date(a.start).getTime(), ae = new Date(apptEnd(a)).getTime(); if (as >= e || ae <= s) return;
+    if (v.techId && apptWho(a).includes(v.techId)) out.push(`${(tech(v.techId) || {}).name} has “${a.title || 'an appointment'}” at ${fTime(a.start)}`);
+    else if (v.room && a.room === v.room) out.push(`${calRoomName(v.room)} is booked for “${a.title || 'an appointment'}” at ${fTime(a.start)}`); });
+  if (v.techId) db.jobs.forEach(j => { if (!j.start || ['cancelled', 'unscheduled'].includes(j.status) || !(j.techIds || []).includes(v.techId)) return; const js = new Date(j.start).getTime(), je = js + (num(j.duration) || 2) * 36e5; if (js < e && je > s) out.push(`${(tech(v.techId) || {}).name} is on job ${j.number || ''} at ${fTime(j.start)}`); });
+  return out;
+}
+function calApptModal(a, pre = {}) {
+  calInit(); const isNew = !a; a = a || { kind: pre.kind || 'appt', start: pre.start || iso(parseLocal(ymd(addDays(new Date(), 1)), '10:00')), status: 'booked', calendarId: (CALV().calId || ''), techId: CALV().user || cloud.techId || '', customerId: pre.customerId || '' };
+  const c0 = calById(a.calendarId), dur = Math.round((new Date(apptEnd(a)) - new Date(a.start)) / 6e4) || num((c0 || {}).duration) || 60, blk = a.kind === 'block';
+  const ro = !(calCanEdit() || !['tech', 'sub', 'finance', 'purchasing'].includes(cloud.role));
+  const fields = [
+    { k: 'kind', label: 'Type', type: 'select', value: a.kind || 'appt', options: [['appt', 'Appointment'], ['block', 'Blocked time (busy)']] },
+    { k: 'title', label: blk ? 'Reason' : 'Title', value: a.title || '', full: true, ph: blk ? 'e.g. Lunch, training, day off' : 'e.g. Solar consultation' },
+    ...(blk ? [] : [{ k: 'customerId', label: 'Contact', type: 'select', value: a.customerId || '', options: [['', '— None —'], ...custOptions()] }, { k: 'calendarId', label: 'Calendar', type: 'select', value: a.calendarId || '', options: [['', '— None —'], ...db.calendars.map(c => [c.id, c.name])] }]),
+    { k: 'date', label: 'Date', type: 'date', value: ymd(new Date(a.start)), required: true },
+    { k: 'time', label: 'Start time', type: 'time', value: new Date(a.start).toTimeString().slice(0, 5), required: true },
+    { k: 'dur', label: 'Duration (minutes)', type: 'number', value: dur, step: 5 },
+    { k: 'techId', label: blk ? 'Team member' : 'Assigned to', type: 'select', value: a.techId || '', options: techOptions() },
+    ...(db.settings.calRooms.length ? [{ k: 'room', label: 'Room / equipment', type: 'select', value: a.room || '', options: [['', '— None —'], ...db.settings.calRooms.map(r => [r.id, r.name])] }] : []),
+    ...(blk ? [] : [{ k: 'status', label: 'Status', type: 'select', value: a.status || 'booked', options: Object.entries(CAL_STATUS).map(([k, [l]]) => [k, l]) }, { k: 'locv', label: 'Location / meeting link', value: (a.location || {}).value || '', full: true }]),
+    { k: 'notes', label: 'Notes', type: 'textarea', value: a.notes || '', full: true },
+    { type: 'html', html: `<div class="f full" id="calWarn" role="status"></div>${a.answers && Object.keys(a.answers).length ? `<div class="f full small"><b>Booking answers</b>${Object.entries(a.answers).map(([k, v]) => `<div>${esc(((c0 && (c0.fields || []).find(f => f.key === k)) || {}).label || k)}: ${esc(v)}</div>`).join('')}</div>` : ''}${a.contact && !a.customerId ? `<div class="f full small">Booked by ${esc(a.contact.name)} · ${esc(a.contact.email || '')} ${esc(a.contact.phone || '')}</div>` : ''}` },
+  ];
+  let warned = '';
+  form({ title: isNew ? (blk ? 'Block off time' : 'New appointment') : (blk ? 'Blocked time' : 'Appointment'), fields, saveLabel: ro ? 'Close' : 'Save',
+    extraFoot: !isNew && !ro ? `<button class="btn danger" type="button" id="calDel">${ico('trash')} Delete</button><span style="flex:1"></span>` : '',
+    mount(bg) {
+      const k = $('[name=kind]', bg); if (k) k.onchange = () => { $('#modalRoot').lastChild.remove(); calApptModal(isNew ? null : a, { ...pre, kind: k.value, start: a.start }); if (!isNew) a.kind = k.value; };
+      const cs = $('[name=calendarId]', bg); if (cs) cs.onchange = () => { const c = calById(cs.value); if (c) { $('[name=dur]', bg).value = c.duration || 30; if (!$('[name=title]', bg).value) $('[name=title]', bg).value = c.name; if (c.location && c.location.value && $('[name=locv]', bg) && !$('[name=locv]', bg).value) $('[name=locv]', bg).value = c.location.value; if ((c.users || [])[0] && !$('[name=techId]', bg).value) $('[name=techId]', bg).value = c.users[0].id; } };
+      const d = $('#calDel', bg); if (d) d.onclick = () => confirmDlg('Delete this appointment?', () => { db.appts = db.appts.filter(x => x.id !== a.id); $$('.modal-bg').forEach(x => x.remove()); toast('Appointment deleted'); });
+    },
+    onSave(v, bg) {
+      if (ro) return true;
+      const start = parseLocal(v.date, v.time), mins = Math.max(5, num(v.dur) || 30);
+      if (isNaN(start)) { toast('Pick a date and time'); return false; }
+      const nv = { start: iso(start), end: iso(new Date(start.getTime() + mins * 6e4)), techId: v.techId || '', room: v.room || '' };
+      const cf = apptClash(nv, a.id), sig = cf.join('|');
+      if (cf.length && warned !== sig && (v.status || 'booked') !== 'cancelled') { warned = sig; $('#calWarn', bg).innerHTML = `<div class="warn-box">⚠ ${cf.map(esc).join('<br>')}<br><b>Save again to book it anyway.</b></div>`; return false; }
+      const was = a.status || 'booked', wasStart = a.start, t = tech(v.techId);
+      Object.assign(a, { kind: v.kind || 'appt', title: v.title || (v.kind === 'block' ? 'Busy' : ((calById(v.calendarId) || {}).name || 'Appointment')), start: nv.start, end: nv.end, techId: nv.techId, techIds: nv.techId ? [nv.techId] : [], assignedTo: t ? t.name : '', room: nv.room, notes: v.notes || '', updatedAt: iso(new Date()) });
+      if (a.kind !== 'block') Object.assign(a, { customerId: v.customerId || '', calendarId: v.calendarId || '', status: v.status || 'booked', location: { ...(a.location || {}), value: v.locv || '' } });
+      const c = cust(a.customerId), lead = a.leadId ? byId('leads', a.leadId) : c && c.id ? db.leads.filter(l => l.customerId === c.id && !CLOSED.includes(l.stage)).sort((x, y) => String(y.createdAt).localeCompare(String(x.createdAt)))[0] : null;
+      if (lead && !a.leadId && a.kind !== 'block') a.leadId = lead.id;
+      const calName = (calById(a.calendarId) || {}).name || '';
+      const note = txt => { if (c && c.id) c.log = [{ ts: iso(new Date()), by: me(), kind: 'appt', text: txt }, ...(c.log || [])].slice(0, 500); };
+      if (isNew) {
+        a.id = uid(); a.source = 'opsboss'; a.createdAt = iso(new Date()); db.appts.unshift(a);
+        log(`${a.kind === 'block' ? 'Time blocked' : 'Appointment booked'}: ${a.title} · ${fDay(a.start)} ${fTime(a.start)}`);
+        if (a.kind !== 'block') { note(`Appointment booked: ${a.title} · ${fDay(a.start)} ${fTime(a.start)}`); if (lead) emit('appointment.booked', 'lead', lead, { calendar: calName }); }
+        toast(a.kind === 'block' ? 'Time blocked' : 'Appointment booked');
+      } else {
+        if (wasStart !== a.start && a.kind !== 'block') note(`Appointment moved to ${fDay(a.start)} ${fTime(a.start)}`);
+        if (was !== a.status && a.kind !== 'block') { note(`Appointment ${CAL_STATUS[a.status][0].toLowerCase()}: ${a.title}`); if (lead && a.status === 'cancelled') emit('appointment.cancelled', 'lead', lead, { calendar: calName }); if (lead && a.status === 'noshow') emit('appointment.noshow', 'lead', lead, { calendar: calName }); }
+        toast('Appointment saved');
+      }
+    } });
+}
+Object.assign(ACT, {
+  calNav: el => { const V = CALV(), n = +el.dataset.n, d = parseLocal(V.day); V.day = n === 0 ? ymd(new Date()) : ymd(V.view === 'month' ? new Date(d.getFullYear(), d.getMonth() + n, 1) : addDays(d, n * (V.view === 'day' ? 1 : 7))); render(); },
+  calView: el => { CALV().view = el.dataset.v; state.calScrolled = false; render(); },
+  calDay: el => { const V = CALV(); V.day = el.dataset.v; V.view = 'day'; state.calScrolled = false; render(); },
+  calList: el => { CALV().list = el.dataset.v; render(); },
+  calNewMenu: () => { state.calMenu = !state.calMenu; render(); },
+  calNewAppt: el => { state.calMenu = false; render(); calApptModal(null, { kind: el.dataset.kind || 'appt' }); },
+  calOpen: el => { if (el.dataset.kind === 'job') { location.hash = '#/job/' + el.dataset.id; return; } const a = (db.appts || []).find(x => x.id === el.dataset.id); if (a) calApptModal(a); },
+  calManage: () => { const P = db.settings.calPrefs;
+    form({ title: 'Manage view', fields: [{ k: 'view', label: 'Default view', type: 'select', value: P.view || 'week', options: [['day', 'Day'], ['week', 'Week'], ['month', 'Month']] }, { k: 'weekStart', label: 'Week starts on', type: 'select', value: P.weekStart || 'mon', options: [['mon', 'Monday'], ['sun', 'Sunday']] }, { k: 'h0', label: 'Day starts at', type: 'select', value: String(P.h0 ?? 7), options: [...Array(13)].map((_, i) => [String(i), hourLbl(i)]) }, { k: 'h1', label: 'Day ends at', type: 'select', value: String(P.h1 ?? 20), options: [...Array(12)].map((_, i) => [String(i + 13), hourLbl(i + 13)]) }, { k: 'jobs', label: 'Show jobs by default', type: 'select', value: P.jobs === false ? 'no' : 'yes', options: [['yes', 'Yes'], ['no', 'No']] }],
+      onSave(v) { Object.assign(P, { view: v.view, weekStart: v.weekStart, h0: +v.h0, h1: +v.h1, jobs: v.jobs === 'yes' }); const V = CALV(); V.view = v.view; V.jobs = v.jobs === 'yes'; state.calScrolled = false; toast('View saved for everyone in the company'); } }); },
+});
+Object.assign(INPUT, { calFil: el => { const V = CALV(), k = el.dataset.k; V[k] = el.type === 'checkbox' ? el.checked : el.value; if (k !== 'q') { setTimeout(render, 0); return; } render(); if (k === 'q') { const q = $('#caQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } } } });
+
+/* ── Calendar settings (Settings › Calendars) ── */
+const CS_TABS = [['calendars', 'Calendars'], ['groups', 'Groups'], ['prefs', 'Preferences'], ['avail', 'Availability'], ['conn', 'Connections'], ['rooms', 'Rooms & equipment']];
+const csNav = t => `<div class="tabs" role="tablist">${CS_TABS.map(([k, l]) => `<a role="tab" href="#/calsettings/${k}" class="tab ${t === k ? 'on' : ''}" aria-selected="${t === k}">${l}</a>`).join('')}</div>`;
+// Editor de horario semanal + fechas especiales (sirve para el calendario y para cada miembro del equipo).
+function availEditor(av, ov, scope) {
+  av = av || {}; ov = ov || [];
+  const rows = [1, 2, 3, 4, 5, 6, 0].map(d => { const r = av[d] || [];
+    return `<div class="av-row"><label class="av-day"><input type="checkbox" data-act-input="avDay" data-s="${scope}" data-d="${d}" ${r.length ? 'checked' : ''}> ${CAL_DOW[d]}</label><div class="av-ranges">${r.length ? r.map((x, i) => `<span class="av-rg"><input type="time" class="inp sm" value="${esc(x[0])}" data-act-input="avTime" data-s="${scope}" data-d="${d}" data-i="${i}" data-p="0" aria-label="${CAL_DOW[d]} from"> – <input type="time" class="inp sm" value="${esc(x[1])}" data-act-input="avTime" data-s="${scope}" data-d="${d}" data-i="${i}" data-p="1" aria-label="${CAL_DOW[d]} to"><button class="icon-btn" data-act="avDel" data-s="${scope}" data-d="${d}" data-i="${i}" aria-label="Remove hours">${ico('x')}</button></span>`).join('') + `<button class="btn sm ghost" data-act="avAdd" data-s="${scope}" data-d="${d}">${ico('plus')} Hours</button>` : '<span class="muted small">Unavailable</span>'}</div></div>`; }).join('');
+  const ovs = [...ov].sort((a, b) => a.date.localeCompare(b.date)).map(o => `<div class="av-ov"><b>${esc(fDay(parseLocal(o.date)))}</b><span>${(o.hours || []).length ? o.hours.map(h => `${h[0]}–${h[1]}`).join(', ') : 'Closed'}</span><button class="icon-btn" data-act="ovDel" data-s="${scope}" data-date="${o.date}" aria-label="Remove date">${ico('x')}</button></div>`).join('');
+  return `<div class="av-ed">${rows}</div><div class="mt"><div class="row" style="justify-content:space-between"><b class="small">Special dates</b><button class="btn sm" data-act="ovAdd" data-s="${scope}">${ico('plus')} Add date</button></div>${ovs || '<p class="small muted">Holidays and one-off hours go here. They replace the weekly hours for that date.</p>'}</div>`;
+}
+const avTarget = scope => { calInit(); if (scope.startsWith('cal:')) { const c = calById(scope.slice(4)); if (!c) return null; c.avail = c.avail || calDefAvail(); c.overrides = c.overrides || []; return c; } const ua = db.settings.calPrefs.userAvail; ua[scope.slice(2)] = ua[scope.slice(2)] || { avail: calDefAvail(), overrides: [] }; return ua[scope.slice(2)]; };
+Object.assign(INPUT, {
+  avDay: el => { const t = avTarget(el.dataset.s); if (!t) return; t.avail[el.dataset.d] = el.checked ? [['09:00', '17:00']] : []; save(); setTimeout(render, 0); },
+  avTime: el => { const t = avTarget(el.dataset.s); if (!t) return; const r = t.avail[el.dataset.d][+el.dataset.i]; r[+el.dataset.p] = el.value; if (r[0] >= r[1]) toast('End time must be after start time'); save(); },
+});
+Object.assign(ACT, {
+  avAdd: el => { const t = avTarget(el.dataset.s), r = t.avail[el.dataset.d] = t.avail[el.dataset.d] || [], last = r[r.length - 1]; r.push(last ? [last[1], last[1] < '20:00' ? String(Math.min(23, +last[1].slice(0, 2) + 2)).padStart(2, '0') + ':00' : '23:00'] : ['09:00', '17:00']); save(); render(); },
+  avDel: el => { const t = avTarget(el.dataset.s); t.avail[el.dataset.d].splice(+el.dataset.i, 1); save(); render(); },
+  ovDel: el => { const t = avTarget(el.dataset.s); t.overrides = t.overrides.filter(o => o.date !== el.dataset.date); save(); render(); },
+  ovAdd: el => form({ title: 'Special date', fields: [{ k: 'date', label: 'Date', type: 'date', required: true }, { k: 'mode', label: 'That day', type: 'select', value: 'closed', options: [['closed', 'Closed / unavailable'], ['hours', 'Different hours']] }, { k: 'from', label: 'From', type: 'time', value: '09:00' }, { k: 'to', label: 'To', type: 'time', value: '13:00' }],
+    onSave(v) { if (v.mode === 'hours' && v.from >= v.to) { toast('End time must be after start time'); return false; } const t = avTarget(el.dataset.s); t.overrides = [...t.overrides.filter(o => o.date !== v.date), { date: v.date, hours: v.mode === 'hours' ? [[v.from, v.to]] : [] }]; toast('Date saved'); } }),
+});
+ROUTES.calsettings = tab => {
+  calInit(); tab = CS_TABS.some(t => t[0] === tab) ? tab : 'calendars'; const ed = calCanEdit(), s = db.settings;
+  let body = '';
+  if (tab === 'calendars') body = `<div class="card"><div class="card-h"><h3>Calendars <span class="muted small">${db.calendars.length}</span></h3>${ed ? `<button class="btn primary sm" data-act="calCreate">${ico('plus')} Create calendar</button>` : ''}</div>${db.calendars.length ? `<div class="tbl-wrap"><table class="cal-tbl"><thead><tr><th>Name</th><th>Type</th><th>Group</th><th>Length</th><th>Team</th><th>Booking link</th><th></th></tr></thead><tbody>${db.calendars.map(c => `<tr><td><span class="dot" style="background:${esc(c.color || '#6d4aff')}"></span> <a href="#/caledit/${c.id}" class="b">${esc(c.name)}</a>${c.active === false ? ' <span class="chip">Off</span>' : ''}</td><td>${calTypeName(c.type)}</td><td>${esc(calGroupName(c.groupId) || '—')}</td><td>${num(c.duration)} min</td><td class="small">${(c.users || []).map(u => esc((tech(u.id) || {}).name || '')).filter(Boolean).join(', ') || '—'}</td><td>${c.active === false ? '<span class="small muted">Turned off</span>' : `<button class="btn sm" data-act="portalCopy" data-url="${esc(calBookUrl(c))}">Copy link</button>`}</td><td class="row" style="justify-content:flex-end">${ed ? `<a class="btn sm" href="#/caledit/${c.id}">Edit</a><button class="btn sm ghost" data-act="calDup" data-id="${c.id}">Duplicate</button><button class="icon-btn" data-act="calDel" data-id="${c.id}" aria-label="Delete ${esc(c.name)}">${ico('trash')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="card-b"><div class="empty">No calendars yet. Create one for each kind of appointment customers can book (for example “Solar consultation” or “HVAC tune-up”).</div></div>`}</div>`;
+  if (tab === 'groups') body = `<div class="card"><div class="card-h"><h3>Groups</h3>${ed ? `<button class="btn sm primary" data-act="cgNew">${ico('plus')} New group</button>` : ''}</div><div class="card-b">${s.calGroups.map(g => `<div class="row cs-row"><b style="flex:1">${esc(g.name)}</b><span class="small muted">${db.calendars.filter(c => c.groupId === g.id).length} calendars</span>${ed ? `<button class="btn sm" data-act="cgEdit" data-id="${g.id}">Rename</button><button class="icon-btn" data-act="cgDel" data-id="${g.id}" aria-label="Delete group">${ico('trash')}</button>` : ''}</div>`).join('') || '<p class="muted small">Groups keep related calendars together (for example “Sales” and “Service”) and let you filter the calendar view.</p>'}</div></div>`;
+  if (tab === 'prefs') body = `<div class="card"><div class="card-h"><h3>Preferences</h3></div><div class="card-b"><dl class="pf-dl"><dt>Default view</dt><dd>${esc(s.calPrefs.view)}</dd><dt>Week starts on</dt><dd>${s.calPrefs.weekStart === 'sun' ? 'Sunday' : 'Monday'}</dd><dt>Day hours shown</dt><dd>${hourLbl(num(s.calPrefs.h0))} – ${hourLbl(num(s.calPrefs.h1))}</dd><dt>Jobs on the calendar</dt><dd>${s.calPrefs.jobs === false ? 'Hidden' : 'Shown'}</dd><dt>Time zone</dt><dd>${esc(s.timezone || (s.bp || {}).timezone || 'America/New_York')} <span class="small muted">(Business Profile)</span></dd></dl>${ed ? '<button class="btn" data-act="calManage">Change preferences</button>' : ''}</div></div>`;
+  if (tab === 'avail') { const tid = state.csUser || cloud.techId || (db.techs[0] || {}).id || '', ua = s.calPrefs.userAvail[tid];
+    body = `<div class="card"><div class="card-h"><h3>Team member availability</h3><select class="inp sm" data-act-input="csUser" aria-label="Team member">${db.techs.map(t => `<option value="${t.id}" ${t.id === tid ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div><div class="card-b"><p class="small muted">Online bookings only offer times inside both the calendar’s hours and this person’s hours. ${ua ? '' : 'No personal hours set — they follow each calendar’s hours.'}</p>${tid ? (ua ? availEditor(ua.avail, ua.overrides, 'u:' + tid) + (ed || tid === cloud.techId ? `<button class="btn sm ghost mt" data-act="csUaClear" data-id="${tid}">Remove personal hours</button>` : '') : ed || tid === cloud.techId ? `<button class="btn" data-act="csUaSet" data-id="${tid}">Set personal hours</button>` : '') : '<div class="empty">Add team members first.</div>'}</div></div>`; }
+  if (tab === 'conn') body = `<div class="card"><div class="card-h"><h3>Connections</h3></div><div class="card-b"><p>Busy times from connected Google Calendars show on the dispatch board so double bookings are easy to spot.</p><div class="row" style="flex-wrap:wrap"><a class="btn" href="#/integrations">${ico('google')} Google Calendar</a><span class="chip">Outlook — coming soon</span></div><p class="small muted mt">Each team member connects their own Google Calendar from Connected accounts.</p></div></div>`;
+  if (tab === 'rooms') body = `<div class="card"><div class="card-h"><h3>Rooms & equipment</h3>${ed ? `<button class="btn sm primary" data-act="crNew">${ico('plus')} Add</button>` : ''}</div><div class="card-b">${s.calRooms.map(r => `<div class="row cs-row"><b style="flex:1">${esc(r.name)}</b><span class="chip">${r.kind === 'equipment' ? 'Equipment' : 'Room'}</span>${ed ? `<button class="btn sm" data-act="crEdit" data-id="${r.id}">Edit</button><button class="icon-btn" data-act="crDel" data-id="${r.id}" aria-label="Delete">${ico('trash')}</button>` : ''}</div>`).join('') || '<p class="muted small">Add a showroom, a meeting room or shared equipment (like a drone or a bucket truck). Appointments can reserve them and Tasquill warns about double bookings.</p>'}</div></div>`;
+  return setWrap('calsettings', head('Calendars', 'Booking calendars, availability and preferences.', navOK('calendar') ? '<a class="btn" href="#/calendar">Open calendar</a>' : '') + csNav(tab) + body);
+};
+Object.assign(INPUT, { csUser: el => { state.csUser = el.value; setTimeout(render, 0); } });
+Object.assign(ACT, {
+  calCreate: () => modal({ title: 'Create calendar', wide: true, body: `<div class="cal-types">${CAL_TYPES.map(([k, l, d]) => `<button class="cal-type" data-t="${k}"><b>${l}</b><span>${d}</span></button>`).join('')}</div>`,
+    onMount(bg, close) { $$('.cal-type', bg).forEach(b => b.onclick = () => { const c = calNew(b.dataset.t); close(); save(); location.hash = '#/caledit/' + c.id; }); } }),
+  calDup: el => { const c = calById(el.dataset.id); if (!c) return; const n = { ...JSON.parse(JSON.stringify(c)), id: uid(), name: c.name + ' (copy)', pub: calKey(), createdAt: iso(new Date()) }; n.slug = calSlug(n.name); db.calendars.push(n); save(); render(); toast('Calendar duplicated'); },
+  calDel: el => { const c = calById(el.dataset.id); if (!c) return; const n = (db.appts || []).filter(a => a.calendarId === c.id && new Date(a.start) > new Date() && a.status !== 'cancelled').length;
+    confirmDlg(`Delete the calendar “${esc(c.name)}”? Its booking link stops working.${n ? ` ${n} upcoming appointment${n > 1 ? 's stay' : ' stays'} on the calendar.` : ''}`, () => { db.calendars = db.calendars.filter(x => x.id !== c.id); log(`Calendar deleted: ${c.name}`); toast('Calendar deleted'); if (/caledit/.test(location.hash)) location.hash = '#/calsettings'; }); },
+  cgNew: () => form({ title: 'New group', fields: [{ k: 'name', label: 'Group name', required: true, full: true }], onSave(v) { db.settings.calGroups.push({ id: uid(), name: v.name }); toast('Group added'); } }),
+  cgEdit: el => { const g = db.settings.calGroups.find(x => x.id === el.dataset.id); form({ title: 'Rename group', fields: [{ k: 'name', label: 'Group name', value: g.name, required: true, full: true }], onSave(v) { g.name = v.name; } }); },
+  cgDel: el => confirmDlg('Delete this group? Its calendars stay, without a group.', () => { db.settings.calGroups = db.settings.calGroups.filter(x => x.id !== el.dataset.id); db.calendars.forEach(c => { if (c.groupId === el.dataset.id) c.groupId = ''; }); }),
+  crNew: () => ACT.crEdit({ dataset: {} }),
+  crEdit: el => { const r = db.settings.calRooms.find(x => x.id === el.dataset.id); form({ title: r ? 'Edit' : 'Add room or equipment', fields: [{ k: 'name', label: 'Name', value: r && r.name, required: true, full: true }, { k: 'kind', label: 'Kind', type: 'select', value: (r && r.kind) || 'room', options: [['room', 'Room'], ['equipment', 'Equipment']] }],
+    onSave(v) { if (r) Object.assign(r, v); else db.settings.calRooms.push({ id: uid(), ...v }); } }); },
+  crDel: el => confirmDlg('Delete this room / equipment?', () => { db.settings.calRooms = db.settings.calRooms.filter(x => x.id !== el.dataset.id); }),
+  csUaSet: el => { avTarget('u:' + el.dataset.id); save(); render(); },
+  csUaClear: el => { delete db.settings.calPrefs.userAvail[el.dataset.id]; save(); render(); },
+});
+
+/* ── Editor de un calendario ── */
+ROUTES.caledit = id => {
+  calInit(); const c = calById(id); if (!c) return head('Calendar not found', '') + '<div class="card"><div class="empty"><a href="#/calsettings">Back to calendars</a></div></div>';
+  const ed = calCanEdit(), dis = ed ? '' : 'disabled', inp = (k, v, x = '') => `<input class="inp" data-act-input="calF" data-id="${c.id}" data-f="${k}" value="${esc(v ?? '')}" ${x} ${dis}>`;
+  const sel = (k, v, opts) => `<select class="inp" data-act-input="calF" data-id="${c.id}" data-f="${k}" ${dis}>${opts.map(([a, b]) => `<option value="${esc(a)}" ${String(a) === String(v ?? '') ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>`;
+  const lab = (l, h, full) => `<label class="f ${full ? 'full' : ''}">${l}${h}</label>`, multi = ['round_robin', 'collective', 'class', 'event', 'service'].includes(c.type);
+  const url = calBookUrl(c), sec = (t, b, act = '') => `<div class="card mb"><div class="card-h"><h3>${t}</h3>${act}</div><div class="card-b">${b}</div></div>`;
+  return setWrap('calsettings', `<div class="crumb"><a href="#/calsettings">Calendars</a> / ${esc(c.name)}</div>` + head(esc(c.name), `${calTypeName(c.type)} calendar${c.active === false ? ' · turned off' : ''}`, ed ? `<label class="small row"><input type="checkbox" data-act-input="calF" data-id="${c.id}" data-f="active" data-t="bool" ${c.active !== false ? 'checked' : ''}> Accept bookings</label><button class="btn" data-act="calDup" data-id="${c.id}">Duplicate</button><button class="btn danger" data-act="calDel" data-id="${c.id}">${ico('trash')} Delete</button>` : '')
+    + sec('Details', `<div class="form">${lab('Name', inp('name', c.name, 'maxlength="80"'))}${lab('Type', sel('type', c.type, CAL_TYPES.map(([k, l]) => [k, l])))}${lab('Description', `<textarea class="inp" data-act-input="calF" data-id="${c.id}" data-f="desc" maxlength="1000" ${dis}>${esc(c.desc || '')}</textarea>`, 1)}${lab('Group', sel('groupId', c.groupId, [['', '— None —'], ...db.settings.calGroups.map(g => [g.id, g.name])]))}${lab('Division (for the lead)', sel('division', c.division, [['', 'Auto (Solar)'], ...divOptions()]))}${lab('URL name', inp('slug', c.slug, 'maxlength="50"'))}<div class="f"><span>Color</span><div class="row">${CAL_COLORS.map(col => `<button class="cal-sw ${c.color === col ? 'on' : ''}" style="background:${col}" data-act="calColor" data-id="${c.id}" data-v="${col}" aria-label="Color ${col}" ${dis}></button>`).join('')}</div></div></div>`)
+    + sec('Share & embed', c.active === false ? '<p class="muted">Turn on “Accept bookings” to share this calendar.</p>' : `${cloud.on ? '' : '<p class="small warn-box">Demo mode: the booking page works once you sign in to your company account.</p>'}<div class="form">${lab('Booking page link', `<div class="row"><input class="inp" readonly value="${esc(url)}" onclick="this.select()"><button class="btn" data-act="portalCopy" data-url="${esc(url)}">Copy</button><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open</a></div>`, 1)}${lab('Embed on your website', `<textarea class="inp" readonly rows="2" onclick="this.select()">&lt;iframe src="${esc(url)}&amp;embed=1" style="width:100%;min-height:720px;border:0" title="Book with ${esc(db.settings.company || '')}"&gt;&lt;/iframe&gt;</textarea>`, 1)}</div>${ed ? `<button class="btn sm ghost" data-act="calRekey" data-id="${c.id}">Make a new link (the old one stops working)</button>` : ''}`)
+    + sec('Team', (c.users || []).length || db.techs.length ? `<p class="small muted">${{ personal: 'Pick the person whose calendar this is.', round_robin: 'Bookings go to the free member with the fewest bookings for their weight (2 = twice as many).', collective: 'Only times when everyone picked is free are offered.', class: 'Who runs the class (optional).', service: 'The first free member takes the booking.', event: 'Who hosts the event (optional).' }[c.type] || ''}</p><div class="cal-users">${db.techs.filter(t => t.active !== false).map(t => { const u = (c.users || []).find(x => x.id === t.id); return `<label class="cal-user"><input type="${multi ? 'checkbox' : 'radio'}" name="calU" data-act-input="calUser" data-id="${c.id}" data-t="${t.id}" ${u ? 'checked' : ''} ${dis}> ${avatar(t)} ${esc(t.name)}${c.type === 'round_robin' && u ? `<input type="number" class="inp sm" min="1" max="10" value="${num(u.w) || 1}" data-act-input="calW" data-id="${c.id}" data-t="${t.id}" aria-label="Weight for ${esc(t.name)}" title="Weight" ${dis}>` : ''}</label>`; }).join('')}</div>` : '<div class="empty">Add team members first.</div>')
+    + sec('Availability', availEditor(c.avail, c.overrides, 'cal:' + c.id))
+    + sec('Booking rules', `<div class="form">${lab('Appointment length (minutes)', inp('duration', c.duration, 'type="number" min="5" max="720" step="5"'))}${lab('Start times every (minutes)', inp('interval', c.interval, 'type="number" min="5" max="720" step="5"'))}${lab('Buffer before (minutes)', inp('bufBefore', c.bufBefore, 'type="number" min="0" max="240" step="5"'))}${lab('Buffer after (minutes)', inp('bufAfter', c.bufAfter, 'type="number" min="0" max="240" step="5"'))}${lab('Minimum notice (hours)', inp('minNotice', c.minNotice, 'type="number" min="0" max="720"'))}${lab('Most bookings per day (0 = no limit)', inp('maxPerDay', c.maxPerDay, 'type="number" min="0" max="200"'))}${lab('Can book up to (days ahead)', inp('rangeDays', c.rangeDays, 'type="number" min="1" max="180"'))}${['class', 'event'].includes(c.type) ? lab('Seats per time slot', inp('capacity', c.capacity, 'type="number" min="1" max="500"')) : ''}${c.type === 'event' ? lab('Event date and time', inp('eventAt', c.eventAt ? new Date(new Date(c.eventAt).getTime() - new Date(c.eventAt).getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '', 'type="datetime-local"')) : ''}</div>`)
+    + sec('Location', `<div class="form">${lab('Where', sel('location.kind', (c.location || {}).kind, CAL_LOC))}${lab({ address: 'Address', phone: 'Phone number or note (e.g. “We call you”)', video: 'Meeting link', custom: 'Details' }[(c.location || {}).kind] || 'Details', inp('location.value', (c.location || {}).value, 'maxlength="300"'), 1)}</div><p class="small muted">Shown to the customer after they book.</p>`)
+    + sec('Booking form', `<div class="form">${lab('Email', sel('emailReq', c.emailReq === false ? 'false' : 'true', [['true', 'Required'], ['false', 'Optional']]))}${lab('Phone', sel('phoneReq', c.phoneReq === false ? 'false' : 'true', [['true', 'Required'], ['false', 'Optional']]))}</div><p class="small muted">Name, email and phone are always on the form. Add your own questions below.</p>${(c.fields || []).map((f, i) => `<div class="row cs-row"><b style="flex:1">${esc(f.label)}${f.req ? ' *' : ''}</b><span class="chip">${esc({ text: 'Short text', textarea: 'Long text', select: 'Dropdown', checkbox: 'Checkbox' }[f.type] || f.type)}</span>${ed ? `<button class="icon-btn" data-act="cqMove" data-id="${c.id}" data-i="${i}" data-d="-1" aria-label="Move up" ${i ? '' : 'disabled'}>↑</button><button class="icon-btn" data-act="cqDel" data-id="${c.id}" data-i="${i}" aria-label="Remove question">${ico('trash')}</button>` : ''}</div>`).join('')}`, ed ? `<button class="btn sm" data-act="cqAdd" data-id="${c.id}">${ico('plus')} Add question</button>` : '')
+    + sec('Confirmation', `<div class="form">${lab('Message after booking', `<textarea class="inp" data-act-input="calF" data-id="${c.id}" data-f="confirmMsg" maxlength="500" ${dis}>${esc(c.confirmMsg || '')}</textarea>`, 1)}${lab('Then send them to (optional, https://…)', inp('redirect', c.redirect, 'placeholder="https://yourwebsite.com/thank-you"'), 1)}</div>`)
+    + sec('Notifications & reminders', `<p>Every online booking creates or matches the contact, opens a lead, puts the appointment on the calendar and alerts the team (🔔).</p><p class="small muted">Confirmation and reminder messages run as workflows, so you can edit the wording, the timing and the channel (SMS through HighLevel, or email).</p>${(db.workflows || []).filter(w => (w.trigger || {}).calendar === c.name).map(w => `<div class="row cs-row"><a href="#/workflow/${w.id}" style="flex:1">${esc(w.name)}</a><span class="chip ${w.active ? 'won' : ''}">${w.active ? 'On' : 'Off'}</span></div>`).join('')}`, ed && navOK('workflows') ? `<button class="btn sm" data-act="calMkWf" data-id="${c.id}">${ico('bolt')} Add confirmation & reminder</button>` : ''));
+};
+const calSetPath = (o, path, v) => { const p = path.split('.'); let x = o; p.slice(0, -1).forEach(k => { x[k] = x[k] && typeof x[k] === 'object' ? x[k] : {}; x = x[k]; }); x[p[p.length - 1]] = v; };
+const CAL_NUM = { duration: [5, 720], interval: [5, 720], bufBefore: [0, 240], bufAfter: [0, 240], minNotice: [0, 720], maxPerDay: [0, 200], rangeDays: [1, 180], capacity: [1, 500] };
+Object.assign(INPUT, {
+  calF: el => { const c = calById(el.dataset.id); if (!c || !calCanEdit()) return; const f = el.dataset.f; let v = el.type === 'checkbox' ? el.checked : el.value;
+    if (CAL_NUM[f]) { v = Math.round(num(v)); const [lo, hi] = CAL_NUM[f]; if (v < lo || v > hi) { toast(`Use a number from ${lo} to ${hi}`); el.value = c[f]; return; } }
+    if (f === 'name' && !String(v).trim()) { toast('The calendar needs a name'); el.value = c.name; return; }
+    if (f === 'slug') v = calSlug(v);
+    if (f === 'redirect' && v && !/^https:\/\//.test(v)) { toast('The link must start with https://'); return; }
+    if (f === 'emailReq' || f === 'phoneReq') v = v === 'true';
+    if (f === 'emailReq' && !v && c.phoneReq === false) { toast('Keep email or phone required so you can reach the customer'); render(); return; }
+    if (f === 'phoneReq' && !v && c.emailReq === false) { toast('Keep email or phone required so you can reach the customer'); render(); return; }
+    if (f === 'eventAt') v = v ? iso(new Date(v)) : '';
+    if (f === 'name' && (db.workflows || []).length) { const old = c.name; (db.workflows || []).forEach(w => { if (w.trigger && w.trigger.calendar === old) w.trigger.calendar = String(v).trim(); }); }
+    calSetPath(c, f, typeof v === 'string' ? v.trim() : v); c.updatedAt = iso(new Date());
+    if (f === 'type' && !['round_robin', 'collective', 'class', 'event', 'service'].includes(v) && (c.users || []).length > 1) c.users = c.users.slice(0, 1);
+    save(); if (['type', 'location.kind', 'active', 'name'].includes(f)) setTimeout(render, 0); else toast('Saved'); },
+  calUser: el => { const c = calById(el.dataset.id), t = el.dataset.t, multi = ['round_robin', 'collective', 'class', 'event', 'service'].includes(c.type);
+    c.users = multi ? (el.checked ? [...(c.users || []).filter(u => u.id !== t), { id: t, w: 1 }] : (c.users || []).filter(u => u.id !== t)) : [{ id: t, w: 1 }]; save(); setTimeout(render, 0); },
+  calW: el => { const c = calById(el.dataset.id), u = (c.users || []).find(x => x.id === el.dataset.t); if (u) { u.w = Math.min(10, Math.max(1, Math.round(num(el.value)) || 1)); save(); toast('Weight saved'); } },
+});
+Object.assign(ACT, {
+  calColor: el => { const c = calById(el.dataset.id); c.color = el.dataset.v; save(); render(); },
+  calRekey: el => confirmDlg('Make a new booking link? The current link and any website embed stop working.', () => { const c = calById(el.dataset.id); c.pub = calKey(); toast('New link ready — update your website'); }),
+  cqAdd: el => { const c = calById(el.dataset.id); form({ title: 'Add question', fields: [{ k: 'label', label: 'Question', required: true, full: true }, { k: 'type', label: 'Answer type', type: 'select', value: 'text', options: [['text', 'Short text'], ['textarea', 'Long text'], ['select', 'Dropdown'], ['checkbox', 'Checkbox']] }, { k: 'options', label: 'Dropdown choices (comma separated)', full: true }, { k: 'req', label: 'Required', type: 'select', value: 'no', options: [['no', 'Optional'], ['yes', 'Required']] }],
+    onSave(v) { if (v.type === 'select' && !v.options.split(',').map(x => x.trim()).filter(Boolean).length) { toast('Add the dropdown choices'); return false; } let key = calSlug(v.label).replace(/-/g, '_').slice(0, 30) || 'q'; while ((c.fields || []).some(f => f.key === key)) key += '_2';
+      c.fields = [...(c.fields || []), { key, label: v.label, type: v.type, req: v.req === 'yes', options: v.type === 'select' ? v.options.split(',').map(x => x.trim()).filter(Boolean) : [] }]; toast('Question added'); } }); },
+  cqDel: el => { const c = calById(el.dataset.id); c.fields.splice(+el.dataset.i, 1); save(); render(); },
+  cqMove: el => { const c = calById(el.dataset.id), i = +el.dataset.i, j = i + (+el.dataset.d); if (j < 0 || j >= c.fields.length) return; [c.fields[i], c.fields[j]] = [c.fields[j], c.fields[i]]; save(); render(); },
+  calMkWf: el => { const c = calById(el.dataset.id); db.workflows = db.workflows || [];
+    const mk = (name, trigger, actions) => db.workflows.unshift({ id: uid(), name, trigger, cond: {}, actions, active: true, activatedAt: iso(new Date()), createdAt: iso(new Date()), runs: 0, lastRun: null });
+    mk(`${c.name} — reminder`, { type: 'time.appt_before', hours: 24, calendar: c.name }, [{ type: 'message', channel: 'sms', body: 'Hi {{first_name}}, a reminder of your {{calendar}} with {{company}} on {{appointment_time}}. Reply here if you need to change it.' }]);
+    mk(`${c.name} — confirmation`, { type: 'appointment.booked', calendar: c.name }, [{ type: 'message', channel: 'sms', body: 'Hi {{first_name}}, you’re booked with {{company}} for {{appointment_time}}. See you then!' }]);
+    save(); render(); toast('Confirmation and reminder workflows added — edit them in Automation'); },
+});
+
+/* ── Disparador "N hours before an appointment" + variables {{appointment_time}} / {{calendar}} ── */
+WF_TRIGGERS['time.appt_before'] = { label: 'Hours before an appointment (reminder)', kind: 'customer', group: 'Time-based', timer: true, hours: true, param: 'apptHours' };
+WF_VARS.push('{{appointment_time}}', '{{calendar}}');
+function calNextAppt(c) { const now = Date.now(); return (db.appts || []).filter(a => a.customerId === c.id && a.kind !== 'block' && !['cancelled', 'noshow'].includes(a.status) && a.start && new Date(a.start).getTime() > now - 36e5).sort((a, b) => new Date(a.start) - new Date(b.start))[0]; }
+function calVars(c) { const a = c && c.id ? calNextAppt(c) : null; return a ? { appointment_time: `${new Date(a.start).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} at ${fTime(a.start)}`, calendar: (calById(a.calendarId) || {}).name || a.title || 'appointment' } : { appointment_time: '', calendar: '' }; }
+function calApptCands(wf) {
+  const t = wf.trigger || {}, h = Math.max(0, num(t.hours) || 24) * 36e5, low = x => String(x || '').trim().toLowerCase(), now = Date.now();
+  return (db.appts || []).filter(a => a.kind !== 'block' && ['booked', 'confirmed'].includes(a.status || 'booked') && a.start && new Date(a.start).getTime() > now && a.customerId && (!t.calendar || low((calById(a.calendarId) || {}).name).includes(low(t.calendar))))
+    .map(a => [cust(a.customerId), new Date(a.start).getTime() - h, 'a' + a.id + a.start]).filter(x => x[0] && x[0].id);
+}
+{ const _ui = wfTrigParamsUI; wfTrigParamsUI = (d, T) => (d.trigger || {}).type === 'time.appt_before' ? `<label class="f">Hours before${winp('trigger.hours', d.trigger.hours ?? 24, 'type="number" min="1" max="336"')}</label><label class="f">Calendar name contains (optional)${winp('trigger.calendar', d.trigger.calendar || '', 'placeholder="e.g. Solar"')}</label>` : _ui(d, T); }
+{ const _pt = wfTrigParamText; wfTrigParamText = t => t.type === 'time.appt_before' ? `${num(t.hours) || 24} h before${t.calendar ? ` · calendar contains “${t.calendar}”` : ''} · ` : _pt(t); }
+
+/* ── Ficha del contacto: botón "Book appointment" en la pestaña Appointments ── */
+Object.assign(ACT, { ctApptNew: el => calApptModal(null, { customerId: el.dataset.id }) });
 boot();
 })();

@@ -42,7 +42,7 @@ export class Engine {
   constructor(cid: string) { this.cid = cid; }
 
   async load() {
-    const colls = ['workflows', 'enrollments', 'leads', 'customers', 'jobs', 'estimates', 'invoices', 'plans', 'techs', 'settings'];
+    const colls = ['workflows', 'enrollments', 'leads', 'customers', 'jobs', 'estimates', 'invoices', 'plans', 'techs', 'settings', 'appts', 'calendars'];
     const rows: Rec[] = [];
     for (let from = 0; ; from += 1000) {
       const page = await rest(`opsboss_records?company_id=eq.${this.cid}&coll=in.(${colls.join(',')})&select=coll,id,data&order=coll,id`, { headers: { Range: `${from}-${from + 999}` } });
@@ -99,6 +99,7 @@ export class Engine {
   fill(tpl: string, kind: string, rec: Rec) {
     const { c, value, division, balance } = this.info(kind, rec), s = this.settings, DIVN: Rec = { solar: 'Solar', hvac: 'HVAC', roofing: 'Roofing' };
     const v: Rec = { customer: c.name, first_name: String(c.name || '').split(' ')[0], phone: c.phone, email: c.email, title: rec.title || rec.name || '', number: rec.number || '', amount: money(value), balance: money2(balance), division: division ? DIVN[division] || division : '', company: s.company, company_phone: s.phone };
+    Object.assign(v, this.apptVars(c || {}));
     Object.assign(v, { cliente: v.customer, nombre: v.first_name, telefono: v.phone, titulo: v.title, numero: v.number, monto: v.amount, saldo: v.balance, empresa: v.company, telefono_empresa: v.company_phone });
     return String(tpl || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => v[k] ?? m);
   }
@@ -370,7 +371,7 @@ export class Engine {
 
   /* Triggers checked every run */
   timers() {
-    const now = Date.now(); const KIND: Rec = { 'time.estimate_no_reply': 'estimate', 'time.lead_stale': 'lead', 'time.invoice_overdue': 'invoice', 'time.job_completed_ago': 'job', 'time.plan_visit_due': 'plan', 'time.contact_date': 'customer' };
+    const now = Date.now(); const KIND: Rec = { 'time.estimate_no_reply': 'estimate', 'time.lead_stale': 'lead', 'time.invoice_overdue': 'invoice', 'time.job_completed_ago': 'job', 'time.plan_visit_due': 'plan', 'time.contact_date': 'customer', 'time.appt_before': 'customer' };
     const todo: [Rec, string, Rec, string, string?][] = [];
     for (const wf of this.db.workflows) {
       const type = wf.trigger?.type; if (!wf.active || !KIND[type]) continue;
@@ -381,6 +382,7 @@ export class Engine {
       if (type === 'time.invoice_overdue') cands = this.db.invoices.filter(i => this.invStatus(i) === 'overdue' && !i.disputed).map(i => [i, local(i.due) + days, i.due]);
       if (type === 'time.job_completed_ago') cands = this.db.jobs.filter(j => j.status === 'completed').map(j => [j, new Date(j.completedAt || j.start || j.createdAt).getTime() + days, 'x']);
       if (type === 'time.contact_date') cands = this.contactDates(wf, local);
+      if (type === 'time.appt_before') cands = this.apptCands(wf);
       if (type === 'time.plan_visit_due') cands = this.db.plans.filter(p => p.status === 'active' && p.nextVisit).map(p => [p, local(p.nextVisit) - days, p.nextVisit]);
       for (const [rec, at, ver] of cands) {
         if (at > now || at < since) continue;
@@ -390,6 +392,21 @@ export class Engine {
       }
     }
     return todo;
+  }
+  // Appointment reminders: one candidate per upcoming booked appointment, due N hours before it starts.
+  apptCands(wf: Rec): [Rec, number, string][] {
+    const t = wf.trigger || {}, h = Math.max(0, num(t.hours) || 24) * 3600e3, now = Date.now(), low = (x: unknown) => String(x ?? '').trim().toLowerCase();
+    const calName = (id: string) => ((this.db.calendars || []).find((c: Rec) => c.id === id) || {}).name || '';
+    return (this.db.appts || []).filter((a: Rec) => a.kind !== 'block' && ['booked', 'confirmed'].includes(a.status || 'booked') && a.start && new Date(a.start).getTime() > now && a.customerId
+      && (!t.calendar || low(calName(a.calendarId)).includes(low(t.calendar))))
+      .map((a: Rec) => [this.cust(a.customerId), new Date(a.start).getTime() - h, 'a' + a.id + a.start] as [Rec, number, string]).filter(([c]) => c && c.id);
+  }
+  apptVars(c: Rec) {
+    const now = Date.now(), a = (this.db.appts || []).filter((x: Rec) => x.customerId === c.id && x.kind !== 'block' && !['cancelled', 'noshow'].includes(x.status) && x.start && new Date(x.start).getTime() > now - 3600e3)
+      .sort((x: Rec, y: Rec) => new Date(x.start).getTime() - new Date(y.start).getTime())[0];
+    if (!a) return { appointment_time: '', calendar: '' };
+    const d = new Date(a.start), cal = ((this.db.calendars || []).find((k: Rec) => k.id === a.calendarId) || {}).name || a.title || 'appointment';
+    return { appointment_time: `${d.toLocaleDateString('en-US', { timeZone: this.tz, weekday: 'long', month: 'long', day: 'numeric' })} at ${d.toLocaleTimeString('en-US', { timeZone: this.tz, hour: 'numeric', minute: '2-digit' })}`, calendar: cal };
   }
   contactDates(wf: Rec, local: (d: string) => number) {
     const t = wf.trigger || {}, days = (t.when === 'on' || !t.when ? 0 : num(t.days)) * (t.when === 'before' ? -1 : 1), out: [Rec, number, string][] = [], Y = parts(new Date(), this.tz).y;
