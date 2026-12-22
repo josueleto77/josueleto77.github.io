@@ -88,7 +88,7 @@ const navItems = p => p.$$eval('#nav a', a => a.map(x => x.getAttribute('href').
   assert(compUp && compUp.data.commissions[0].status === 'paid', 'finance: commission payment saved to comp');
   assert(ups.filter(u => u.coll === 'jobs').every(u => !('commissions' in (u.data.fin || {}))), 'finance: commissions never inside the project record');
   await p.evaluate(() => location.hash = '#/audit'); await p.waitForTimeout(400);
-  assert(/Audit log/.test(await p.textContent('#view')), 'finance opens the audit log');
+  assert(!/Audit log/.test(await p.textContent('#view .page-head').catch(() => '')), 'finance: the audit log is in the Tasquill Agency View only');
   assert(!errs.length, 'finance: no page errors ' + errs.join(' | ')); await p.close();
   // technician with only photos: field work orders, nothing else
   ({ p, errs } = await session(b, 'tech', [], ['photos']));

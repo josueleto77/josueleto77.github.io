@@ -99,7 +99,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   await p.selectOption('[data-act-input=pvQf]', 'addr'); ok(/Street/.test(await p.getAttribute('#pvQ', 'placeholder')), 'search field selector (Address)');
   // Customers
   await go('#/customers');
-  ok((await p.$$eval('.cu-table th', t => t.map(x => x.textContent.trim()))).slice(1).join(',') === 'Customer name,Company,Address,Mobile phone,Email,Lead source,Notes,Tags', 'Customers table columns');
+  ok((await p.$$eval('.cu-table th', t => t.map(x => x.textContent.trim()))).slice(1).join(',') === 'Contact name,Company,Address,Mobile phone,Email,Lead source,Notes,Tags', 'Contacts table columns');
   ok((await p.$$eval('[data-act=cuTab]', t => t.map(x => x.textContent.replace(/\d+/g, '').trim()))).join(',') === 'All,Service area,Do not service', 'tabs All / Service area / Do not service');
   ok(!(await p.$('.cu-import')), 'import banner hidden once customers exist');
   await p.check('.cu-table tbody tr:first-child [data-act-input=cuSel]'); await p.waitForTimeout(150);
@@ -110,7 +110,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   // empty company: import banner
   await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('opsboss.v1')); d._cu = d.customers; d.customers = []; localStorage.setItem('opsboss.v1', JSON.stringify(d)); });
   await p.reload(); await p.waitForTimeout(1000); await go('#/customers');
-  ok(/Import your customer list/.test(await text('#view')) && /QuickBooks/.test(await text('.cu-import')) && /Google Contacts/.test(await text('.cu-import')) && /I don’t have a customer list/.test(await text('.cu-import')), 'empty company sees the import banner');
+  ok(/Import your contact list/.test(await text('#view')) && /QuickBooks/.test(await text('.cu-import')) && /Google Contacts/.test(await text('.cu-import')) && /I don’t have a contact list/.test(await text('.cu-import')), 'empty company sees the import banner');
   await p.click('[data-act=cuNoImport]'); await p.waitForTimeout(200); ok(!(await p.$('.cu-import')), 'banner can be dismissed');
   await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('opsboss.v1')); d.customers = d._cu; delete d._cu; localStorage.setItem('opsboss.v1', JSON.stringify(d)); }); await p.reload(); await p.waitForTimeout(1000);
   // Price book

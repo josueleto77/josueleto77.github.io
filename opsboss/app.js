@@ -10020,7 +10020,7 @@ INPUT.oppTypes = el => {
 };
 /* ═════════════ Portal (Part 4): company header, switcher, top actions, mobile Home / Apps / Settings ═════════════ */
 { const _ral = roleAllowList; roleAllowList = function () { const a = _ral(); return a ? [...new Set([...a, 'me', 'apps'])] : a; }; }
-const APP_VERSION = '20261221c';
+const APP_VERSION = '20261222a';
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
 // Empresa activa: logo, nombre y ciudad/estado (Settings › Company).
 function coInfo() {
@@ -10513,6 +10513,474 @@ function salesPlanHtml(techId, trade) {
   };
   const sb = $('[data-save]', bg); if (sb) sb.addEventListener('click', keep, true);
   $('#mform', bg).addEventListener('submit', keep, true);
+}; }
+/* ═════════════ Parte 1b: Contacts (Smart Lists, Bulk Actions, Restore, Tasks, Companies, campos personalizados) ═════════════ */
+// Colecciones nuevas: "orgs" (empresas de los contactos) y "trash" (contactos borrados; solo owner/admin, lo aplica el servidor).
+['orgs', 'trash'].forEach(k => { if (!COLLS.includes(k)) COLLS.push(k); });
+const CT_ROUTES = ['bulklog', 'ctrash', 'ctasks', 'orgs', 'org', 'smartlists', 'cfields', 'tagsmgr', 'importdata'];
+PERM_MODULES.find(m => m[0] === 'customers')[2].push(...CT_ROUTES);
+Object.keys(ROLE_ALLOW).forEach(r => { if (ROLE_ALLOW[r].includes('customers')) ROLE_ALLOW[r].push(...CT_ROUTES); });
+['tech', 'sub'].forEach(r => { ROLE_DENY_BASE[r] = [...new Set([...(ROLE_DENY_BASE[r] || []), ...CT_ROUTES.filter(x => x !== 'ctasks')])]; });
+ROLE_DENY_BASE.sales = [...new Set([...(ROLE_DENY_BASE.sales || []), 'ctrash', 'cfields', 'tagsmgr'])];
+permSig = '';
+Object.assign(NAV_LABEL, { customers: 'Contacts', bulklog: 'Bulk Actions', ctrash: 'Restore', ctasks: 'Tasks', orgs: 'Companies', org: 'Company', smartlists: 'Manage Smart Lists', cfields: 'Custom Fields', tagsmgr: 'Tags', importdata: 'Import Data' });
+Object.assign(NAV_PARENT, { bulklog: 'customers', ctrash: 'customers', ctasks: 'customers', orgs: 'customers', org: 'customers', smartlists: 'customers', cfields: 'settings', tagsmgr: 'settings', importdata: 'settings' });
+{ const _sng = setNavGroups; setNavGroups = function () {
+  const map = { 'setsoon/fields': 'cfields', 'setsoon/tags': 'tagsmgr', 'setsoon/import': 'importdata' };
+  const g = _sng();
+  if (!g.some(([h]) => h === 'Other settings')) { const other = [['cfields', 'Custom Fields', 'form'], ['tagsmgr', 'Tags', 'tag'], ['importdata', 'Import Data', 'upload']].filter(([r]) => navOK(r)); if (other.length) g.push(['Other settings', other]); }
+  return g.map(([h, l]) => [h, l.map(([r, lb, ic]) => map[r] ? [map[r], lb, r === 'setsoon/tags' ? 'tag' : r === 'setsoon/import' ? 'upload' : ic] : [r, lb, ic]).filter(([r]) => !CT_ROUTES.includes(r) || navOK(r))]);
+}; }
+
+const ctInit = () => { db.orgs = db.orgs || []; db.trash = db.trash || []; };
+const ctCanEdit = () => !cloud.on || !['tech', 'sub', 'finance', 'purchasing'].includes(cloud.role);
+const CT_TRASH_DAYS = 30;
+// Registro de acciones masivas (pestaña Bulk Actions): en settings, compartido por la compañía, 100 últimas.
+function ctBulkLog(action, n, detail) {
+  const s = db.settings; s.bulkLog = [{ id: uid(), ts: iso(new Date()), by: (cloud.user && (cloud.user.user_metadata || {}).name) || me(), action, n, detail: detail || '' }, ...(s.bulkLog || [])].slice(0, 100);
+  log(`${action}: ${n} contact${n === 1 ? '' : 's'}${detail ? ' — ' + detail : ''}`);
+}
+const orgById = id => (db.orgs || []).find(o => o.id === id);
+const ctOrgName = c => (c.orgId && orgById(c.orgId) ? orgById(c.orgId).name : c.company) || '';
+const ctLastAct = c => [(c.log || [])[0] && c.log[0].ts, c.updatedAt, c.createdAt].filter(Boolean).sort().pop() || '';
+const ctFields = () => (db.settings.customFields || []).filter(f => (f.obj || 'contact') === 'contact');
+const ctAllTags = () => [...new Set([...(db.settings.tagList || []), ...db.customers.flatMap(c => c.tags || [])].map(t => String(t).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+const ctLeadStage = c => { const l = db.leads.filter(x => x.customerId === c.id && !x.archived).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0]; return l ? leadStageName(l) : ''; };
+const ctLife = c => db.jobs.some(j => j.customerId === c.id) || db.invoices.some(i => i.customerId === c.id) ? 'customer' : db.leads.some(l => l.customerId === c.id) ? 'lead' : 'contact';
+const ctDnd = (c, ch) => !!c.dns || (c.consent || {})[ch] === false;
+
+// ── Sub-navegación de Contacts ──
+const CT_TABS = () => [['customers', 'Smart Lists', 'users'], ['bulklog', 'Bulk Actions', 'checkSquare'], ['ctrash', 'Restore', 'trash'], ['ctasks', 'Tasks', 'checkSquare'], ['orgs', 'Companies', 'building'], ['smartlists', 'Manage Smart Lists', 'filter']]
+  .filter(([r]) => navOK(r) && (r !== 'ctrash' || canAdmin()));
+const ctNav = active => `<nav class="ct-nav" aria-label="Contacts sections">${CT_TABS().map(([r, l, i]) => `<a href="#/${r}" class="${r === active ? 'on' : ''}" ${r === active ? 'aria-current="page"' : ''}>${ico(i)}<span>${l}</span></a>`).join('')}</nav>`;
+
+// ── Columnas configurables ──
+const CU_COLS = () => [
+  ['name', 'Contact name', c => `<span class="b">${esc(c.name)}</span>${c.dns ? ' <span class="chip lost">Do not service</span>' : ''}`, c => String(c.name || '').toLowerCase()],
+  ['company', 'Company', c => c.orgId && orgById(c.orgId) ? `<a href="#/org/${c.orgId}" onclick="event.stopPropagation()">${esc(ctOrgName(c))}</a>` : esc(ctOrgName(c)), c => ctOrgName(c).toLowerCase()],
+  ['address', 'Address', c => `<span class="cu-addr">${esc([c.address, c.city, c.zip].filter(Boolean).join(', '))}</span>`, c => String(c.address || '').toLowerCase()],
+  ['phone', 'Mobile phone', c => `<span style="white-space:nowrap">${esc(c.phone || '')}</span>`, c => normPhone(c.phone)],
+  ['email', 'Email', c => esc(c.email || ''), c => String(c.email || '').toLowerCase()],
+  ['source', 'Lead source', c => esc(srcEN(c.source)), c => srcEN(c.source)],
+  ['notes', 'Notes', c => `<span class="cu-notes" title="${esc(c.notes || '')}">${esc(String(c.notes || '').slice(0, 60))}</span>`, c => String(c.notes || '')],
+  ['tags', 'Tags', c => (c.tags || []).slice(0, 3).map(t => `<span class="chip">${esc(t)}</span>`).join(' '), c => (c.tags || []).join(',')],
+  ['owner', 'Owner', c => esc(c.owner || ''), c => String(c.owner || '').toLowerCase()],
+  ['stage', 'Opportunity stage', c => esc(ctLeadStage(c)), c => ctLeadStage(c)],
+  ['created', 'Created', c => fDate(c.createdAt), c => String(c.createdAt || '')],
+  ['activity', 'Last activity', c => fDate(ctLastAct(c)), c => ctLastAct(c)],
+  ['city', 'City', c => esc(c.city || ''), c => String(c.city || '').toLowerCase()],
+  ...(isFin() || canAdmin() ? [['balance', 'Balance', c => { const b = custBal(c.id); return b > 0.009 ? `<b>${money(b)}</b>` : ''; }, c => custBal(c.id)]] : []),
+  ...ctFields().map(f => ['cf:' + f.key, f.label, c => esc(ctCfShow(f, (c.cf || {})[f.key])), c => String((c.cf || {})[f.key] ?? '')]),
+];
+const CU_DEF_COLS = ['name', 'company', 'address', 'phone', 'email', 'source', 'notes', 'tags'];
+const ctCfShow = (f, v) => v == null || v === '' ? '' : f.type === 'checkbox' ? (v ? 'Yes' : 'No') : f.type === 'date' ? fDate(parseLocal(v)) : String(v);
+
+// ── Filtros: los de antes más dueño, compañía, fechas, DND, etapa y campos personalizados ──
+const CU_FKEYS = ['src', 'tag', 'notag', 'city', 'bal', 'owner', 'org', 'from', 'to', 'dnd', 'life', 'cfk', 'cfv', 'stage'];
+{ const _cuList = cuList; cuList = function () {
+  const f = CU(), base = _cuList();
+  const out = base.filter(c => {
+    if (f.notag && (c.tags || []).includes(f.notag)) return false;
+    if (f.owner && (f.owner === '__none' ? c.owner : c.owner !== f.owner)) return false;
+    if (f.org && (f.org === '__none' ? ctOrgName(c) : c.orgId !== f.org)) return false;
+    if (f.from && String(c.createdAt || '').slice(0, 10) < f.from) return false;
+    if (f.to && String(c.createdAt || '').slice(0, 10) > f.to) return false;
+    if (f.dnd && (f.dnd === 'any' ? !['sms', 'email', 'call', 'whatsapp'].some(ch => ctDnd(c, ch)) : !ctDnd(c, f.dnd))) return false;
+    if (f.life && ctLife(c) !== f.life) return false;
+    if (f.stage && ctLeadStage(c) !== f.stage) return false;
+    if (f.cfk) { const v = (c.cf || {})[f.cfk]; if (f.cfv ? !String(v ?? '').toLowerCase().includes(f.cfv.toLowerCase()) : (v == null || v === '')) return false; }
+    return true;
+  });
+  if (f.sort) { const col = CU_COLS().find(x => x[0] === f.sort.k); if (col) { const key = col[3], d = f.sort.dir === 'desc' ? -1 : 1; out.sort((a, b) => { const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * d; }); } }
+  return out;
+}; }
+
+// ── Smart Lists: guardadas en settings (compartidas por la compañía) ──
+const smartLists = () => db.settings.smartLists || [];
+const ctViewOf = f => { const o = {}; ['tab', 'q', ...CU_FKEYS].forEach(k => { if (f[k]) o[k] = f[k]; }); return o; };
+function ctMigrateViews() { const old = cuViews(); if (!old.length || db.settings.smartLists) return; db.settings.smartLists = old.map(v => ({ id: uid(), name: v.name, f: v.f, cols: null, sort: null, by: me(), at: iso(new Date()) })); try { localStorage.removeItem('tasquill.cuViews'); } catch (e) { /* ignore */ } save(); }
+function slApply(id) {
+  const f = CU(), l = smartLists().find(x => x.id === id); if (!l) return;
+  CU_FKEYS.forEach(k => { f[k] = ''; }); Object.assign(f, { tab: 'all', q: '' }, l.f || {}, { sl: id, cols: l.cols || null, sort: l.sort || null, page: 0, sel: [], filters: CU_FKEYS.some(k => (l.f || {})[k]) });
+}
+function slSaveModal(existing) {
+  const f = CU(), l = existing || {};
+  form({ title: existing ? 'Update smart list' : 'Save as smart list', fields: [{ k: 'name', label: 'Name', value: l.name || '', required: true, full: true }, { type: 'html', html: `<p class="small muted full">Saves the current search, filters, columns and sort. Everyone in the company sees it.</p>` }],
+    onSave(v) { const s = db.settings; s.smartLists = smartLists().slice(); const rec = { id: l.id || uid(), name: v.name, f: ctViewOf(f), cols: f.cols || null, sort: f.sort || null, by: l.by || me(), at: iso(new Date()) };
+      const i = s.smartLists.findIndex(x => x.id === rec.id); if (i >= 0) s.smartLists[i] = rec; else s.smartLists.push(rec); f.sl = rec.id; toast(existing ? 'Smart list updated' : 'Smart list saved'); } });
+}
+
+// ── Página principal de Contacts ──
+ROUTES.customers = () => {
+  ctInit(); ctMigrateViews();
+  const f = CU(), all = cuList(), per = f.per || 50, pages = Math.max(1, Math.ceil(all.length / per)), page = Math.min(f.page, pages - 1), rows = all.slice(page * per, page * per + per);
+  const dupN = navOK('duplicates') ? duplicateGroups().length : 0, total = db.customers.length, dnsN = db.customers.filter(c => c.dns).length, areaN = db.customers.filter(c => !c.dns && inServiceArea(c)).length;
+  const srcs = [...new Set(db.customers.map(c => srcEN(c.source)).filter(Boolean))].sort(), tags = ctAllTags(), cities = [...new Set(db.customers.map(c => String(c.city || '').trim()).filter(Boolean))].sort();
+  const owners = [...new Set([...memberNames(), ...db.customers.map(c => c.owner).filter(Boolean)])].sort(), stages = [...new Set(db.customers.map(ctLeadStage).filter(Boolean))].sort();
+  const showImport = !total && !db.settings.custImportDone;
+  const allSel = rows.length && rows.every(c => f.sel.includes(c.id));
+  const nFil = CU_FKEYS.filter(k => f[k] && k !== 'cfv').length;
+  const COLS = CU_COLS(), cols = (f.cols || CU_DEF_COLS).map(k => COLS.find(c => c[0] === k)).filter(Boolean);
+  const sl = smartLists().find(x => x.id === f.sl), dirty = sl && JSON.stringify([ctViewOf(f), f.cols || null, f.sort || null]) !== JSON.stringify([sl.f || {}, sl.cols || null, sl.sort || null]);
+  const n = f.sel.length, dis = n ? '' : 'disabled', ed = ctCanEdit();
+  const sortTh = c => { const on = f.sort && f.sort.k === c[0]; return `<th><button class="th-sort" data-act="cuSort" data-k="${c[0]}" aria-label="Sort by ${esc(c[1])}">${esc(c[1])}${on ? `<span aria-hidden="true"> ${f.sort.dir === 'desc' ? '↓' : '↑'}</span>` : ''}</button></th>`; };
+  const fsel = (k, label, opts) => `<select data-act-input="cuF" data-k="${k}" aria-label="${label}"><option value="">${label}</option>${opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${f[k] === v ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`;
+  return ctNav('customers') + `<div class="page-head"><div><h1>Contacts <span class="muted" style="font-weight:500">${total.toLocaleString('en-US')}</span></h1></div><div class="row">${dupN ? `<a class="btn" href="#/duplicates">${dupN} possible duplicate${dupN > 1 ? 's' : ''}</a>` : ''}<button class="icon-btn" data-act="cuSettings" aria-label="Contact settings" title="Contact settings">${ico('settings')}</button></div></div>
+  ${showImport ? `<details class="card mb cu-import" open><summary class="card-h"><h3>Import your contact list</h3>${ico('chev')}</summary><div class="card-b"><p class="small muted">Bring your contacts from another system so you can schedule and invoice them here.</p>
+    <div class="cu-src">${[['QuickBooks', 'In QuickBooks: Sales → Customers → Export to Excel, then save as CSV.', 'receipt'], ['Google Contacts', 'In contacts.google.com: Export → Google CSV.', 'google'], ['CSV file', 'Any spreadsheet. You choose which column goes to which field.', 'file']].map(([nm, t, i]) => `<div class="cu-src-i">${ico(i)}<div><div class="b">${nm}</div><div class="small muted">${t}</div></div></div>`).join('')}</div>
+    <div class="row mt"><button class="btn primary" data-act="cuImport">${ico('upload')} Import contacts</button><button class="btn ghost" data-act="cuNoImport">I don’t have a contact list to import</button></div></div></details>` : ''}
+  <div class="tabs sl-tabs" role="tablist">${[['all', 'All', total], ['area', 'Service area', areaN], ['dns', 'Do not service', dnsN]].map(([k, v, c]) => `<button role="tab" aria-selected="${!f.sl && f.tab === k}" data-act="cuTab" data-v="${k}" class="${!f.sl && f.tab === k ? 'on' : ''}">${v} <span class="muted">${c}</span></button>`).join('')}${smartLists().map(l => `<button role="tab" aria-selected="${f.sl === l.id}" data-act="cuSL" data-id="${l.id}" class="${f.sl === l.id ? 'on' : ''}">${ico('filter')} ${esc(l.name)}</button>`).join('')}</div>
+  <div class="card"><div class="toolbar ld-tools">
+    <label class="ld-search">${ico('search')}<input id="cuQ" type="search" placeholder="Search contacts" value="${esc(f.q)}" aria-label="Search contacts"></label>
+    <button class="btn sm ${f.filters || nFil ? 'on' : ''}" data-act="cuFilters" aria-expanded="${!!f.filters}">${ico('filter')} Filters${nFil ? ` (${nFil})` : ''}</button>
+    <button class="btn sm" data-act="cuCols">${ico('menu')} Columns</button>
+    ${sl && dirty ? `<button class="btn sm" data-act="slUpdate">Update “${esc(sl.name)}”</button>` : ''}${(nFil || f.q || f.cols || f.sort) && (!sl || dirty) ? `<button class="btn sm" data-act="slSave">${ico('plus')} Save as smart list</button>` : ''}
+    <span style="flex:1"></span>
+    <div class="new-wrap"><button class="btn sm" data-act="cuActions" aria-haspopup="menu" aria-expanded="${!!f.actions}">${n ? `Actions (${n})` : 'Actions'} ${ico('chev')}</button><div class="dropdown cu-menu ${f.actions ? 'open' : ''}" role="menu">
+      <button data-act="exportCsv" data-what="customers" role="menuitem">${ico('download')} Export all (CSV)</button>
+      <button data-act="cuExport" role="menuitem" ${all.length ? '' : 'disabled'}>${ico('download')} Export ${n ? `selected (${n})` : `this list (${all.length})`}</button>
+      ${ed ? `<button data-act="cuTag" role="menuitem" ${dis}>${ico('tag')} Add tag (${n})</button>
+      <button data-act="cuUntag" role="menuitem" ${dis}>${ico('tag')} Remove tag (${n})</button>
+      <button data-act="cuMsg" data-ch="sms" role="menuitem" ${dis}>${ico('sms')} Send SMS (${n})</button>
+      <button data-act="cuMsg" data-ch="email" role="menuitem" ${dis}>${ico('mail')} Send email (${n})</button>
+      ${navOK('workflows') || navOK('workflow') ? `<button data-act="cuWf" role="menuitem" ${dis}>${ico('bolt')} Add to workflow (${n})</button>` : ''}
+      <button data-act="cuOwner" role="menuitem" ${dis}>${ico('userPlus')} Assign owner (${n})</button>
+      <button data-act="cuSetOrg" role="menuitem" ${dis}>${ico('building')} Set company (${n})</button>
+      <button data-act="cuDns" role="menuitem" ${dis}>${ico('shield')} ${f.tab === 'dns' && !f.sl ? 'Allow service again' : 'Mark do not service'} (${n})</button>
+      ${navOK('duplicates') ? `<button data-act="cuMerge" role="menuitem" ${n >= 2 ? '' : 'disabled'}>${ico('users')} Merge selected (${n})</button>` : ''}
+      ${canAdmin() ? `<button data-act="cuDel" role="menuitem" class="danger" ${dis}>${ico('trash')} Delete selected (${n})</button>` : ''}
+      <button data-act="cuImport" role="menuitem">${ico('upload')} Import (CSV)</button>` : ''}
+    </div></div>
+    ${ed ? `<button class="btn primary sm" data-act="newCustomer">${ico('plus')} Create contact</button>` : ''}
+  </div>
+  ${f.filters ? `<div class="toolbar cu-fil">${fsel('src', 'Lead source', srcs)}${fsel('tag', 'Has tag', tags)}${fsel('notag', 'Doesn’t have tag', tags)}${fsel('city', 'City', cities.slice(0, 300))}${fsel('owner', 'Owner', [['__none', 'No owner'], ...owners])}${fsel('org', 'Company', [['__none', 'No company'], ...(db.orgs || []).map(o => [o.id, o.name]).sort((a, b) => a[1].localeCompare(b[1]))])}${fsel('life', 'Type', [['lead', 'Lead (no project yet)'], ['customer', 'Customer'], ['contact', 'Contact only']])}${stages.length ? fsel('stage', 'Opportunity stage', stages) : ''}${fsel('dnd', 'DND', [['any', 'DND on any channel'], ['sms', 'DND SMS'], ['email', 'DND email'], ['call', 'DND calls'], ['whatsapp', 'DND WhatsApp']])}${fsel('bal', 'Any balance', [['yes', 'Owes money']])}
+    <label class="small muted cu-date">Created from <input type="date" data-act-input="cuF" data-k="from" value="${esc(f.from || '')}"></label><label class="small muted cu-date">to <input type="date" data-act-input="cuF" data-k="to" value="${esc(f.to || '')}"></label>
+    ${ctFields().length ? `${fsel('cfk', 'Custom field', ctFields().map(x => [x.key, x.label]))}${f.cfk ? `<input class="inp cu-cfv" data-act-input="cuF" data-k="cfv" placeholder="contains… (empty = has a value)" value="${esc(f.cfv || '')}" aria-label="Custom field value">` : ''}` : ''}
+    ${nFil ? `<button class="btn sm ghost" data-act="cuClear">${ico('x')} Clear</button>` : ''}</div>` : ''}
+  <div class="table-wrap"><table class="cu-table"><thead><tr><th style="width:36px"><input type="checkbox" data-act-input="cuSelAll" ${allSel ? 'checked' : ''} aria-label="Select all on this page"></th>${cols.map(sortTh).join('')}</tr></thead><tbody>
+  ${rows.map(c => `<tr class="click" data-go="#/customer/${c.id}" tabindex="0"><td><input type="checkbox" data-act-input="cuSel" data-id="${c.id}" ${f.sel.includes(c.id) ? 'checked' : ''} aria-label="Select ${esc(c.name)}"></td>${cols.map(col => `<td>${col[2](c)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length + 1}"><div class="empty">${total ? 'No contacts match.' : 'No contacts yet.'}</div></td></tr>`}
+  </tbody></table></div>
+  <div class="pager">${n ? `<span class="small b">${n} selected <button class="btn sm ghost" data-act="cuSelNone">Clear</button>${n < all.length && allSel ? ` <button class="btn sm ghost" data-act="cuSelEvery">Select all ${all.length}</button>` : ''}</span>` : ''}<span class="small muted">${all.length ? `${page * per + 1}–${Math.min(all.length, page * per + per)} of ${all.length.toLocaleString('en-US')}` : '0'}</span><label class="small muted">Rows per page <select data-act-input="cuPer">${[25, 50, 100, 200].map(x => `<option ${per === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="icon-btn" data-act="cuPage" data-v="${page - 1}" ${page ? '' : 'disabled'} aria-label="Previous page">${ico('chevL')}</button><button class="icon-btn" data-act="cuPage" data-v="${page + 1}" ${page < pages - 1 ? '' : 'disabled'} aria-label="Next page">${ico('chev')}</button></div></div>`;
+};
+ROUTES['customers:after'] = () => searchBind('#cuQ', v => { CU().q = v; CU().page = 0; });
+
+// ── Acciones masivas ──
+const cuSelected = () => CU().sel.map(id => byId('customers', id)).filter(Boolean);
+const cuDone = () => { const f = CU(); f.actions = false; f.sel = []; };
+const cuCsv = (list, cols) => { const C = CU_COLS(); cols = cols.map(k => C.find(x => x[0] === k)).filter(Boolean);
+  const plain = (col, c) => { const tmp = document.createElement('div'); tmp.innerHTML = col[2](c); return tmp.textContent.trim(); };
+  return [['ID', ...cols.map(x => x[1])], ...list.map(c => [c.id, ...cols.map(col => col[0] === 'tags' ? (c.tags || []).join('; ') : col[0] === 'notes' ? c.notes || '' : plain(col, c))])]; };
+Object.assign(ACT, {
+  cuSL: el => { slApply(el.dataset.id); render(); },
+  cuTab: el => { const f = CU(); if (f.sl) { CU_FKEYS.forEach(k => { f[k] = ''; }); Object.assign(f, { q: '', cols: null, sort: null, filters: false }); } Object.assign(f, { tab: el.dataset.v, page: 0, sel: [], sl: '' }); render(); },
+  cuClear: () => { const f = CU(); CU_FKEYS.forEach(k => { f[k] = ''; }); f.page = 0; render(); },
+  cuSort: el => { const f = CU(), k = el.dataset.k; f.sort = f.sort && f.sort.k === k ? (f.sort.dir === 'asc' ? { k, dir: 'desc' } : null) : { k, dir: 'asc' }; f.page = 0; render(); },
+  cuSelNone: () => { CU().sel = []; render(); },
+  cuSelEvery: () => { CU().sel = cuList().map(c => c.id); render(); },
+  slSave: () => slSaveModal(null),
+  slUpdate: () => { const l = smartLists().find(x => x.id === CU().sl); if (l) slSaveModal(l); },
+  cuCols: () => {
+    const f = CU(), C = CU_COLS(), cur = (f.cols || CU_DEF_COLS).filter(k => C.some(x => x[0] === k)), rest = C.map(x => x[0]).filter(k => !cur.includes(k));
+    modal({ title: 'Columns', body: `<p class="small muted">Choose the columns and drag them in order with the arrows. Saved with the smart list.</p><div id="colList" class="col-list">${[...cur, ...rest].map(k => { const c = C.find(x => x[0] === k); return `<div class="col-i" data-k="${k}"><label class="check"><input type="checkbox" ${cur.includes(k) ? 'checked' : ''} ${k === 'name' ? 'disabled checked' : ''}><span>${esc(c[1])}</span></label><span class="row" style="gap:2px"><button type="button" class="icon-btn" data-mv="-1" aria-label="Move ${esc(c[1])} up">↑</button><button type="button" class="icon-btn" data-mv="1" aria-label="Move ${esc(c[1])} down">↓</button></span></div>`; }).join('')}</div>`,
+      foot: '<button class="btn ghost" id="colReset">Reset</button><button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="colGo">Apply</button>',
+      onMount(bg, close) {
+        $('#colList', bg).addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return; const it = b.closest('.col-i'), sib = +b.dataset.mv < 0 ? it.previousElementSibling : it.nextElementSibling; if (sib) +b.dataset.mv < 0 ? sib.before(it) : sib.after(it); });
+        $('#colReset', bg).onclick = () => { f.cols = null; close(); render(); };
+        $('#colGo', bg).onclick = () => { const ks = $$('.col-i', bg).filter(x => $('input', x).checked).map(x => x.dataset.k); f.cols = JSON.stringify(ks) === JSON.stringify(CU_DEF_COLS) ? null : ks; close(); render(); };
+      } });
+  },
+  cuExport: () => { const f = CU(), list = f.sel.length ? cuSelected() : cuList(); f.actions = false;
+    const rows = cuCsv(list, f.cols || CU_DEF_COLS); download(`contacts-${ymd(new Date())}.csv`, '\ufeff' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
+    ctBulkLog('Export', list.length, (smartLists().find(x => x.id === f.sl) || {}).name || ''); save(); render(); },
+  cuTag: () => { const f = CU(); f.actions = false; const t = (prompt(`Tag to add to ${f.sel.length} contact${f.sel.length > 1 ? 's' : ''}`) || '').trim(); if (!t) return render(); const list = cuSelected(); list.forEach(c => { c.tags = c.tags || []; if (!c.tags.includes(t)) c.tags.push(t); }); ctBulkLog('Add tag', list.length, t); f.sel = []; save(); render(); toast('Tag added'); },
+  cuUntag: () => { const f = CU(), list = cuSelected(), have = [...new Set(list.flatMap(c => c.tags || []))].sort(); f.actions = false;
+    if (!have.length) { toast('The selected contacts have no tags'); return render(); }
+    form({ title: `Remove tag from ${list.length} contact${list.length > 1 ? 's' : ''}`, fields: [{ k: 'tag', label: 'Tag', type: 'select', options: have, full: true }], saveLabel: 'Remove',
+      onSave(v) { let k = 0; list.forEach(c => { if ((c.tags || []).includes(v.tag)) { c.tags = c.tags.filter(x => x !== v.tag); k++; } }); ctBulkLog('Remove tag', k, v.tag); cuDone(); toast(`Tag removed from ${k}`); } }); render(); },
+  cuOwner: () => { const list = cuSelected(); CU().actions = false;
+    form({ title: `Assign owner to ${list.length} contact${list.length > 1 ? 's' : ''}`, fields: [{ k: 'owner', label: 'Owner', type: 'select', options: [['', '— No owner —'], ...memberNames()], full: true }], saveLabel: 'Assign',
+      onSave(v) { list.forEach(c => { c.owner = v.owner; c.log = [{ ts: iso(new Date()), by: me(), kind: 'note', text: v.owner ? `Owner set to ${v.owner}` : 'Owner removed' }, ...(c.log || [])]; }); ctBulkLog('Assign owner', list.length, v.owner || 'none'); cuDone(); } }); render(); },
+  cuSetOrg: () => { const list = cuSelected(); CU().actions = false; ctInit();
+    form({ title: `Set company for ${list.length} contact${list.length > 1 ? 's' : ''}`, fields: [{ k: 'org', label: 'Company', type: 'select', options: [['', '— None —'], ['__new', '＋ New company…'], ...db.orgs.map(o => [o.id, o.name]).sort((a, b) => a[1].localeCompare(b[1]))], full: true }, { k: 'name', label: 'New company name (if new)', full: true }], saveLabel: 'Save',
+      onSave(v) { let id = v.org; if (id === '__new') { if (!v.name) { toast('Type the company name'); return false; } id = orgNew({ name: v.name }).id; }
+        list.forEach(c => { c.orgId = id || ''; c.company = id ? orgById(id).name : ''; }); ctBulkLog('Set company', list.length, id ? orgById(id).name : 'none'); cuDone(); } }); render(); },
+  cuMerge: () => { const list = cuSelected(); CU().actions = false; if (list.length < 2) return render();
+    modal({ title: `Merge ${list.length} contacts`, body: `<p class="small muted">Pick the record to keep. Projects, proposals, invoices, tasks, tags and notes of the others move to it.</p>${list.map((c, i) => `<label class="list-item check"><input type="radio" name="keep" value="${c.id}" ${i ? '' : 'checked'}><span><b>${esc(c.name)}</b><span class="small muted"> · ${esc(c.phone || '')} · ${esc(c.email || '')} · since ${fDate(c.createdAt)}</span></span></label>`).join('')}`,
+      foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="mgGo">Merge</button>',
+      onMount(bg, close) { $('#mgGo', bg).onclick = () => { const keep = $('input[name=keep]:checked', bg).value; mergeCustomers(keep, list.map(c => c.id)); ctBulkLog('Merge', list.length, byId('customers', keep).name); cuDone(); close(); save(); render(); toast('Contacts merged'); }; } }); render(); },
+  cuDel: () => { const f = CU(); f.actions = false; const linked = id => db.jobs.some(x => x.customerId === id) || db.invoices.some(x => x.customerId === id) || db.estimates.some(x => x.customerId === id) || db.leads.some(x => x.customerId === id);
+    const ok = f.sel.filter(id => !linked(id)), keep = f.sel.length - ok.length;
+    if (!ok.length) { toast('These contacts have deals, projects, proposals or invoices, so they can’t be deleted.'); render(); return; }
+    confirmDlg(`Delete ${ok.length} contact${ok.length > 1 ? 's' : ''}? You can restore them for ${CT_TRASH_DAYS} days from Contacts › Restore.${keep ? ` ${keep} with deals, projects, proposals or invoices will be kept.` : ''}`, () => { ctTrash(ok); ctBulkLog('Delete', ok.length); f.sel = []; }); },
+  cuMsg: el => { const ch = el.dataset.ch, list = cuSelected(); CU().actions = false; render();
+    const can = list.filter(c => !ctDnd(c, ch) && (ch === 'sms' ? normPhone(c.phone) : /@/.test(c.email || ''))), skip = list.length - can.length, live = ghlOn();
+    modal({ title: `${ch === 'sms' ? 'Send SMS' : 'Send email'} to ${can.length} contact${can.length === 1 ? '' : 's'}`, body: `${skip ? `<p class="small"><span class="pill warn">${skip} skipped</span> no ${ch === 'sms' ? 'mobile phone' : 'email'} or DND / do-not-service is on.</p>` : ''}
+      <div class="form">${ch === 'email' ? '<label class="f full">Subject<input id="bmSub" class="inp"></label>' : ''}<label class="f full">Message<textarea id="bmTxt" style="min-height:120px" placeholder="Hi {first_name}, …"></textarea></label>
+      <p class="small muted full">Merge fields: {first_name} {name} {company}. ${live ? 'Sends now from the company number / email through HighLevel.' : 'HighLevel isn’t connected, so a ready-to-send message task is created for each contact (Tasks).'} Each send is saved on the contact’s timeline.</p></div>`,
+      foot: `<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="bmGo" ${can.length ? '' : 'disabled'}>${live ? 'Send now' : 'Create message tasks'}</button>`,
+      onMount(bg, close) { $('#bmGo', bg).onclick = async () => {
+        const txt = $('#bmTxt', bg).value.trim(), sub = ch === 'email' ? $('#bmSub', bg).value.trim() : ''; if (!txt) { toast('Write the message'); return; }
+        const fill = c => txt.replace(/\{first_name\}/g, String(c.name || '').split(' ')[0]).replace(/\{name\}/g, c.name || '').replace(/\{company\}/g, db.settings.company || '');
+        const b = $('#bmGo', bg); b.disabled = true; let okN = 0, bad = 0;
+        for (const c of can) {
+          const body = fill(c);
+          if (live) { b.textContent = `Sending ${okN + bad + 1} of ${can.length}…`; try { await ghlSend(c, ch === 'sms' ? 'SMS' : 'Email', body, sub); okN++; } catch (e) { bad++; } }
+          else { db.tasks.unshift({ id: uid(), type: 'message', channel: ch, body, subject: sub, title: `${ch === 'email' ? 'Send email' : 'Send SMS'} to ${c.name}`, due: ymd(new Date()), assignee: cloud.techId || '', done: false, customerId: c.id, createdAt: iso(new Date()), createdBy: me(), bulk: true }); okN++; }
+          c.log = [{ ts: iso(new Date()), by: me(), kind: ch === 'sms' ? 'text' : 'email', text: `${live ? 'Bulk ' + (ch === 'sms' ? 'SMS' : 'email') + ' sent' : 'Bulk ' + (ch === 'sms' ? 'SMS' : 'email') + ' queued'}: ${body.slice(0, 120)}` }, ...(c.log || [])].slice(0, 500);
+        }
+        ctBulkLog(ch === 'sms' ? 'Send SMS' : 'Send email', okN, `${live ? 'sent' : 'queued as tasks'}${bad ? `, ${bad} failed` : ''}${skip ? `, ${skip} skipped` : ''}`); cuDone(); close(); save(); render();
+        toast(live ? `${okN} sent${bad ? ` · ${bad} failed` : ''}` : `${okN} message tasks created`);
+      }; } });
+  },
+  cuWf: () => { const list = cuSelected(); CU().actions = false; render();
+    const wfs = db.workflows.filter(w => w.active && (WF_TRIGGERS[w.trigger.type] || {}).kind === 'customer');
+    if (!wfs.length) { toast('No active contact workflows. Create one in Automation with a contact trigger.'); return; }
+    form({ title: `Add ${list.length} contact${list.length > 1 ? 's' : ''} to a workflow`, fields: [{ k: 'wf', label: 'Workflow', type: 'select', options: wfs.map(w => [w.id, w.name]), full: true }], saveLabel: 'Add',
+      onSave(v) { const w = byId('workflows', v.wf); let k = 0; list.forEach(c => { if (wfEnroll(w, 'customer', c, `wf:${w.id}:bulk:${c.id}:${Date.now()}`)) k++; }); ctBulkLog('Add to workflow', k, w.name + (k < list.length ? ` (${list.length - k} already in it)` : '')); cuDone(); toast(`${k} added to ${w.name}`); } });
+  },
+  cuSettings: () => form({ title: 'Contact settings', fields: [{ k: 'serviceArea', label: 'Service area: ZIP codes, 3-digit ZIP prefixes or towns, separated by commas', type: 'textarea', full: true, value: db.settings.serviceArea || '' }], onSave(v) { db.settings.serviceArea = v.serviceArea; toast('Service area saved'); } }),
+  cuImport: () => { CU().actions = false; ctImportModal(); },
+});
+
+// ── Papelera: los contactos borrados se guardan 30 días ──
+function ctTrash(ids) {
+  ctInit(); const now = iso(new Date());
+  ids.forEach(id => { const c = byId('customers', id); if (!c) return; db.trash = db.trash.filter(t => t.id !== id); db.trash.unshift({ id, coll: 'customers', name: c.name, sub: [c.phone, c.email].filter(Boolean).join(' · '), data: JSON.parse(JSON.stringify(c)), deletedAt: now, deletedBy: me() }); });
+  db.customers = db.customers.filter(c => !ids.includes(c.id));
+}
+ROUTES.ctrash = () => {
+  ctInit();
+  if (!canAdmin()) return ctNav('ctrash') + head('Restore', '') + '<div class="card"><div class="empty">Only owners and admins can restore deleted contacts.</div></div>';
+  const cut = iso(addDays(new Date(), -CT_TRASH_DAYS)), list = db.trash.filter(t => t.coll === 'customers').sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
+  const old = list.filter(t => t.deletedAt < cut);
+  return ctNav('ctrash') + head('Restore', `Deleted contacts stay here ${CT_TRASH_DAYS} days, then you can delete them forever.`) + `<div class="card"><div class="table-wrap"><table><thead><tr><th>Contact</th><th>Deleted</th><th>By</th><th></th></tr></thead><tbody>${list.map(t => `<tr><td><b>${esc(t.name)}</b><div class="small muted">${esc(t.sub || '')}</div></td><td>${fDate(t.deletedAt)}${t.deletedAt < cut ? ' <span class="pill">over 30 days</span>' : ''}</td><td class="small">${esc(t.deletedBy || '')}</td><td class="right" style="white-space:nowrap"><button class="btn sm primary" data-act="ctRestore" data-id="${t.id}">Restore</button> <button class="btn sm ghost danger" data-act="ctPurge" data-id="${t.id}">Delete forever</button></td></tr>`).join('') || '<tr><td colspan="4"><div class="empty">No deleted contacts.</div></td></tr>'}</tbody></table></div>${old.length ? `<div class="card-b"><button class="btn sm danger" data-act="ctPurgeOld">Delete forever the ${old.length} older than ${CT_TRASH_DAYS} days</button></div>` : ''}</div>`;
+};
+Object.assign(ACT, {
+  ctRestore: el => { ctInit(); const t = db.trash.find(x => x.id === el.dataset.id); if (!t) return; if (byId('customers', t.id)) { toast('That contact already exists'); return; }
+    const c = t.data; c.log = [{ ts: iso(new Date()), by: me(), kind: 'note', text: `Restored (deleted ${fDate(t.deletedAt)} by ${t.deletedBy || '—'})` }, ...(c.log || [])]; db.customers.unshift(c); db.trash = db.trash.filter(x => x.id !== t.id);
+    ctBulkLog('Restore', 1, c.name); save(); render(); toast(`${c.name} restored`); },
+  ctPurge: el => { ctInit(); const t = db.trash.find(x => x.id === el.dataset.id); if (!t) return; confirmDlg(`Delete ${esc(t.name)} forever? This can’t be undone.`, () => { db.trash = db.trash.filter(x => x.id !== t.id); ctBulkLog('Delete forever', 1, t.name); }); },
+  ctPurgeOld: () => { ctInit(); const cut = iso(addDays(new Date(), -CT_TRASH_DAYS)), old = db.trash.filter(t => t.coll === 'customers' && t.deletedAt < cut); confirmDlg(`Delete ${old.length} contacts forever? This can’t be undone.`, () => { db.trash = db.trash.filter(t => !old.includes(t)); ctBulkLog('Delete forever', old.length, `older than ${CT_TRASH_DAYS} days`); }); },
+});
+
+// ── Bulk Actions: historial ──
+ROUTES.bulklog = () => {
+  const L = db.settings.bulkLog || [];
+  return ctNav('bulklog') + head('Bulk Actions', 'Every action applied to many contacts at once: tags, messages, workflows, owners, imports, exports, merges and deletes.', `<a class="btn primary" href="#/customers">${ico('users')} Select contacts</a>`) + `<div class="card"><div class="table-wrap"><table><thead><tr><th>When</th><th>Action</th><th class="right">Contacts</th><th>Details</th><th>By</th></tr></thead><tbody>${L.map(b => `<tr><td style="white-space:nowrap">${fDate(b.ts)} <span class="small muted">${fTime(b.ts)}</span></td><td><b>${esc(b.action)}</b></td><td class="right">${b.n}</td><td class="small">${esc(b.detail || '')}</td><td class="small muted">${esc(b.by || '')}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">No bulk actions yet. Select contacts in Smart Lists and use Actions.</div></td></tr>'}</tbody></table></div></div>`;
+};
+
+// ── Tasks dentro de Contacts ──
+ROUTES.ctasks = () => ctNav('ctasks') + (navOK('tasks') ? ROUTES.tasks() : '<div class="card"><div class="empty">Tasks aren’t available for your role.</div></div>');
+ROUTES['ctasks:after'] = () => { const a = ROUTES['tasks:after']; if (a && navOK('tasks')) a(); };
+
+// ── Manage Smart Lists ──
+ROUTES.smartlists = () => {
+  const L = smartLists(), desc = l => { const f = l.f || {}, p = [];
+    if (f.tab && f.tab !== 'all') p.push(f.tab === 'dns' ? 'Do not service' : 'Service area'); if (f.q) p.push(`“${f.q}”`); if (f.src) p.push('source ' + f.src); if (f.tag) p.push('tag ' + f.tag); if (f.notag) p.push('no tag ' + f.notag); if (f.city) p.push(f.city); if (f.owner) p.push('owner ' + (f.owner === '__none' ? 'none' : f.owner)); if (f.org) p.push('company ' + (f.org === '__none' ? 'none' : (orgById(f.org) || {}).name || '?')); if (f.life) p.push(f.life); if (f.stage) p.push('stage ' + f.stage); if (f.dnd) p.push('DND ' + f.dnd); if (f.bal) p.push('owes money'); if (f.from || f.to) p.push(`created ${f.from || '…'} – ${f.to || '…'}`); if (f.cfk) p.push(`${((ctFields().find(x => x.key === f.cfk)) || {}).label || f.cfk}${f.cfv ? ' ~ ' + f.cfv : ' set'}`);
+    return p.join(' · ') || 'All contacts'; };
+  return ctNav('smartlists') + head('Manage Smart Lists', 'Saved views of your contacts. Build one in Smart Lists with search, filters, columns and sort, then “Save as smart list”.', `<a class="btn primary" href="#/customers">${ico('plus')} New smart list</a>`) + `<div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Filters</th><th class="right">Contacts</th><th>Created by</th><th></th></tr></thead><tbody>${L.map((l, i) => { const saved = state.cu; state.cu = null; slApply(l.id); const nn = cuList().length; state.cu = saved; return `<tr><td><a href="#/customers" data-act="cuSL" data-id="${l.id}"><b>${esc(l.name)}</b></a></td><td class="small">${esc(desc(l))}</td><td class="right">${nn}</td><td class="small muted">${esc(l.by || '')}</td><td class="right" style="white-space:nowrap">${ctCanEdit() ? `<button class="icon-btn" data-act="slMove" data-i="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="icon-btn" data-act="slMove" data-i="${i}" data-d="1" ${i < L.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button><button class="btn sm" data-act="slRename" data-id="${l.id}">Rename</button> <button class="btn sm" data-act="slDup" data-id="${l.id}">Duplicate</button> <button class="btn sm ghost danger" data-act="slDel" data-id="${l.id}">Delete</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="5"><div class="empty">No smart lists yet.</div></td></tr>'}</tbody></table></div></div>`;
+};
+Object.assign(ACT, {
+  slRename: el => { const l = smartLists().find(x => x.id === el.dataset.id); if (!l) return; form({ title: 'Rename smart list', fields: [{ k: 'name', label: 'Name', value: l.name, required: true, full: true }], onSave(v) { l.name = v.name; } }); },
+  slDup: el => { const l = smartLists().find(x => x.id === el.dataset.id); if (!l) return; db.settings.smartLists = [...smartLists(), { ...JSON.parse(JSON.stringify(l)), id: uid(), name: l.name + ' (copy)', by: me(), at: iso(new Date()) }]; save(); render(); },
+  slDel: el => { const l = smartLists().find(x => x.id === el.dataset.id); if (!l) return; confirmDlg(`Delete the smart list “${esc(l.name)}”? Contacts are not deleted.`, () => { db.settings.smartLists = smartLists().filter(x => x.id !== l.id); if (CU().sl === l.id) CU().sl = ''; }); },
+  slMove: el => { const L = smartLists().slice(), i = +el.dataset.i, j = i + +el.dataset.d; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; db.settings.smartLists = L; save(); render(); },
+});
+
+// ── Companies (empresas a las que pertenecen los contactos) ──
+function orgNew(v) { ctInit(); const o = { id: uid(), name: v.name, phone: v.phone || '', email: v.email || '', website: v.website || '', address: v.address || '', city: v.city || '', state: v.state || '', zip: v.zip || '', industry: v.industry || '', notes: v.notes || '', createdAt: iso(new Date()), createdBy: me() }; db.orgs.unshift(o); log('New company: ' + o.name); return o; }
+const orgContacts = o => db.customers.filter(c => c.orgId === o.id || (!c.orgId && c.company && c.company.trim().toLowerCase() === o.name.trim().toLowerCase()));
+function orgModal(o) {
+  const isNew = !o; o = o || {};
+  form({ title: isNew ? 'New company' : 'Edit company', fields: [{ k: 'name', label: 'Company name', value: o.name, required: true, full: true }, { k: 'phone', label: 'Phone', type: 'tel', value: o.phone }, { k: 'email', label: 'Email', type: 'email', value: o.email }, { k: 'website', label: 'Website', value: o.website, ph: 'https://' }, { k: 'industry', label: 'Industry', value: o.industry }, { k: 'address', label: 'Address', value: o.address, full: true }, { k: 'city', label: 'City', value: o.city }, { k: 'state', label: 'State', value: o.state }, { k: 'zip', label: 'ZIP code', value: o.zip }, { k: 'notes', label: 'Notes', type: 'textarea', value: o.notes, full: true }],
+    onSave(v) { if (v.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email)) { toast('Check the email address'); return false; }
+      const dup = (db.orgs || []).find(x => x.id !== o.id && x.name.trim().toLowerCase() === v.name.trim().toLowerCase()); if (dup) { toast(`“${dup.name}” already exists`); return false; }
+      if (isNew) { const n = orgNew(v); setTimeout(() => { location.hash = '#/org/' + n.id; }, 0); } else { const was = o.name; Object.assign(o, v, { updatedAt: iso(new Date()) }); db.customers.forEach(c => { if (c.orgId === o.id) c.company = o.name; }); if (was !== o.name) log(`Company renamed: ${was} → ${o.name}`); } } });
+}
+ROUTES.orgs = () => {
+  ctInit(); const q = String(state.orgQ || '').trim().toLowerCase(), ed = ctCanEdit();
+  const list = db.orgs.filter(o => !q || [o.name, o.city, o.email, o.phone, o.industry].join(' ').toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+  const loose = [...new Set(db.customers.filter(c => !c.orgId && String(c.company || '').trim()).map(c => c.company.trim()))].filter(nm => !db.orgs.some(o => o.name.trim().toLowerCase() === nm.toLowerCase()));
+  return ctNav('orgs') + head(`Companies <span class="muted" style="font-weight:500">${db.orgs.length}</span>`, 'Businesses your contacts work for. Link contacts to see everyone at the same company.', ed ? `<button class="btn primary" data-act="orgNew">${ico('plus')} New company</button>` : '') +
+    (loose.length && ed ? `<div class="card mb"><div class="card-b row" style="flex-wrap:wrap"><span class="small">${loose.length} company name${loose.length > 1 ? 's' : ''} typed on contacts aren’t companies yet (${esc(loose.slice(0, 4).join(', '))}${loose.length > 4 ? '…' : ''}).</span><button class="btn sm" data-act="orgFromContacts">Create ${loose.length} compan${loose.length > 1 ? 'ies' : 'y'} and link contacts</button></div></div>` : '') +
+    `<div class="card"><div class="toolbar"><label class="ld-search">${ico('search')}<input id="orgQ" type="search" placeholder="Search companies" value="${esc(state.orgQ || '')}" aria-label="Search companies"></label></div><div class="table-wrap"><table><thead><tr><th>Company</th><th>Phone</th><th>Email</th><th>City</th><th>Industry</th><th class="right">Contacts</th></tr></thead><tbody>${list.map(o => `<tr class="click" data-go="#/org/${o.id}" tabindex="0"><td><b>${esc(o.name)}</b>${o.website ? `<div class="small muted">${esc(o.website)}</div>` : ''}</td><td style="white-space:nowrap">${esc(o.phone)}</td><td>${esc(o.email)}</td><td>${esc([o.city, o.state].filter(Boolean).join(', '))}</td><td>${esc(o.industry)}</td><td class="right">${orgContacts(o).length}</td></tr>`).join('') || `<tr><td colspan="6"><div class="empty">${db.orgs.length ? 'No companies match.' : 'No companies yet.'}</div></td></tr>`}</tbody></table></div></div>`;
+};
+ROUTES['orgs:after'] = () => searchBind('#orgQ', v => { state.orgQ = v; });
+ROUTES.org = id => {
+  ctInit(); const o = orgById(id); if (!o) return ctNav('orgs') + '<div class="empty">Company not found</div>';
+  const cs = orgContacts(o), ed = ctCanEdit(), ids = new Set(cs.map(c => c.id)), money2 = cs.reduce((s, c) => s + custLTV(c.id), 0);
+  const deals = db.leads.filter(l => ids.has(l.customerId)), jobs = db.jobs.filter(j => ids.has(j.customerId));
+  return ctNav('orgs') + `<div class="small muted mb"><a href="#/orgs">Companies</a> / ${esc(o.name)}</div>` + head(esc(o.name), [o.industry, [o.address, o.city, o.state, o.zip].filter(Boolean).join(', ')].filter(Boolean).map(esc).join(' · '), `${o.phone ? `<a class="btn" href="tel:${esc(o.phone)}">${ico('phone')} Call</a>` : ''}${o.email ? `<a class="btn" href="mailto:${esc(o.email)}">${ico('mail')} Email</a>` : ''}${o.website ? `<a class="btn" target="_blank" rel="noopener" href="${esc(/^https?:/.test(o.website) ? o.website : 'https://' + o.website)}">${ico('globe')} Website</a>` : ''}${ed ? `<button class="btn" data-act="orgEdit" data-id="${o.id}">Edit</button>` : ''}${canAdmin() ? `<button class="btn ghost danger" data-act="orgDel" data-id="${o.id}">${ico('trash')} Delete</button>` : ''}`) +
+    `<div class="grid g4 mb">${kpi('Contacts', cs.length)}${kpi('Deals', deals.length)}${kpi('Projects', jobs.length)}${isFin() || canAdmin() ? kpi('Lifetime value', money(money2)) : ''}</div>
+    <div class="grid g2"><div class="card"><div class="card-h"><h3>Contacts (${cs.length})</h3>${ed ? `<button class="btn sm" data-act="orgAdd" data-id="${o.id}">${ico('plus')} Add contact</button>` : ''}</div><div class="card-b">${cs.map(c => `<div class="list-item"><div style="flex:1;min-width:0"><a href="#/customer/${c.id}" class="b">${esc(c.name)}</a><div class="small muted">${esc([c.phone, c.email].filter(Boolean).join(' · '))}</div></div>${ed ? `<button class="btn sm ghost" data-act="orgUnlink" data-id="${o.id}" data-c="${c.id}" aria-label="Remove ${esc(c.name)} from ${esc(o.name)}">${ico('x')}</button>` : ''}</div>`).join('') || '<div class="muted">No contacts linked yet.</div>'}</div></div>
+    <div class="card"><div class="card-h"><h3>Details</h3></div><div class="card-b"><div class="pf-dl">${[['Phone', o.phone], ['Email', o.email], ['Website', o.website], ['Industry', o.industry], ['Address', [o.address, o.city, o.state, o.zip].filter(Boolean).join(', ')], ['Created', fDate(o.createdAt) + (o.createdBy ? ' · ' + o.createdBy : '')]].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v || '—')}</dd></div>`).join('')}</div>${o.notes ? `<p class="small" style="white-space:pre-wrap">${esc(o.notes)}</p>` : ''}</div></div></div>
+    ${deals.length ? `<div class="card mt"><div class="card-h"><h3>Deals (${deals.length})</h3></div><div class="card-b">${deals.map(l => `<div class="list-item"><div style="flex:1"><a href="#/deal/${l.id}">${esc(l.title)}</a> <span class="small muted">· ${esc(cust(l.customerId).name)}</span></div>${divPill(l.division)}<span class="pill">${leadStageName(l)}</span></div>`).join('')}</div></div>` : ''}`;
+};
+Object.assign(ACT, {
+  orgNew: () => orgModal(null),
+  orgEdit: el => orgModal(orgById(el.dataset.id)),
+  orgDel: el => { const o = orgById(el.dataset.id); if (!o) return; const n = orgContacts(o).length; confirmDlg(`Delete the company “${esc(o.name)}”? ${n ? `Its ${n} contact${n > 1 ? 's stay' : ' stays'} and just ${n > 1 ? 'lose' : 'loses'} the link.` : ''}`, () => { db.customers.forEach(c => { if (c.orgId === o.id) { c.orgId = ''; } }); db.orgs = db.orgs.filter(x => x.id !== o.id); log('Company deleted: ' + o.name); setTimeout(() => { location.hash = '#/orgs'; }, 0); }); },
+  orgUnlink: el => { const c = byId('customers', el.dataset.c); if (!c) return; c.orgId = ''; c.company = ''; save(); render(); toast('Contact unlinked'); },
+  orgAdd: el => { const o = orgById(el.dataset.id); if (!o) return; const have = new Set(orgContacts(o).map(c => c.id));
+    form({ title: `Add a contact to ${o.name}`, fields: [{ k: 'c', label: 'Contact', type: 'select', options: custOptions().filter(([id]) => !have.has(id)), full: true }], saveLabel: 'Add', onSave(v) { const c = byId('customers', v.c); if (c) { c.orgId = o.id; c.company = o.name; } } }); },
+  orgFromContacts: () => { ctInit(); let n = 0, k = 0; const by = new Map(db.orgs.map(o => [o.name.trim().toLowerCase(), o]));
+    db.customers.forEach(c => { const nm = String(c.company || '').trim(); if (c.orgId || !nm) return; let o = by.get(nm.toLowerCase()); if (!o) { o = orgNew({ name: nm }); by.set(nm.toLowerCase(), o); n++; } c.orgId = o.id; k++; });
+    ctBulkLog('Link to companies', k, `${n} companies created`); save(); render(); toast(`${n} companies created · ${k} contacts linked`); },
+});
+
+// ── Ficha del contacto: Details (dueño, compañía, tags, DND, campos personalizados), Tasks y Appointments ──
+{ const _cu = ROUTES.customer; ROUTES.customer = id => {
+  const c = byId('customers', id); let html = _cu(id); if (!c) return html; ctInit();
+  const tab = state.tabs.cust, extra = [['details', 'Details'], ['ctask', 'Tasks'], ['cappt', 'Appointments']];
+  html = html.replace(/(<div class="tabs">(?:(?!<\/div>)[\s\S])*?)(<\/div>)/, (m, a, b) => a + extra.map(([k, v]) => `<button data-act="tab" data-t="cust" data-v="${k}" class="${tab === k ? 'on' : ''}">${v}</button>`).join('') + b);
+  html = html.replace('<a href="#/customers">Customers</a>', '<a href="#/customers">Contacts</a>');
+  if (!extra.some(([k]) => k === tab)) return html;
+  const ed = ctCanEdit();
+  if (tab === 'details') {
+    const cs = { sms: true, email: true, call: true, whatsapp: true, ...(c.consent || {}) }, F = ctFields(), cf = c.cf || {};
+    const inp = f => { const v = cf[f.key] ?? '', nm = `data-cf="${esc(f.key)}"`;
+      if (f.type === 'select') return `<select class="inp" ${nm} ${ed ? '' : 'disabled'}><option value="">—</option>${(f.options || []).map(o => `<option ${String(v) === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+      if (f.type === 'checkbox') return `<input type="checkbox" ${nm} ${v ? 'checked' : ''} ${ed ? '' : 'disabled'}>`;
+      if (f.type === 'textarea') return `<textarea class="inp" ${nm} ${ed ? '' : 'disabled'}>${esc(v)}</textarea>`;
+      return `<input class="inp" ${nm} type="${f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'}" value="${esc(v)}" ${ed ? '' : 'disabled'}>`; };
+    return html + `<div class="grid g2"><div class="card"><div class="card-h"><h3>Contact details</h3>${ed ? `<button class="btn sm" data-act="editCustomer" data-id="${c.id}">Edit</button>` : ''}</div><div class="card-b form">
+      <label class="f">Owner<select class="inp" data-act-input="ctOwner" data-id="${c.id}" ${ed ? '' : 'disabled'}><option value="">— No owner —</option>${[...new Set([...memberNames(), c.owner].filter(Boolean))].map(n => `<option ${c.owner === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <label class="f">Company<select class="inp" data-act-input="ctOrg" data-id="${c.id}" ${ed ? '' : 'disabled'}><option value="">— None —</option>${db.orgs.map(o => [o.id, o.name]).sort((a, b) => a[1].localeCompare(b[1])).map(([oid, nm]) => `<option value="${oid}" ${c.orgId === oid ? 'selected' : ''}>${esc(nm)}</option>`).join('')}<option value="__new">＋ New company…</option></select>${!c.orgId && c.company ? `<span class="small muted">Typed: ${esc(c.company)}</span>` : c.orgId ? `<a class="small" href="#/org/${c.orgId}">Open company</a>` : ''}</label>
+      <div class="f full"><span>Tags</span><div class="ct-tags">${(c.tags || []).map(t => `<span class="chip">${esc(t)}${ed ? `<button type="button" class="chip-x" data-act="ctTagDel" data-id="${c.id}" data-t="${esc(t)}" aria-label="Remove tag ${esc(t)}">✕</button>` : ''}</span>`).join('')}${ed ? `<input class="inp ct-tag-in" list="ctTagList" data-id="${c.id}" placeholder="Add tag + Enter" aria-label="Add tag"><datalist id="ctTagList">${ctAllTags().map(t => `<option value="${esc(t)}">`).join('')}</datalist>` : ''}</div></div>
+      <div class="f full"><span>Do not disturb</span><div class="row" style="flex-wrap:wrap;gap:12px">${[['sms', 'SMS'], ['email', 'Email'], ['call', 'Calls'], ['whatsapp', 'WhatsApp']].map(([k, l]) => `<label class="check small"><input type="checkbox" data-act-input="ctDnd" data-id="${c.id}" data-ch="${k}" ${cs[k] === false ? 'checked' : ''} ${ed ? '' : 'disabled'}><span>DND ${l}</span></label>`).join('')}<label class="check small"><input type="checkbox" data-act-input="ctDndAll" data-id="${c.id}" ${['sms', 'email', 'call', 'whatsapp'].every(k => cs[k] === false) ? 'checked' : ''} ${ed ? '' : 'disabled'}><span><b>DND all channels</b></span></label></div><span class="small muted">Automations and bulk messages skip channels with DND on.</span></div>
+    </div></div>
+    <div class="card"><div class="card-h"><h3>Custom fields</h3>${canAdmin() ? '<a class="btn sm" href="#/cfields">Manage fields</a>' : ''}</div><div class="card-b form">${F.length ? F.map(f => `<label class="f ${f.type === 'textarea' ? 'full' : ''}">${esc(f.label)}${inp(f)}</label>`).join('') + (ed ? `<div class="full row"><button class="btn primary" data-act="ctCfSave" data-id="${c.id}">Save fields</button></div>` : '') : `<p class="muted small full">No custom fields yet.${canAdmin() ? ' Add them in Settings › Custom Fields (for example: roof age, HOA, referral code).' : ''}</p>`}</div></div></div>`;
+  }
+  if (tab === 'ctask') {
+    const ts = (db.tasks || []).filter(t => t.customerId === c.id || (t.link && t.link.kind === 'customer' && t.link.id === c.id) || (t.link && t.link.kind === 'lead' && db.leads.some(l => l.id === t.link.id && l.customerId === c.id))).sort((a, b) => (a.done - b.done) || String(a.due).localeCompare(String(b.due)));
+    const today = ymd(new Date());
+    return html + `<div class="card"><div class="card-h"><h3>Tasks (${ts.filter(t => !t.done).length} open)</h3>${ed && navOK('tasks') ? `<button class="btn sm primary" data-act="ctTaskNew" data-id="${c.id}">${ico('plus')} Add task</button>` : ''}</div><div class="card-b">${ts.map(t => { const tk = tech(t.assignee); return `<div class="list-item"><input type="checkbox" data-act-input="taskDone" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done: ${esc(t.title)}"><div style="flex:1;min-width:0"><div class="${t.done ? 'muted' : 'b'}" style="${t.done ? 'text-decoration:line-through' : ''}">${esc(t.title)}</div><div class="small ${!t.done && t.due < today ? 'down' : 'muted'}">${t.due ? (t.due === today ? 'Today' : fDate(parseLocal(t.due))) : 'No date'}${tk ? ' · ' + esc(tk.name) : ''}${t.wf ? ' · ⚡ ' + esc(t.wf) : ''}</div></div></div>`; }).join('') || '<div class="muted">No tasks for this contact.</div>'}</div></div>`;
+  }
+  if (tab === 'cappt') {
+    const lids = new Set(db.leads.filter(l => l.customerId === c.id).map(l => l.id)), now = new Date();
+    const ap = (db.appts || []).filter(a => a.customerId === c.id || lids.has(a.leadId)).sort((a, b) => String(b.start).localeCompare(String(a.start)));
+    const jv = db.jobs.filter(j => j.customerId === c.id && j.start).map(j => ({ id: j.id, title: j.title, start: j.start, status: j.status, job: true }));
+    const all = [...ap, ...jv].sort((a, b) => String(b.start).localeCompare(String(a.start)));
+    const st = a => a.job ? `<span class="pill">${esc((JOB_ST[a.status] || [a.status])[0])}</span>` : `<span class="pill ${a.status === 'cancelled' || a.status === 'noshow' ? 'bad' : a.status === 'completed' ? 'ok' : 'brand'}">${esc({ booked: 'Booked', confirmed: 'Confirmed', cancelled: 'Cancelled', noshow: 'No-show', completed: 'Completed', rescheduled: 'Rescheduled' }[a.status] || a.status || 'Booked')}</span>`;
+    return html + `<div class="card"><div class="card-h"><h3>Appointments & visits</h3>${navOK('schedule') ? `<a class="btn sm" href="#/schedule">${ico('calendar')} Open calendar</a>` : ''}</div><div class="card-b">${all.map(a => `<div class="list-item"><div style="flex:1;min-width:0"><div class="b">${a.job ? `<a href="#/job/${a.id}">${esc(a.title)}</a>` : esc(a.title || 'Appointment')}</div><div class="small muted">${fDay(a.start)} · ${fTime(a.start)}${a.assignedTo ? ' · ' + esc(a.assignedTo) : ''}${new Date(a.start) > now ? ' · upcoming' : ''}</div></div>${st(a)}</div>`).join('') || '<div class="muted">No appointments yet.</div>'}</div></div>`;
+  }
+  return html;
+}; }
+ROUTES['customer:after'] = (prev => id => {
+  if (prev) prev(id);
+  const i = $('.ct-tag-in'); if (i) i.onkeydown = e => { if (e.key !== 'Enter') return; e.preventDefault(); const t = i.value.trim(), c = byId('customers', i.dataset.id); if (!t || !c) return; c.tags = c.tags || []; if (!c.tags.includes(t)) c.tags.push(t); save(); render(); const n = $('.ct-tag-in'); if (n) n.focus(); };
+})(ROUTES['customer:after']);
+const ctLogC = (c, text) => { c.log = [{ ts: iso(new Date()), by: me(), kind: 'note', text }, ...(c.log || [])].slice(0, 500); };
+Object.assign(INPUT, {
+  ctOwner: el => { const c = byId('customers', el.dataset.id); if (!c) return; c.owner = el.value; ctLogC(c, el.value ? `Owner set to ${el.value}` : 'Owner removed'); save(); render(); toast('Owner saved'); },
+  ctOrg: el => { const c = byId('customers', el.dataset.id); if (!c) return;
+    if (el.value === '__new') { form({ title: 'New company', fields: [{ k: 'name', label: 'Company name', value: c.company || '', required: true, full: true }], onSave(v) { const o = (db.orgs || []).find(x => x.name.trim().toLowerCase() === v.name.trim().toLowerCase()) || orgNew(v); c.orgId = o.id; c.company = o.name; } }); render(); return; }
+    c.orgId = el.value; c.company = el.value ? orgById(el.value).name : ''; save(); render(); toast('Company saved'); },
+  ctDnd: el => { const c = byId('customers', el.dataset.id); if (!c) return; c.consent = { sms: true, email: true, call: true, whatsapp: true, ...(c.consent || {}), [el.dataset.ch]: !el.checked }; c.consentLog = [{ ts: iso(new Date()), by: me(), text: `DND ${el.dataset.ch} ${el.checked ? 'on' : 'off'}` }, ...(c.consentLog || [])].slice(0, 50); save(); render(); },
+  ctDndAll: el => { const c = byId('customers', el.dataset.id); if (!c) return; const v = !el.checked; c.consent = { ...(c.consent || {}), sms: v, email: v, call: v, whatsapp: v }; c.consentLog = [{ ts: iso(new Date()), by: me(), text: `DND all channels ${el.checked ? 'on' : 'off'}` }, ...(c.consentLog || [])].slice(0, 50); save(); render(); },
+});
+Object.assign(ACT, {
+  ctTagDel: el => { const c = byId('customers', el.dataset.id); if (!c) return; c.tags = (c.tags || []).filter(t => t !== el.dataset.t); save(); render(); },
+  ctCfSave: el => { const c = byId('customers', el.dataset.id); if (!c) return; const cf = { ...(c.cf || {}) }; let bad = '';
+    $$('[data-cf]').forEach(i => { const f = ctFields().find(x => x.key === i.dataset.cf); if (!f) return; const v = i.type === 'checkbox' ? i.checked : i.value.trim(); if (f.required && (v === '' || v === false)) bad = bad || f.label; if (f.type === 'number' && v !== '' && !isFinite(+v)) bad = bad || f.label; cf[f.key] = f.type === 'number' && v !== '' ? +v : v; });
+    if (bad) { toast(`Check “${bad}”`); return; } c.cf = cf; ctLogC(c, 'Custom fields updated'); save(); render(); toast('Fields saved'); },
+  ctTaskNew: el => { const c = byId('customers', el.dataset.id); if (!c) return;
+    form({ title: `New task — ${c.name}`, fields: [{ k: 'title', label: 'Task', required: true, full: true }, { k: 'due', label: 'Due date', type: 'date', value: ymd(new Date()) }, { k: 'assignee', label: 'Assigned to', type: 'select', options: techOptions(), value: cloud.techId || '' }, { k: 'notes', label: 'Notes', type: 'textarea', full: true }],
+      onSave(v) { db.tasks.unshift({ id: uid(), title: v.title, due: v.due || ymd(new Date()), assignee: v.assignee, notes: v.notes, done: false, customerId: c.id, link: { kind: 'customer', id: c.id }, createdAt: iso(new Date()), createdBy: me() }); ctLogC(c, 'Task: ' + v.title); toast('Task added'); } }); },
+});
+
+// ── Settings › Custom Fields ──
+const CF_TYPES = [['text', 'Single line'], ['textarea', 'Multi line'], ['number', 'Number'], ['date', 'Date'], ['select', 'Dropdown'], ['checkbox', 'Checkbox']];
+const cfKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'field';
+ROUTES.cfields = () => {
+  const F = ctFields(), ad = canAdmin();
+  return setWrap('cfields', head('Custom Fields', 'Extra fields on every contact. They show in the contact’s Details tab, as list columns, in filters and in CSV import.', ad ? `<button class="btn primary" data-act="cfNew">${ico('plus')} Add field</button>` : '') + `<div class="card"><div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Key</th><th class="right">Contacts with a value</th><th></th></tr></thead><tbody>${F.map(f => `<tr><td><b>${esc(f.label)}</b>${f.required ? ' <span class="pill">required</span>' : ''}${f.type === 'select' ? `<div class="small muted">${esc((f.options || []).join(', '))}</div>` : ''}</td><td>${esc((CF_TYPES.find(t => t[0] === f.type) || [, f.type])[1])}</td><td><code>${esc(f.key)}</code></td><td class="right">${db.customers.filter(c => { const v = (c.cf || {})[f.key]; return v != null && v !== '' && v !== false; }).length}</td><td class="right" style="white-space:nowrap">${ad ? `<button class="btn sm" data-act="cfEdit" data-id="${f.id}">Edit</button> <button class="btn sm ghost danger" data-act="cfDel" data-id="${f.id}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">No custom fields yet.</div></td></tr>'}</tbody></table></div></div>${ad ? '' : '<p class="small muted mt">Only owners and admins can change custom fields.</p>'}`);
+};
+function cfModal(f) {
+  const isNew = !f; f = f || {};
+  form({ title: isNew ? 'Add custom field' : 'Edit custom field', fields: [{ k: 'label', label: 'Field name', value: f.label, required: true, full: true }, { k: 'type', label: 'Type', type: 'select', options: CF_TYPES, value: f.type || 'text' }, { k: 'required', label: 'Required', type: 'select', options: [['', 'No'], ['1', 'Yes']], value: f.required ? '1' : '' }, { k: 'options', label: 'Dropdown options (one per line)', type: 'textarea', value: (f.options || []).join('\n'), full: true }],
+    onSave(v) { const s = db.settings; s.customFields = (s.customFields || []).slice(); const opts = v.options.split('\n').map(x => x.trim()).filter(Boolean);
+      if (v.type === 'select' && !opts.length) { toast('Add at least one dropdown option'); return false; }
+      if (isNew) { let k = cfKey(v.label), n = 2; while (s.customFields.some(x => x.key === k)) k = cfKey(v.label) + '_' + n++; s.customFields.push({ id: uid(), obj: 'contact', key: k, label: v.label, type: v.type, required: !!v.required, options: v.type === 'select' ? opts : [], createdAt: iso(new Date()) }); log('Custom field added: ' + v.label); }
+      else { const i = s.customFields.findIndex(x => x.id === f.id); s.customFields[i] = { ...f, label: v.label, type: v.type, required: !!v.required, options: v.type === 'select' ? opts : [] }; } toast('Field saved'); } });
+}
+Object.assign(ACT, {
+  cfNew: () => cfModal(null),
+  cfEdit: el => cfModal(ctFields().find(f => f.id === el.dataset.id)),
+  cfDel: el => { const f = ctFields().find(x => x.id === el.dataset.id); if (!f) return; confirmDlg(`Delete the field “${esc(f.label)}”? Values already saved on contacts are kept but hidden.`, () => { db.settings.customFields = (db.settings.customFields || []).filter(x => x.id !== f.id); log('Custom field deleted: ' + f.label); }); },
+});
+
+// ── Settings › Tags ──
+ROUTES.tagsmgr = () => {
+  const T = ctAllTags(), cnt = t => db.customers.filter(c => (c.tags || []).includes(t)).length, ad = canAdmin();
+  return setWrap('tagsmgr', head('Tags', 'Labels you put on contacts to filter them, build smart lists and start automations.', ad ? `<button class="btn primary" data-act="tgNew">${ico('plus')} New tag</button>` : '') + `<div class="card"><div class="table-wrap"><table><thead><tr><th>Tag</th><th class="right">Contacts</th><th></th></tr></thead><tbody>${T.map(t => `<tr><td><span class="chip">${esc(t)}</span></td><td class="right"><a href="#/customers" data-act="tgShow" data-t="${esc(t)}">${cnt(t)}</a></td><td class="right" style="white-space:nowrap">${ad ? `<button class="btn sm" data-act="tgRename" data-t="${esc(t)}">Rename</button> <button class="btn sm ghost danger" data-act="tgDel" data-t="${esc(t)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="3"><div class="empty">No tags yet.</div></td></tr>'}</tbody></table></div></div>`);
+};
+Object.assign(ACT, {
+  tgShow: el => { const f = CU(); CU_FKEYS.forEach(k => { f[k] = ''; }); Object.assign(f, { tab: 'all', q: '', sl: '', tag: el.dataset.t, filters: true, page: 0 }); },
+  tgNew: () => form({ title: 'New tag', fields: [{ k: 't', label: 'Tag', required: true, full: true }], onSave(v) { const s = db.settings; s.tagList = [...new Set([...(s.tagList || []), v.t])]; toast('Tag created'); } }),
+  tgRename: el => { const t = el.dataset.t; form({ title: `Rename tag “${t}”`, fields: [{ k: 't', label: 'New name', value: t, required: true, full: true }], onSave(v) { if (v.t === t) return; let n = 0; db.customers.forEach(c => { if ((c.tags || []).includes(t)) { c.tags = [...new Set(c.tags.map(x => x === t ? v.t : x))]; n++; } }); const s = db.settings; s.tagList = [...new Set((s.tagList || []).map(x => x === t ? v.t : x))]; ctBulkLog('Rename tag', n, `${t} → ${v.t}`); } }); },
+  tgDel: el => { const t = el.dataset.t, n = db.customers.filter(c => (c.tags || []).includes(t)).length; confirmDlg(`Delete the tag “${esc(t)}”? It’s removed from ${n} contact${n === 1 ? '' : 's'}.`, () => { db.customers.forEach(c => { if ((c.tags || []).includes(t)) c.tags = c.tags.filter(x => x !== t); }); db.settings.tagList = (db.settings.tagList || []).filter(x => x !== t); ctBulkLog('Delete tag', n, t); }); },
+});
+
+// ── Import con mapeo de columnas (Contacts › Import y Settings › Import Data) ──
+const CT_IMP_FIELDS = () => [['', '— Skip this column —'], ['name', 'Full name'], ['first', 'First name'], ['last', 'Last name'], ['phone', 'Phone'], ['email', 'Email'], ['address', 'Street address'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code'], ['company', 'Company'], ['source', 'Lead source'], ['tags', 'Tags (separated by ; or ,)'], ['owner', 'Owner'], ['notes', 'Notes'], ['birthday', 'Birthday'], ...ctFields().map(f => ['cf:' + f.key, 'Custom: ' + f.label])];
+function ctGuess(h) {
+  const t = String(h).trim();
+  const extra = [['first', /^(first|given|nombre$)/i], ['last', /^(last|surname|family|apellido)/i], ['city', /^(city|town|ciudad)$/i], ['zip', /^(zip|postal|post ?code|c[oó]digo postal)/i], ['phone', /phone|mobile|cell|tel[eé]fono|celular/i], ['tags', /^(tags?|labels?|groups?|etiquetas?)$/i], ['state', /^(state|province|region|estado)$/i], ['source', /source|origen|fuente/i]];
+  for (const [k, re] of extra) if (re.test(t)) return k;
+  for (const [k, re] of Object.entries(CSV_COLS)) if (re.test(t) && ['name', 'first', 'last', 'phone', 'email', 'address', 'city', 'zip', 'company', 'source', 'notes'].includes(k)) return k;
+  if (/^state|province|region$/i.test(t)) return 'state'; if (/^tags?$|labels?/i.test(t)) return 'tags'; if (/owner|assigned|rep$/i.test(t)) return 'owner'; if (/birth|dob/i.test(t)) return 'birthday';
+  const f = ctFields().find(x => x.label.toLowerCase() === t.toLowerCase() || x.key === cfKey(t)); return f ? 'cf:' + f.key : '';
+}
+function ctImportModal() {
+  ctInit();
+  modal({ title: 'Import contacts', wide: true, body: `<p class="small muted">Upload a CSV file (QuickBooks, Google Contacts or any spreadsheet). Next you choose which column goes to which field.</p><input type="file" accept=".csv,text/csv" id="ciF" class="inp" aria-label="CSV file"><div id="ciMap" class="mt"></div>`,
+    foot: '<button class="btn" data-dismiss>Cancel</button><button class="btn primary" id="ciGo" disabled>Import</button>',
+    onMount(bg, close) {
+      let rows = [];
+      $('#ciF', bg).onchange = async e => { const file = e.target.files[0]; if (!file) return; rows = csvParse(await file.text()).filter(r => r.some(x => String(x).trim()));
+        const box = $('#ciMap', bg); if (rows.length < 2) { box.innerHTML = '<span class="down small">No rows found. The first row must have column names.</span>'; $('#ciGo', bg).disabled = true; return; }
+        const hdr = rows[0], used = new Set(), F = CT_IMP_FIELDS();
+        box.innerHTML = `<p class="small"><b>${rows.length - 1}</b> rows. Match each column:</p><div class="table-wrap"><table class="ci-map"><thead><tr><th>Column in your file</th><th>Example</th><th>Tasquill field</th></tr></thead><tbody>${hdr.map((h, i) => { let g = ctGuess(h); if (g && used.has(g)) g = ''; if (g) used.add(g); const ex = rows.slice(1).map(r => r[i]).find(x => String(x || '').trim()) || ''; return `<tr><td><b>${esc(h || '(no name)')}</b></td><td class="small muted">${esc(String(ex).slice(0, 40))}</td><td><select class="inp" data-col="${i}" aria-label="Field for ${esc(h)}">${F.map(([k, l]) => `<option value="${k}" ${g === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td></tr>`; }).join('')}</tbody></table></div>
+          <div class="form mt"><label class="f">If the contact already exists (same phone or email)<select class="inp" id="ciDup"><option value="skip">Skip it</option><option value="update">Update empty fields and add tags</option>${(db.settings.bp && db.settings.bp.prefs && db.settings.bp.prefs.dupContacts) ? '<option value="new">Create a new contact anyway</option>' : ''}</select></label><label class="f">Add this tag to every imported contact<input class="inp" id="ciTag" placeholder="e.g. Import ${ymd(new Date())}"></label></div>`;
+        $('#ciGo', bg).disabled = false; };
+      $('#ciGo', bg).onclick = () => {
+        const map = $$('[data-col]', bg).map(s => [+s.dataset.col, s.value]).filter(([, k]) => k), mode = $('#ciDup', bg).value, addTag = $('#ciTag', bg).value.trim();
+        if (!map.some(([, k]) => ['name', 'first', 'last', 'phone', 'email'].includes(k))) { toast('Match at least a name, phone or email column'); return; }
+        const byPhone = new Map(db.customers.filter(c => normPhone(c.phone)).map(c => [normPhone(c.phone), c])), byMail = new Map(db.customers.filter(c => c.email).map(c => [c.email.toLowerCase(), c]));
+        const orgBy = new Map(db.orgs.map(o => [o.name.trim().toLowerCase(), o]));
+        let nc = 0, up = 0, skip = 0, bad = 0;
+        rows.slice(1).forEach(r => {
+          const o = { cf: {} }; map.forEach(([i, k]) => { const v = String(r[i] ?? '').trim(); if (!v) return; if (k.startsWith('cf:')) o.cf[k.slice(3)] = v; else o[k] = v; });
+          if (!o.name) o.name = [o.first, o.last].filter(Boolean).join(' '); if (!o.name) o.name = o.email || o.phone || '';
+          if (!o.name) { bad++; return; }
+          const tags = [...(o.tags ? o.tags.split(/[;,|]/).map(s => s.trim()).filter(Boolean) : []), ...(addTag ? [addTag] : [])];
+          let c = mode !== 'new' && ((normPhone(o.phone) && byPhone.get(normPhone(o.phone))) || (o.email && byMail.get(o.email.toLowerCase())));
+          const org = o.company ? (orgBy.get(o.company.toLowerCase()) || null) : null;
+          if (c) { if (mode === 'skip') { skip++; return; }
+            for (const k of ['phone', 'email', 'address', 'city', 'state', 'zip', 'owner', 'birthday']) if (!c[k] && o[k]) c[k] = o[k];
+            if (!c.company && o.company) { c.company = o.company; if (org) c.orgId = org.id; }
+            c.tags = [...new Set([...(c.tags || []), ...tags])]; c.cf = { ...o.cf, ...(c.cf || {}) }; if (o.notes) c.notes = [c.notes, o.notes].filter(Boolean).join('\n'); up++; return; }
+          c = newCustomer({ name: o.name, phone: o.phone, email: o.email, address: o.address, city: o.city, zip: o.zip, source: o.source || 'Import', notes: o.notes });
+          Object.assign(c, { state: o.state || '', owner: o.owner || '', birthday: o.birthday || '', company: o.company || '', orgId: org ? org.id : '', tags, cf: o.cf, createdBy: me() });
+          if (normPhone(c.phone)) byPhone.set(normPhone(c.phone), c); if (c.email) byMail.set(c.email.toLowerCase(), c); nc++;
+        });
+        db.settings.custImportDone = true; ctBulkLog('Import', nc + up, `${nc} new, ${up} updated, ${skip} skipped${bad ? `, ${bad} rows without a name` : ''}`); save(); close(); render();
+        toast(`Imported ${nc} new${up ? ` · ${up} updated` : ''}${skip ? ` · ${skip} already existed` : ''}`);
+      };
+    } });
+}
+ROUTES.importdata = () => setWrap('importdata', head('Import Data', 'Bring records from another system with a CSV file.') + `<div class="grid g2">
+  <div class="card"><div class="card-h"><h3>${ico('users')} Contacts</h3></div><div class="card-b"><p class="small muted">Any CSV. You match each column to a field (custom fields included), choose what happens with duplicates and tag the import.</p>${ctCanEdit() ? `<button class="btn primary" data-act="cuImport">${ico('upload')} Import contacts</button>` : '<p class="small muted">Your role can’t import contacts.</p>'}</div></div>
+  <div class="card"><div class="card-h"><h3>${ico('pipeline')} Leads / deals</h3></div><div class="card-b"><p class="small muted">Creates the contact and a deal in the pipeline of the division you have selected.</p>${navOK('pipeline') && ctCanEdit() ? `<button class="btn" data-act="ctImportLeads">${ico('upload')} Import leads</button>` : '<p class="small muted">Your role can’t import leads.</p>'}</div></div>
+  <div class="card"><div class="card-h"><h3>${ico('clock')} Import history</h3></div><div class="card-b">${(db.settings.bulkLog || []).filter(b => b.action === 'Import').slice(0, 8).map(b => `<div class="list-item"><div style="flex:1"><b>${fDate(b.ts)}</b> <span class="small muted">${esc(b.by || '')}</span><div class="small">${esc(b.detail)}</div></div></div>`).join('') || '<p class="muted small">No imports yet.</p>'}</div></div></div>`);
+ACT.ctImportLeads = () => csvImportModal('leads');
+
+// ── Contactos duplicados: respeta "Allow duplicate contacts" del Business Profile ──
+{ const _nc = newCustomer; newCustomer = function (v) {
+  const p = (db.settings.bp && db.settings.bp.prefs) || {};
+  if (!p.dupContacts && v && !v._force) { const ph = normPhone(v.phone), em = String(v.email || '').trim().toLowerCase(); const d = db.customers.find(c => (ph && normPhone(c.phone) === ph) || (em && String(c.email || '').trim().toLowerCase() === em)); if (d && 'commPref' in v) { toast(`${d.name} already has that phone or email — opened that contact`); return d; } }
+  const c = _nc(v); c.createdBy = c.createdBy || me(); return c;
 }; }
 boot();
 })();
