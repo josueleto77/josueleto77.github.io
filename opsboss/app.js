@@ -452,7 +452,7 @@ const divOK = x => state.div === 'all' || x.division === state.div;
 const custLTV = id => db.invoices.filter(i => i.customerId === id && i.status !== 'void').reduce((s, i) => s + invPaid(i), 0);
 const custBal = id => db.invoices.filter(i => i.customerId === id && !['void', 'draft'].includes(i.status)).reduce((s, i) => s + invBal(i), 0);
 const allPayments = () => db.invoices.flatMap(i => (i.payments || []).map(p => ({ ...p, division: i.division, inv: i })));
-const nextNum = k => { const p = { est: 'E-', job: 'J-', inv: 'INV-' }[k], coll = { est: 'estimates', job: 'jobs', inv: 'invoices' }[k]; const max = Math.max(db.settings.counters[k] || 0, ...db[coll].map(x => parseInt(String(x.number || '').replace(/\D/g, ''), 10) || 0)); db.settings.counters[k] = max + 1; return p + (max + 1); };
+const nextNum = k => { const p = (k === 'inv' && db.settings.pay && /^[A-Za-z][A-Za-z -]{0,9}$/.test(db.settings.pay.invPrefix || '') ? db.settings.pay.invPrefix : null) || { est: 'E-', job: 'J-', inv: 'INV-' }[k], coll = { est: 'estimates', job: 'jobs', inv: 'invoices' }[k]; const max = Math.max(db.settings.counters[k] || 0, ...db[coll].map(x => parseInt(String(x.number || '').replace(/\D/g, ''), 10) || 0)); db.settings.counters[k] = max + 1; return p + (max + 1); };
 
 /* ───────────── Estado UI ───────────── */
 const state = { div: 'all', week: weekStart(new Date()), tabs: {}, filters: {} };
@@ -866,11 +866,11 @@ ROUTES.estimate = id => {
   </div>`;
 };
 function docHTML({ kind, number, date, extraMeta = '', customerId, items, notes, footer = '', bodyHTML }) {
-  const s = db.settings, c = cust(customerId);
-  return `<div class="doc"><div style="display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap"><div><div style="display:flex;align-items:center;gap:10px"><div class="logo">${esc(String(s.company || 'N').trim().charAt(0).toUpperCase())}</div><div><div style="font-weight:800;font-size:20px">${esc(s.company)}</div><div style="color:#64748b;font-size:12px">${esc(s.license)}</div></div></div><div style="color:#64748b;font-size:12.5px;margin-top:8px">${esc(s.address)}<br>${esc(s.phone)} · ${esc(s.email)}</div></div>
+  const s = db.settings, c = cust(customerId), P = s.pay || {}, I = P.issuer || {}, isn = { company: I.name || s.company, address: I.address || s.address, phone: I.phone || s.phone, email: I.email || s.email };
+  return `<div class="doc"><div style="display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap"><div><div style="display:flex;align-items:center;gap:10px"><div class="logo">${esc(String(s.company || 'N').trim().charAt(0).toUpperCase())}</div><div><div style="font-weight:800;font-size:20px">${esc(isn.company)}</div><div style="color:#64748b;font-size:12px">${esc(s.license)}${P.taxId ? ' · Tax ID ' + esc(P.taxId) : ''}</div></div></div><div style="color:#64748b;font-size:12.5px;margin-top:8px">${esc(isn.address)}<br>${esc(isn.phone)} · ${esc(isn.email)}</div></div>
   <div style="text-align:right"><div style="font-size:22px;font-weight:800;letter-spacing:.02em">${kind}</div><div style="color:#64748b">${number}</div><div style="font-size:12.5px;margin-top:6px">${date}${extraMeta}</div></div></div>
   <div style="margin:22px 0;padding:14px;background:#f8fafc;border-radius:10px"><div style="font-size:11px;text-transform:uppercase;color:#64748b;letter-spacing:.06em">Prepared for</div><div style="font-weight:700">${esc(c.name)}</div><div style="font-size:12.5px;color:#475569">${esc(c.address)}, ${esc(c.city)} ${esc(c.zip)}<br>${esc(c.phone)} · ${esc(c.email)}</div></div>
-  ${bodyHTML ?? itemsTable(items, false)}${notes ? `<div style="margin-top:16px;font-size:12.5px;color:#475569;white-space:pre-wrap"><b>Notes:</b> ${esc(notes)}</div>` : ''}${footer}<div style="margin-top:24px;font-size:11.5px;color:#94a3b8">${esc(s.terms)}</div></div>`;
+  ${bodyHTML ?? itemsTable(items, false)}${notes ? `<div style="margin-top:16px;font-size:12.5px;color:#475569;white-space:pre-wrap"><b>Notes:</b> ${esc(notes)}</div>` : ''}${footer}<div style="margin-top:24px;font-size:11.5px;color:#94a3b8">${esc(s.terms)}</div>${P.footer ? `<div style="margin-top:8px;font-size:11.5px;color:#94a3b8;text-align:center">${esc(P.footer)}</div>` : ''}</div>`;
 }
 function previewEstimate(e) {
   const blocks = e.options.map((o, i) => `<h3 style="margin:20px 0 8px">Option ${i + 1}: ${esc(o.name)} — ${money2(totalOf(o.items))} <span style="font-weight:400;color:#64748b;font-size:13px">· or ${money(monthly(totalOf(o.items), num(db.settings.apr), num(db.settings.term)))}/mo financed</span></h3>${itemsTable(o.items, false)}`).join('');
@@ -2625,7 +2625,7 @@ function alertsAll() {
   (db.appts || []).filter(a => a.status === 'booked' && a.start && ymd(a.start) <= tmr && new Date(a.start) >= new Date()).forEach(a => { const t = (db.tasks || []).find(x => x.id === a.prepTaskId); if (!t || !t.done) add({ key: 'appt:' + a.id, kind: 'Visit tomorrow', sev: 'info', title: `${a.title}`, text: `${fDay(a.start)} ${fTime(a.start)} · prep not done`, href: '#/schedule', age: 0 }); });
   calConflicts().forEach(c => add({ key: 'cal:' + c.key, kind: 'Schedule conflict', sev: 'warn', title: c.title, text: c.text, href: '#/schedule', age: 0 }));
   if (isFin()) { const ex = exceptionsOpen(); if (ex.length) add({ key: 'exc:count', kind: 'Accounting exceptions', sev: 'warn', title: `${ex.length} accounting exception${ex.length > 1 ? 's' : ''} to review`, text: [...new Set(ex.map(e => EXC_KIND[e.kind]))].join(' · '), href: '#/exceptions', age: 0 }); }
-  (db.alerts || []).filter(a => a.kind && a.kind !== 'ack' && !(a.readBy || []).includes(me()) && daysSince(a.ts) < 14).forEach(a => add({ key: 'note:' + a.id, kind: a.kind === 'lead.new' ? 'New lead' : a.kind === 'ticket.new' ? 'Service request' : 'Notice', sev: a.sev || 'info', title: a.title, text: a.text, href: a.link ? ({ lead: '#/pipeline', job: '#/job/', invoice: '#/invoice/', ticket: '#/ticket/' }[a.link.kind] || '#/') + (['job', 'invoice', 'ticket'].includes(a.link.kind) ? a.link.id : '') : '#/alerts', age: daysSince(a.ts), stored: a.id }));
+  (db.alerts || []).filter(a => a.kind && a.kind !== 'ack' && !(a.readBy || []).includes(me()) && daysSince(a.ts) < 14).forEach(a => add({ key: 'note:' + a.id, kind: a.kind === 'lead.new' ? 'New lead' : a.kind === 'ticket.new' ? 'Service request' : 'Notice', sev: a.sev || 'info', title: a.title, text: a.text, href: a.link ? ({ lead: '#/pipeline', job: '#/job/', invoice: '#/invoice/', ticket: '#/ticket/', customer: '#/customer/', contract: '#/contract/', order: '#/orders' }[a.link.kind] || '#/') + (['job', 'invoice', 'ticket', 'customer', 'contract'].includes(a.link.kind) ? a.link.id : '') : '#/alerts', age: daysSince(a.ts), stored: a.id }));
   p4Alerts(add);
   const acks = new Map((db.alerts || []).filter(a => a.kind === 'ack').map(a => [a.ackKey, a]));
   return out.map(a => { const k = acks.get(a.key); return { ...a, acked: !!(k && (!k.until || k.until > iso(new Date())) && (k.level || 1) >= (a.level || 1)) }; }).sort((a, b) => ({ bad: 0, warn: 1, info: 2 }[a.sev] - { bad: 0, warn: 1, info: 2 }[b.sev]) || b.age - a.age);
@@ -10022,7 +10022,7 @@ INPUT.oppTypes = el => {
 };
 /* ═════════════ Portal (Part 4): company header, switcher, top actions, mobile Home / Apps / Settings ═════════════ */
 { const _ral = roleAllowList; roleAllowList = function () { const a = _ral(); return a ? [...new Set([...a, 'me', 'apps'])] : a; }; }
-const APP_VERSION = '20261222b';
+const APP_VERSION = '20261224a';
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
 // Empresa activa: logo, nombre y ciudad/estado (Settings › Company).
 function coInfo() {
@@ -11324,5 +11324,563 @@ function calApptCands(wf) {
 
 /* ── Ficha del contacto: botón "Book appointment" en la pestaña Appointments ── */
 Object.assign(ACT, { ctApptNew: el => calApptModal(null, { customerId: el.dataset.id }) });
+/* ═════════════ Parte 1d: Payments (facturas, recurrentes, plantillas, documentos y contratos, órdenes, enlaces de pago,
+   transacciones, productos, cupones, tarjetas de regalo, ajustes e integraciones) ═════════════ */
+// Colecciones nuevas. Las facturas, propuestas, membresías (= suscripciones) y el price book (= productos) ya existían.
+['recurring', 'invtpls', 'contracts', 'doctpls', 'orders', 'paylinks', 'coupons', 'giftcards', 'previews'].forEach(c => { if (!COLLS.includes(c)) COLLS.push(c); });
+const PAY_ROUTES = ['recurring', 'invtpls', 'orders', 'paylinks', 'transactions', 'products', 'coupons', 'giftcards', 'paysettings', 'payinteg'];
+const DOC_ROUTES = ['contracts', 'contract'];
+PERM_MODULES.find(m => m[0] === 'invoices')[2].push(...PAY_ROUTES);
+PERM_MODULES.splice(PERM_MODULES.findIndex(m => m[0] === 'invoices') + 1, 0, ['contracts', 'Documents & contracts', DOC_ROUTES]);
+ROLE_ALLOW.sales_manager.push(...DOC_ROUTES); if (ROLE_ALLOW.sales) ROLE_ALLOW.sales.push(...DOC_ROUTES);
+['tech', 'sub', 'purchasing'].forEach(r => { ROLE_DENY_BASE[r] = [...new Set([...(ROLE_DENY_BASE[r] || []), ...PAY_ROUTES, ...DOC_ROUTES])]; });
+ROLE_DENY_BASE.sales = [...new Set([...(ROLE_DENY_BASE.sales || []), ...PAY_ROUTES])];
+permSig = '';
+Object.assign(NAV_LABEL, { invoices: 'Payments', recurring: 'Recurring invoices', invtpls: 'Invoice templates', contracts: 'Documents & contracts', contract: 'Document', orders: 'Orders', paylinks: 'Payment links', transactions: 'Transactions', products: 'Products', coupons: 'Coupons', giftcards: 'Gift cards', paysettings: 'Payment settings', payinteg: 'Payment integrations' });
+[...PAY_ROUTES, 'contracts'].forEach(r => { NAV_PARENT[r] = 'invoices'; }); NAV_PARENT.contract = 'contracts';
+Object.assign(ICONS, {
+  link: '<path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.2 1.2"/><path d="M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7.1 7.1l1.2-1.2"/>',
+  card: '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19M6 15h4"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8S10.5 3 8 4s0 4 4 4zm0 0s1.5-5 4-4 0 4-4 4z"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
+  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+});
+
+function payInit() {
+  ['recurring', 'invtpls', 'contracts', 'doctpls', 'orders', 'paylinks', 'coupons', 'giftcards', 'previews'].forEach(c => { db[c] = db[c] || []; });
+  const s = db.settings; s.pay = Object.assign({ currency: 'USD', invPrefix: 'INV-', ordPrefix: 'ORD-', docPrefix: 'DOC-', dueDays: 15, footer: '', taxName: 'Sales tax', taxId: '', lowStock: 3, gateways: {} }, s.pay || {});
+  s.pay.issuer = Object.assign({ name: '', address: '', phone: '', email: '' }, s.pay.issuer || {});
+  s.collections = s.collections || []; s.counters = s.counters || {};
+}
+const payCan = () => !cloud.on || ['owner', 'admin', 'finance', 'office', 'ops', 'ops_manager'].includes(cloud.role);
+const docCan = () => !cloud.on || ['owner', 'admin', 'finance', 'office', 'ops', 'ops_manager', 'sales_manager', 'sales'].includes(cloud.role);
+const payKey = () => { const a = new Uint8Array(15); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : a.forEach((_, i) => a[i] = Math.random() * 256); return [...a].map(x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('') + 'pay'; };
+const payUrl = (page, q) => new URL(page + '?' + q, location.href.split('#')[0]).href;
+const yesNo = [['1', 'Yes'], ['0', 'No']];
+const asBool = v => v === true || v === '1' || v === 1;
+const pbItem = id => (db.pricebook || []).find(p => p.id === id);
+const payNum = (coll, k, pre) => { const max = Math.max(num(db.settings.counters[k]), ...(db[coll] || []).map(x => parseInt(String(x.number || '').replace(/\D/g, ''), 10) || 0)); db.settings.counters[k] = max + 1; return pre + (max + 1); };
+// Líneas en texto: "Nombre | cantidad | precio" — una por línea (fácil en celular).
+const itemsToText = items => (items || []).map(i => `${i.name} | ${num(i.qty) || 1} | ${num(i.price)}`).join('\n');
+const textToItems = t => String(t || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p[0]).map(([name, q, p]) => ({ id: uid(), name, qty: num(q) || 1, price: num(String(p || '0').replace(/[$,]/g, '')), cost: 0 }));
+const ITEMS_HINT = '<p class="small muted full" style="margin:-4px 0 0">One line per item: <code>Name | quantity | price</code>, e.g. <code>Maintenance visit | 1 | 149</code></p>';
+
+// ── Sub-navegación de Payments ──
+const PAY_TABS = () => [['invoices', 'Invoices', 'receipt'], ['recurring', 'Recurring', 'repeat'], ['invtpls', 'Templates', 'file'], ['estimates', 'Estimates', 'form'], ['contracts', 'Documents & contracts', 'pen'],
+  ['orders', 'Orders', 'box'], ['plans', 'Subscriptions', 'repeat'], ['paylinks', 'Payment links', 'link'], ['transactions', 'Transactions', 'dollar'], ['products', 'Products', 'tag'],
+  ['coupons', 'Coupons', 'tag'], ['giftcards', 'Gift cards', 'gift'], ['accounting', 'Accounting sync', 'book'], ['paysettings', 'Settings', 'settings'], ['payinteg', 'Integrations', 'plug']].filter(([r]) => navOK(r));
+const payNav = active => `<nav class="ct-nav" aria-label="Payments sections">${PAY_TABS().map(([r, l, i]) => `<a href="#/${r}" class="${r === active ? 'on' : ''}" ${r === active ? 'aria-current="page"' : ''}>${ico(i)}<span>${l}</span></a>`).join('')}</nav>`;
+['invoices', 'plans'].forEach(r => { const _r = ROUTES[r]; ROUTES[r] = (...a) => { payInit(); payRecurAuto(); return payNav(r) + _r(...a); }; });
+const payTabs = (key, tabs) => { const cur = (state.tabs = state.tabs || {})[key] || tabs[0][0]; return [cur, `<div class="tabs mb">${tabs.map(([k, l]) => `<a href="javascript:void 0" class="tab ${k === cur ? 'active' : ''}" data-act="payTab" data-k="${key}" data-v="${k}">${l}</a>`).join('')}</div>`]; };
+const noRight = t => head(t, '') + '<div class="card"><div class="empty">Your role can’t open this page. Ask an admin if you need access.</div></div>';
+
+/* ─── Recurring invoices ─── */
+const EVERY = [['week', 'Every week'], ['biweek', 'Every 2 weeks'], ['month', 'Every month'], ['quarter', 'Every 3 months'], ['halfyear', 'Every 6 months'], ['year', 'Every year']];
+const REC_ST = { active: ['Active', 'ok'], paused: ['Paused', 'warn'], ended: ['Ended', ''] };
+const recurNext = (d, every) => { const t = parseLocal(d, '12:00'); if (every === 'week') t.setDate(t.getDate() + 7); else if (every === 'biweek') t.setDate(t.getDate() + 14); else t.setMonth(t.getMonth() + ({ quarter: 3, halfyear: 6, year: 12 }[every] || 1)); return ymd(t); };
+const recTotal = r => totalOf(r.items || []);
+// Crea las facturas que se deben. En la nube lo hace el servidor (opsboss_recurring_run), sin duplicados.
+let payRecurBusy = false, payRecurAt = 0;
+async function payRecurRun(force) {
+  payInit(); if (!payCan() || payRecurBusy) return 0;
+  if (!force && Date.now() - payRecurAt < 10 * 6e4) return 0;
+  payRecurBusy = true; payRecurAt = Date.now();
+  try {
+    if (cloud.on) { await sync(); const { data, error } = await cloud.sb.rpc('opsboss_recurring_run'); if (error) throw error; return num(data && data.made); }
+    const today = ymd(new Date()); let made = 0;
+    for (const r of db.recurring) {
+      for (let i = 0; i < 12 && r.status === 'active' && r.next && r.next <= today; i++) {
+        if (num(r.endAfter) > 0 && num(r.count) >= num(r.endAfter)) { r.status = 'ended'; break; }
+        if (r.endDate && r.next > r.endDate) { r.status = 'ended'; break; }
+        const inv = createInvoice({ customerId: r.customerId, division: r.division, items: JSON.parse(JSON.stringify(r.items || [])), note: r.notes });
+        Object.assign(inv, { createdAt: r.next + 'T12:00:00.000Z', due: ymd(addDays(parseLocal(r.next, '12:00'), num(r.dueDays) || 15)), recurringId: r.id, period: r.next, status: asBool(r.autoSend) ? 'sent' : 'draft' });
+        r.count = num(r.count) + 1; r.last = r.next; r.lastInvoiceId = inv.id; r.next = recurNext(r.next, r.every); made++;
+      }
+    }
+    if (made) save();
+    return made;
+  } catch (e) { toast('Recurring invoices: ' + (e.message || e)); return 0; } finally { payRecurBusy = false; }
+}
+function payRecurAuto() { if (payCan() && (db.recurring || []).some(r => r.status === 'active' && r.next && r.next <= ymd(new Date()))) setTimeout(() => payRecurRun().then(n => { if (n) { toast(`${n} recurring invoice${n === 1 ? '' : 's'} created`); render(); } }), 0); }
+ROUTES.recurring = () => {
+  payInit(); if (!payCan()) return noRight('Recurring invoices'); payRecurAuto();
+  const L = [...db.recurring].sort((a, b) => String(a.next || '9').localeCompare(String(b.next || '9'))), act = L.filter(r => r.status === 'active');
+  const mrr = act.reduce((s, r) => s + recTotal(r) * ({ week: 52 / 12, biweek: 26 / 12, month: 1, quarter: 1 / 3, halfyear: 1 / 6, year: 1 / 12 }[r.every] || 1), 0);
+  return payNav('recurring') + head('Recurring invoices', 'Invoices that create themselves on a schedule', `<button class="btn" data-act="recRun">${ico('repeat')} Run now</button><button class="btn primary" data-act="recEdit">＋ Recurring invoice</button>`) +
+  `<div class="grid g3 mb">${kpi('Active schedules', act.length)}${kpi('Monthly recurring (est.)', money(mrr))}${kpi('Due in 7 days', act.filter(r => r.next <= ymd(addDays(new Date(), 7))).length)}</div>
+  <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Customer</th><th>Repeats</th><th class="right">Amount</th><th>Next invoice</th><th>Sent</th><th>Status</th><th></th></tr></thead><tbody>
+  ${L.map(r => `<tr><td class="b">${esc(r.name || 'Recurring invoice')}</td><td>${custLink(r.customerId)}</td><td>${esc((EVERY.find(e => e[0] === r.every) || EVERY[2])[1])}</td><td class="right">${money2(recTotal(r))}</td>
+    <td>${r.status === 'active' ? fDate(parseLocal(r.next)) : '—'}</td><td>${num(r.count)}${num(r.endAfter) ? ' / ' + num(r.endAfter) : ''}${r.lastInvoiceId ? ` · <a href="#/invoice/${r.lastInvoiceId}">last</a>` : ''}</td><td>${pill(REC_ST, r.status)}</td>
+    <td class="right"><button class="btn sm" data-act="recEdit" data-id="${r.id}">Edit</button>${r.status !== 'ended' ? `<button class="btn sm" data-act="recToggle" data-id="${r.id}">${r.status === 'active' ? 'Pause' : 'Resume'}</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No recurring invoices yet. Create one for maintenance plans, rentals or monthly service.</div></td></tr>'}
+  </tbody></table></div></div>`;
+};
+function recModal(r) {
+  payInit(); const isNew = !r;
+  r = r || { name: '', customerId: (db.customers[0] || {}).id, every: 'month', next: ymd(new Date()), items: [], dueDays: db.settings.pay.dueDays, endAfter: 0, endDate: '', autoSend: false, status: 'active', division: state.div !== 'all' ? state.div : 'hvac' };
+  form({ title: isNew ? 'New recurring invoice' : 'Edit recurring invoice', wide: true, fields: [
+    { k: 'name', label: 'Name', value: r.name, required: true, ph: 'Monthly maintenance' }, { k: 'customerId', label: 'Customer', type: 'select', options: custOptions(), value: r.customerId },
+    { k: 'every', label: 'Repeats', type: 'select', options: EVERY, value: r.every }, { k: 'next', label: isNew ? 'First invoice on' : 'Next invoice on', type: 'date', value: r.next },
+    { k: 'tpl', label: 'Fill lines from a template', type: 'select', options: [['', '—'], ...db.invtpls.map(t => [t.id, t.name])], value: '' }, { k: 'division', label: 'Division', type: 'select', options: divOptions(), value: r.division },
+    { k: 'items', label: 'Line items', type: 'textarea', value: itemsToText(r.items), full: true }, { type: 'html', html: ITEMS_HINT },
+    { k: 'dueDays', label: 'Due (days after issue)', type: 'number', value: r.dueDays }, { k: 'autoSend', label: 'Mark as sent automatically', type: 'select', options: yesNo, value: asBool(r.autoSend) ? '1' : '0' },
+    { k: 'endAfter', label: 'End after (invoices, 0 = never)', type: 'number', value: r.endAfter }, { k: 'endDate', label: 'Or end on', type: 'date', value: r.endDate || '' },
+    { k: 'notes', label: 'Notes on each invoice', type: 'textarea', value: r.notes || '', full: true }],
+    extraFoot: isNew ? '' : '<button class="btn danger" id="recDel" style="margin-right:auto">Delete</button>',
+    onSave(v) {
+      const tpl = db.invtpls.find(t => t.id === v.tpl), items = tpl ? JSON.parse(JSON.stringify(tpl.items)) : textToItems(v.items);
+      if (!items.length) { toast('Add at least one line item'); return false; }
+      if (!v.next) { toast('Pick the date of the first invoice'); return false; }
+      const o = { name: v.name, customerId: v.customerId, every: v.every, next: v.next, division: v.division, items, dueDays: num(v.dueDays) || 15, autoSend: v.autoSend === '1', endAfter: Math.max(0, Math.round(num(v.endAfter))), endDate: v.endDate, notes: v.notes };
+      if (isNew) { db.recurring.unshift({ id: uid(), ...o, status: 'active', count: 0, createdAt: iso(new Date()) }); log(`Recurring invoice “${o.name}” created for ${cust(o.customerId).name}`); }
+      else Object.assign(r, o, r.status === 'ended' && (!o.endAfter || num(r.count) < o.endAfter) ? { status: 'active' } : {});
+      setTimeout(() => payRecurRun(true).then(n => { if (n) { toast(`${n} invoice${n === 1 ? '' : 's'} created`); render(); } }), 50);
+    } });
+  if (!isNew) $('#recDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this recurring schedule? Invoices already created stay.', () => { db.recurring = db.recurring.filter(x => x.id !== r.id); }); };
+}
+
+/* ─── Invoice templates ─── */
+ROUTES.invtpls = () => {
+  payInit(); if (!payCan()) return noRight('Invoice templates');
+  return payNav('invtpls') + head('Invoice templates', 'Reusable line items, notes and terms', `<button class="btn primary" data-act="tplEdit">＋ Template</button>`) +
+  `<div class="grid g3">${db.invtpls.map(t => `<div class="card"><div class="card-b"><div class="b">${esc(t.name)}</div><div class="small muted mb">${(t.items || []).length} line${(t.items || []).length === 1 ? '' : 's'} · ${money2(totalOf(t.items || []))} · due in ${num(t.dueDays) || 15} days</div>
+    <div class="small">${(t.items || []).slice(0, 4).map(i => esc(i.name)).join('<br>')}</div>
+    <div class="row mt"><button class="btn sm primary" data-act="tplUse" data-id="${t.id}">Use</button><button class="btn sm" data-act="tplEdit" data-id="${t.id}">Edit</button></div></div></div>`).join('') || '<div class="card"><div class="empty">No templates yet. Save one from any invoice (“Save as template”) or create it here.</div></div>'}</div>`;
+};
+function tplModal(t, fromItems) {
+  payInit(); const isNew = !t; t = t || { name: '', items: fromItems || [], dueDays: db.settings.pay.dueDays, notes: '' };
+  form({ title: isNew ? 'New invoice template' : 'Edit template', wide: true, fields: [{ k: 'name', label: 'Template name', value: t.name, required: true, full: true },
+    { k: 'items', label: 'Line items', type: 'textarea', value: itemsToText(t.items), full: true }, { type: 'html', html: ITEMS_HINT },
+    { k: 'dueDays', label: 'Due (days)', type: 'number', value: t.dueDays }, { k: 'notes', label: 'Notes / terms', type: 'textarea', value: t.notes || '', full: true }],
+    extraFoot: isNew ? '' : '<button class="btn danger" id="tplDel" style="margin-right:auto">Delete</button>',
+    onSave(v) { const items = fromItems && isNew && v.items === itemsToText(fromItems) ? JSON.parse(JSON.stringify(fromItems)) : textToItems(v.items); if (!items.length) { toast('Add at least one line item'); return false; }
+      const o = { name: v.name, items, dueDays: num(v.dueDays) || 15, notes: v.notes };
+      if (isNew) db.invtpls.unshift({ id: uid(), ...o, createdAt: iso(new Date()) }); else Object.assign(t, o); toast('Template saved'); } });
+  if (!isNew) $('#tplDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this template?', () => { db.invtpls = db.invtpls.filter(x => x.id !== t.id); }); };
+}
+// Botones extra en la factura: guardar como plantilla, cupón, tarjeta de regalo.
+{ const _inv = ROUTES.invoice; ROUTES.invoice = id => {
+  const html = _inv(id), i = db.invoices.find(x => x.id === id); if (!i || !payCan()) return html; payInit();
+  const st = invStatus(i), extra = `<div class="row mb pay-invx"><button class="btn sm" data-act="tplFromInv" data-id="${i.id}">${ico('file')} Save as template</button>${!i.payments.length && st !== 'void' ? `<button class="btn sm" data-act="invCoupon" data-id="${i.id}">${ico('tag')} Apply coupon</button>` : ''}${invBal(i) > 0.009 && st !== 'void' && st !== 'draft' ? `<button class="btn sm" data-act="invGift" data-id="${i.id}">${ico('gift')} Redeem gift card</button>` : ''}${i.orderId ? `<a class="btn sm" href="#/orders">${ico('box')} Order</a>` : ''}</div>`;
+  const k = html.indexOf('<div id="portalInfo"'); return k > 0 ? html.slice(0, k) + extra + html.slice(k) : html + extra;
+}; }
+
+/* ─── Documents & contracts ─── */
+const DOC_ST = { draft: ['Draft', ''], sent: ['Sent', 'info'], viewed: ['Viewed', 'warn'], signed: ['Signed', 'ok'], declined: ['Declined', 'bad'], void: ['Void', ''] };
+const DOC_VARS = [['customer', 'Customer name'], ['first_name', 'First name'], ['address', 'Customer address'], ['phone', 'Customer phone'], ['email', 'Customer email'], ['company', 'Your company'], ['company_phone', 'Company phone'], ['date', 'Today’s date'], ['job', 'Project title'], ['amount', 'Project amount']];
+function docFill(body, c, job) {
+  const s = db.settings, v = { customer: c.name || '', first_name: String(c.name || '').split(' ')[0], address: [c.address, c.city, c.zip].filter(Boolean).join(', '), phone: c.phone || '', email: c.email || '', company: s.company || '', company_phone: s.phone || '', date: fDate(new Date()), job: job ? job.title || '' : '__________', amount: job ? money2(totalOf(job.items || [])) : '__________' };
+  return String(body || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => v[k] ?? m);
+}
+function docRender(t) {
+  const inl = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  return String(t || '').split(/\n{2,}/).map(b => { const L = b.split('\n');
+    if (L.every(l => /^\s*[-•] /.test(l))) return '<ul>' + L.map(l => `<li>${inl(l.replace(/^\s*[-•] /, ''))}</li>`).join('') + '</ul>';
+    if (/^## /.test(b)) return `<h3>${inl(b.slice(3))}</h3>`; if (/^# /.test(b)) return `<h2>${inl(b.slice(2))}</h2>`;
+    return `<p>${L.map(inl).join('<br>')}</p>`; }).join('');
+}
+const DOC_STARTERS = [
+  ['Service agreement', '# Service agreement\n\nThis agreement is between **{{company}}** and **{{customer}}** ({{address}}), dated {{date}}.\n\n## Work\n\n{{company}} will perform the work described in the estimate for {{job}}.\n\n## Payment\n\n- Total: {{amount}}\n- Payment is due as stated on each invoice.\n\n## Warranty\n\nWorkmanship is warranted as described in our warranty terms.\n\n## Signatures\n\nBy signing below, {{customer}} accepts these terms.'],
+  ['Change order', '# Change order\n\nProject: **{{job}}** for {{customer}}\nDate: {{date}}\n\n## Change\n\nDescribe the change here.\n\n## Price change\n\nNew amount: \n\nBy signing, {{customer}} approves this change.'],
+  ['Photo & marketing release', '# Photo release\n\nI, {{customer}}, allow {{company}} to take and use photos of the work at {{address}} for marketing. No personal information will be shared.'],
+];
+const docVisible = () => db.contracts.filter(d => !cloud.on || cloud.role !== 'sales' || d.ownerId === cloud.techId);
+ROUTES.contracts = () => {
+  payInit(); if (!docCan()) return noRight('Documents & contracts');
+  const [tab, tabs] = payTabs('docs', [['docs', 'All documents & contracts'], ['tpls', 'Templates']]);
+  const nav = navOK('invoices') ? payNav('contracts') : '';
+  if (tab === 'tpls') return nav + head('Documents & contracts', 'Agreements your customers sign online', `${!db.doctpls.length ? '<button class="btn" data-act="docStarters">Add starter templates</button>' : ''}<button class="btn primary" data-act="dtplEdit">＋ Template</button>`) + tabs +
+    `<div class="grid g3">${db.doctpls.map(t => `<div class="card"><div class="card-b"><div class="b">${esc(t.name)}</div><div class="small muted mb">${esc(String(t.body || '').replace(/[#*]/g, '').slice(0, 140))}…</div><div class="row"><button class="btn sm primary" data-act="docNew" data-tpl="${t.id}">Use</button><button class="btn sm" data-act="dtplEdit" data-id="${t.id}">Edit</button></div></div></div>`).join('') || '<div class="card"><div class="empty">No templates yet.</div></div>'}</div>`;
+  const f = state.filters.docSt || 'all', all = docVisible(), list = all.filter(d => f === 'all' || d.status === f).sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
+  return nav + head('Documents & contracts', 'Agreements your customers sign online', `<button class="btn primary" data-act="docNew">＋ New document</button>`) + tabs +
+  `<div class="grid g4 mb">${kpi('Waiting for signature', all.filter(d => ['sent', 'viewed'].includes(d.status)).length)}${kpi('Viewed, not signed', all.filter(d => d.status === 'viewed').length)}${kpi('Signed (30 days)', all.filter(d => d.status === 'signed' && Date.now() - new Date(d.signedAt) < 30 * DAY).length)}${kpi('Drafts', all.filter(d => d.status === 'draft').length)}</div>
+  <div class="card"><div class="toolbar">${[['all', 'All'], ...Object.entries(DOC_ST).map(([k, v]) => [k, v[0]])].map(([k, v]) => `<button class="btn sm ${f === k ? 'primary' : ''}" data-act="filt" data-f="docSt" data-v="${k}">${v}</button>`).join('')}</div>
+  <div class="table-wrap"><table><thead><tr><th>#</th><th>Title</th><th>Customer</th><th>Status</th><th>Updated</th></tr></thead><tbody>
+  ${list.map(d => `<tr class="click" data-go="#/contract/${d.id}"><td class="b">${esc(d.number || '')}</td><td>${esc(d.title)}</td><td>${d.customerId ? custLink(d.customerId) : '—'}</td><td>${pill(DOC_ST, d.status)}</td><td>${fDate(d.signedAt || d.viewedAt || d.sentAt || d.createdAt)}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">No documents yet.</div></td></tr>'}
+  </tbody></table></div></div>`;
+};
+ROUTES.contract = id => {
+  payInit(); const d = docVisible().find(x => x.id === id); if (!d) return '<div class="empty">Document not found</div>';
+  const open = ['sent', 'viewed'].includes(d.status);
+  return `<div class="small muted mb"><a href="#/contracts">Documents & contracts</a> / ${esc(d.number || '')}</div>` + head(esc(d.title), `${d.customerId ? custLink(d.customerId) : 'No customer'} · ${pill(DOC_ST, d.status)}${d.expires ? ' · Sign by ' + fDate(parseLocal(d.expires)) : ''}`,
+    `${d.status === 'draft' ? `<button class="btn" data-act="docEdit" data-id="${d.id}">${ico('edit')} Edit</button><button class="btn primary" data-act="docSend" data-id="${d.id}">${ico('pen')} Send for signature</button>` : ''}${open ? `<button class="btn primary" data-act="docSend" data-id="${d.id}">${ico('link')} Signing link</button>` : ''}<button class="btn" data-act="docPrint" data-id="${d.id}">⎙ Print / PDF</button>${['draft', 'sent', 'viewed'].includes(d.status) ? `<button class="btn danger" data-act="docVoid" data-id="${d.id}">Void</button>` : ''}`) +
+  `<div class="grid g-2-1"><div class="card"><div class="card-b doc-body">${docRender(d.body)}${d.status === 'signed' ? `<p class="mt small muted">Signed electronically by <b>${esc(d.signedBy)}</b> on ${fDate(d.signedAt)}${d.signedIp ? ' · IP ' + esc(d.signedIp) : ''}.</p>` : ''}</div></div>
+  <div><div class="card"><div class="card-h"><h3>History</h3></div><div class="card-b small">${[['createdAt', 'Created'], ['sentAt', 'Sent'], ['viewedAt', 'Viewed by customer'], ['signedAt', 'Signed'], ['declinedAt', 'Declined'], ['voidAt', 'Voided']].filter(([k]) => d[k]).map(([k, l]) => `<div class="list-item"><div style="flex:1"><b>${l}</b><div class="muted">${fDate(d[k])}</div></div></div>`).join('')}
+    ${d.declineReason ? `<p class="mt"><b>Reason:</b> ${esc(d.declineReason)}</p>` : ''}${d.status === 'signed' && cloud.on ? `<button class="btn sm mt" data-act="docSig" data-id="${d.id}">View signature</button>` : ''}</div></div></div></div>`;
+};
+function docModal(d, tplId) {
+  payInit(); const isNew = !d, t = db.doctpls.find(x => x.id === tplId);
+  d = d || { title: t ? t.name : '', customerId: (db.customers[0] || {}).id, body: t ? t.body : '', expires: '', jobId: '' };
+  const jobs = db.jobs.filter(j => !d.customerId || j.customerId === d.customerId);
+  form({ title: isNew ? 'New document' : 'Edit document', wide: true, fields: [{ k: 'title', label: 'Title', value: d.title, required: true }, { k: 'customerId', label: 'Customer', type: 'select', options: custOptions(), value: d.customerId },
+    { k: 'jobId', label: 'Project (optional)', type: 'select', options: [['', '—'], ...jobs.map(j => [j.id, `${j.number || ''} ${j.title || ''}`])], value: d.jobId || '' }, { k: 'expires', label: 'Sign by (optional)', type: 'date', value: d.expires || '' },
+    { k: 'body', label: 'Document text', type: 'textarea', value: d.body, full: true },
+    { type: 'html', html: `<p class="small muted full" style="margin:-4px 0 0">Formatting: <code># Heading</code>, <code>## Subheading</code>, <code>- bullet</code>, <code>**bold**</code>. Fields filled in when you save: ${DOC_VARS.map(([k, l]) => `<code title="${l}">{{${k}}}</code>`).join(' ')}</p>` }],
+    onSave(v) {
+      if (!v.body) { toast('Write the document text'); return false; }
+      const c = cust(v.customerId), job = db.jobs.find(j => j.id === v.jobId), o = { title: v.title, customerId: v.customerId, jobId: v.jobId, expires: v.expires, body: docFill(v.body, c, job), updatedAt: iso(new Date()) };
+      if (isNew) { const nd = { id: uid(), number: payNum('contracts', 'doc', db.settings.pay.docPrefix || 'DOC-'), status: 'draft', tplId: tplId || '', ownerId: cloud.techId || '', createdAt: iso(new Date()), ...o }; db.contracts.unshift(nd); log(`Document ${nd.number} “${nd.title}” created for ${c.name}`); setTimeout(() => { location.hash = '#/contract/' + nd.id; }, 0); }
+      else Object.assign(d, o);
+    } });
+}
+function dtplModal(t) {
+  payInit(); const isNew = !t; t = t || { name: '', body: '' };
+  form({ title: isNew ? 'New document template' : 'Edit template', wide: true, fields: [{ k: 'name', label: 'Name', value: t.name, required: true, full: true }, { k: 'body', label: 'Text', type: 'textarea', value: t.body, full: true },
+    { type: 'html', html: `<p class="small muted full" style="margin:-4px 0 0">Fields: ${DOC_VARS.map(([k, l]) => `<code title="${l}">{{${k}}}</code>`).join(' ')}</p>` }],
+    extraFoot: isNew ? '' : '<button class="btn danger" id="dtDel" style="margin-right:auto">Delete</button>',
+    onSave(v) { if (isNew) db.doctpls.unshift({ id: uid(), name: v.name, body: v.body, createdAt: iso(new Date()) }); else Object.assign(t, { name: v.name, body: v.body }); } });
+  if (!isNew) $('#dtDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this template?', () => { db.doctpls = db.doctpls.filter(x => x.id !== t.id); }); };
+}
+async function docSend(d) {
+  const c = cust(d.customerId), first = String(c.name || '').split(' ')[0], co = db.settings.company || '';
+  if (!cloud.on) { if (d.status === 'draft') { d.status = 'sent'; d.sentAt = iso(new Date()); save(); render(); } toast('Demo mode: sign in to get a real signing link'); return; }
+  await sync();
+  const { data: token, error } = await cloud.sb.rpc('opsboss_doc_link', { p_id: d.id });
+  if (error) { toast('Could not create the link: ' + error.message); return; }
+  if (d.status === 'draft') { d.status = 'sent'; d.sentAt = iso(new Date()); log(`Document ${d.number} sent to ${c.name}`); save(); render(); }
+  const url = payUrl('sign.html', 't=' + token), sms = `Hi ${first}, please review and sign “${d.title}” from ${co}: ${url}`;
+  modal({ title: 'Signing link', body: `<p class="muted">The customer doesn’t need an account. The link is private and expires in 90 days; you’ll see here when they open and sign it.</p><input class="inp" readonly value="${esc(url)}" onclick="this.select()">
+    <div class="row mt"><button class="btn" data-act="portalCopy" data-url="${esc(url)}">Copy link</button>${c.phone ? `<a class="btn" href="sms:${esc(c.phone)}?&body=${encodeURIComponent(sms)}">${ico('sms')} Text</a>` : ''}${c.email ? `<a class="btn" href="mailto:${esc(c.email)}?subject=${encodeURIComponent(`${d.title} — ${co}`)}&body=${encodeURIComponent(`Hi ${c.name},\n\nPlease review and sign “${d.title}” here:\n\n${url}\n\nThank you,\n${co}`)}">${ico('mail')} Email</a>` : ''}<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open</a></div>`, foot: '<button class="btn" data-dismiss>Close</button>' });
+}
+function docPrint(d) {
+  const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups to print'); return; }
+  w.document.write(`<!doctype html><title>${esc(d.title)}</title><style>body{font:15px/1.6 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1e293b}h2{font-size:20px}h3{font-size:16px}</style><p style="color:#64748b">${esc(db.settings.company || '')} · ${esc(d.number || '')}</p>${docRender(d.body)}${d.status === 'signed' ? `<p><i>Signed electronically by ${esc(d.signedBy)} on ${esc(fDate(d.signedAt))}.</i></p>` : ''}<script>print()<\/script>`);
+  w.document.close();
+}
+
+/* ─── Orders & abandoned checkouts ─── */
+const ORD_ST = { open: ['Awaiting payment', 'info'], partial: ['Partially paid', 'warn'], paid: ['Paid', 'ok'], fulfilled: ['Fulfilled', 'ok'], abandoned: ['Abandoned', 'warn'], cancelled: ['Cancelled', ''] };
+function orderStatus(o) {
+  if (o.status === 'cancelled') return 'cancelled';
+  const i = db.invoices.find(x => x.id === o.invoiceId), st = i ? invStatus(i) : 'sent';
+  if (st === 'void') return 'cancelled';
+  if (st === 'paid') return o.fulfillment === 'fulfilled' ? 'fulfilled' : 'paid';
+  if (st === 'partial') return 'partial';
+  return o.source === 'paylink' && Date.now() - new Date(o.createdAt) > 36e5 ? 'abandoned' : 'open';
+}
+const orderTotal = o => { const i = db.invoices.find(x => x.id === o.invoiceId); return i ? invTotal(i) : totalOf(o.items || []); };
+ROUTES.orders = () => {
+  payInit(); if (!payCan()) return noRight('Orders');
+  const [tab, tabs] = payTabs('orders', [['all', 'Orders'], ['abandoned', 'Abandoned checkouts']]);
+  const all = [...db.orders].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), aband = all.filter(o => orderStatus(o) === 'abandoned');
+  const list = tab === 'abandoned' ? aband : all.filter(o => orderStatus(o) !== 'abandoned');
+  const paid30 = all.filter(o => ['paid', 'fulfilled'].includes(orderStatus(o)) && Date.now() - new Date(o.createdAt) < 30 * DAY);
+  return payNav('orders') + head('Orders', 'Purchases from payment links and orders you enter', `<button class="btn primary" data-act="ordNew">＋ Order</button>`) + tabs +
+  `<div class="grid g4 mb">${kpi('Orders (30 days)', paid30.length, money(sumBy(paid30, orderTotal)) + ' paid')}${kpi('To fulfill', all.filter(o => orderStatus(o) === 'paid').length)}${kpi('Awaiting payment', all.filter(o => ['open', 'partial'].includes(orderStatus(o))).length)}${kpi('Abandoned checkouts', aband.length, money(sumBy(aband, orderTotal)) + ' left behind')}</div>
+  <div class="card"><div class="table-wrap"><table><thead><tr><th>#</th><th>Customer</th><th>Items</th><th>Source</th><th>Date</th><th class="right">Total</th><th>Status</th><th></th></tr></thead><tbody>
+  ${list.map(o => { const st = orderStatus(o); return `<tr><td class="b">${esc(o.number)}</td><td>${o.customerId ? custLink(o.customerId) : esc((o.buyer || {}).name || '')}${tab === 'abandoned' && o.buyer ? `<div class="small muted">${esc([o.buyer.email, o.buyer.phone].filter(Boolean).join(' · '))}</div>` : ''}</td>
+    <td class="small">${(o.items || []).filter(i => num(i.price) >= 0).map(i => `${esc(i.name)} × ${num(i.qty)}`).join('<br>')}${o.coupon ? `<div class="muted">Coupon ${esc(o.coupon)}</div>` : ''}</td><td>${o.source === 'paylink' ? 'Payment link' : 'Manual'}</td><td>${fDate(o.createdAt)}</td><td class="right">${money2(orderTotal(o))}</td><td>${pill(ORD_ST, st)}</td>
+    <td class="right">${o.invoiceId ? `<a class="btn sm" href="#/invoice/${o.invoiceId}">Invoice</a>` : ''}${st === 'paid' ? `<button class="btn sm primary" data-act="ordFulfill" data-id="${o.id}">Fulfill</button>` : ''}${['open', 'abandoned', 'partial'].includes(st) && o.invoiceId ? `<button class="btn sm" data-act="portalLink" data-kind="invoice" data-id="${o.invoiceId}">Send link</button>` : ''}${['open', 'abandoned'].includes(st) ? `<button class="btn sm danger" data-act="ordCancel" data-id="${o.id}">Cancel</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="8"><div class="empty">${tab === 'abandoned' ? 'No abandoned checkouts. A checkout counts as abandoned when it isn’t paid within an hour.' : 'No orders yet. Share a payment link or add an order.'}</div></td></tr>`}
+  </tbody></table></div></div>`;
+};
+function ordModal() {
+  payInit(); const prods = db.pricebook.filter(p => num(p.price) > 0);
+  form({ title: 'New order', wide: true, fields: [{ k: 'customerId', label: 'Customer', type: 'select', options: custOptions(), value: (db.customers[0] || {}).id },
+    { k: 'p1', label: 'Product', type: 'select', options: [['', '—'], ...prods.map(p => [p.id, `${p.name} — ${money2(num(p.price))}`])], value: '' }, { k: 'q1', label: 'Quantity', type: 'number', value: 1 },
+    { k: 'items', label: 'Or line items', type: 'textarea', value: '', full: true }, { type: 'html', html: ITEMS_HINT }],
+    onSave(v) {
+      const p = pbItem(v.p1), items = [...(p ? [{ id: uid(), name: p.name, qty: Math.max(1, num(v.q1) || 1), price: num(p.price), cost: num(p.cost), pbId: p.id }] : []), ...textToItems(v.items)];
+      if (!items.length) { toast('Pick a product or add line items'); return false; }
+      const inv = createInvoice({ customerId: v.customerId, division: (p && p.division) || (state.div !== 'all' ? state.div : 'hvac'), items }); inv.status = 'sent';
+      const o = { id: uid(), number: payNum('orders', 'ord', db.settings.pay.ordPrefix || 'ORD-'), source: 'manual', customerId: v.customerId, invoiceId: inv.id, items: items.map(({ cost, ...x }) => x), subtotal: subtotal(items), discount: 0, status: 'open', fulfillment: 'unfulfilled', createdAt: iso(new Date()) };
+      inv.orderId = o.id; db.orders.unshift(o); log(`Order ${o.number} created for ${cust(v.customerId).name}`); toast(`Order ${o.number} created`);
+    } });
+}
+function ordFulfill(o) {
+  o.fulfillment = 'fulfilled'; o.fulfilledAt = iso(new Date());
+  (o.items || []).forEach(i => { const p = pbItem(i.pbId); if (p && p.trackStock) { p.stock = num(p.stock) - num(i.qty); (p.stockLog = p.stockLog || []).unshift({ ts: iso(new Date()), qty: -num(i.qty), note: `Order ${o.number}` }); p.stockLog = p.stockLog.slice(0, 50); } });
+  log(`Order ${o.number} fulfilled`); save(); render(); toast('Order fulfilled');
+}
+
+/* ─── Payment links ─── */
+ROUTES.paylinks = () => {
+  payInit(); if (!payCan()) return noRight('Payment links');
+  const L = db.paylinks, st = id => { const os = db.orders.filter(o => o.paylinkId === id); return [os.length, os.filter(o => ['paid', 'fulfilled'].includes(orderStatus(o))).reduce((s, o) => s + orderTotal(o), 0)]; };
+  return payNav('paylinks') + head('Payment links', 'Share a link — customers pay without an invoice. Each purchase creates an order, an invoice and a contact.', `<button class="btn primary" data-act="plEdit">＋ Payment link</button>`) +
+  `${!db.settings.paymentsEnabled ? `<div class="warn-box mb">Online card payments are off, so customers will see your payment instructions after ordering. <a href="#/payinteg">Connect Stripe</a></div>` : ''}
+  <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th class="right">Price</th><th>Options</th><th class="right">Orders</th><th class="right">Collected</th><th>Status</th><th></th></tr></thead><tbody>
+  ${L.map(l => { const [n, c] = st(l.id), p = pbItem(l.productId), price = l.mode === 'product' ? num((p || {}).price) : num(l.amount); return `<tr><td class="b">${esc(l.title || (p || {}).name || 'Payment link')}<div class="small muted">${l.mode === 'product' ? 'Product: ' + esc((p || {}).name || 'deleted') : 'Fixed amount'}</div></td><td class="right">${money2(price)}</td>
+    <td class="small">${[asBool(l.allowQty) && `Quantity up to ${num(l.maxQty) || 10}`, asBool(l.allowCoupon) && 'Coupons', l.tax === false || l.tax === '0' ? 'Tax included' : 'Plus tax'].filter(Boolean).join(' · ')}</td><td class="right">${n}</td><td class="right">${money(c)}</td><td>${l.active === false ? '<span class="pill">Off</span>' : '<span class="pill ok">Active</span>'}</td>
+    <td class="right"><button class="btn sm" data-act="portalCopy" data-url="${esc(payUrl('pay.html', 'k=' + l.pub))}">Copy link</button><a class="btn sm" href="${esc(payUrl('pay.html', 'k=' + l.pub))}" target="_blank" rel="noopener">Open</a><button class="btn sm" data-act="plEdit" data-id="${l.id}">Edit</button></td></tr>`; }).join('') || '<tr><td colspan="7"><div class="empty">No payment links yet. Create one for deposits, tune-ups or any product.</div></td></tr>'}
+  </tbody></table></div></div>`;
+};
+function plModal(l) {
+  payInit(); const isNew = !l;
+  l = l || { title: '', desc: '', mode: 'amount', amount: 0, productId: '', allowQty: false, maxQty: 10, allowCoupon: false, tax: true, active: true, division: state.div !== 'all' ? state.div : '' };
+  form({ title: isNew ? 'New payment link' : 'Edit payment link', wide: true, fields: [{ k: 'title', label: 'Name customers see', value: l.title, ph: 'e.g. Heat pump deposit' }, { k: 'mode', label: 'Charge', type: 'select', options: [['amount', 'A fixed amount'], ['product', 'A product from the price book']], value: l.mode },
+    { k: 'amount', label: 'Amount ($)', type: 'number', step: '0.01', value: l.amount }, { k: 'productId', label: 'Product', type: 'select', options: [['', '—'], ...db.pricebook.filter(p => num(p.price) > 0).map(p => [p.id, `${p.name} — ${money2(num(p.price))}`])], value: l.productId },
+    { k: 'desc', label: 'Description', type: 'textarea', value: l.desc, full: true },
+    { k: 'allowQty', label: 'Let customers choose quantity', type: 'select', options: yesNo, value: asBool(l.allowQty) ? '1' : '0' }, { k: 'maxQty', label: 'Maximum quantity', type: 'number', value: l.maxQty },
+    { k: 'allowCoupon', label: 'Accept coupon codes', type: 'select', options: yesNo, value: asBool(l.allowCoupon) ? '1' : '0' }, { k: 'tax', label: 'Sales tax', type: 'select', options: [['1', 'Add sales tax'], ['0', 'Price already includes tax']], value: l.tax === false || l.tax === '0' ? '0' : '1' },
+    { k: 'division', label: 'Division', type: 'select', options: [['', 'From the product'], ...divOptions()], value: l.division || '' }, { k: 'active', label: 'Status', type: 'select', options: [['1', 'Active'], ['0', 'Off']], value: l.active === false ? '0' : '1' }],
+    extraFoot: isNew ? '' : '<button class="btn danger" id="plDel" style="margin-right:auto">Delete</button>',
+    onSave(v) {
+      if (v.mode === 'amount' && !(num(v.amount) >= 0.5)) { toast('Enter an amount of at least $0.50'); return false; }
+      if (v.mode === 'product' && !pbItem(v.productId)) { toast('Pick a product'); return false; }
+      if (!v.title && v.mode === 'amount') { toast('Give the link a name'); return false; }
+      const o = { title: v.title, desc: v.desc, mode: v.mode, amount: num(v.amount), productId: v.mode === 'product' ? v.productId : '', allowQty: v.allowQty === '1', maxQty: Math.min(999, Math.max(1, Math.round(num(v.maxQty) || 10))), allowCoupon: v.allowCoupon === '1', tax: v.tax === '1', division: v.division, active: v.active === '1' };
+      if (isNew) db.paylinks.unshift({ id: uid(), pub: payKey(), createdAt: iso(new Date()), ...o }); else Object.assign(l, o); toast('Payment link saved');
+    } });
+  if (!isNew) $('#plDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this payment link? The link stops working; past orders stay.', () => { db.paylinks = db.paylinks.filter(x => x.id !== l.id); }); };
+}
+
+/* ─── Transactions ─── */
+ROUTES.transactions = () => {
+  payInit(); if (!payCan()) return noRight('Transactions');
+  const F = state.payTx = state.payTx || { range: '30', method: '', q: '' };
+  const from = F.range === 'all' ? 0 : Date.now() - num(F.range) * DAY, q = F.q.toLowerCase();
+  const all = allPayments().filter(divOK).sort((a, b) => new Date(b.date) - new Date(a.date));
+  const L = all.filter(p => new Date(p.date).getTime() >= from && (!F.method || p.method === F.method) && (!q || `${p.inv.number} ${cust(p.inv.customerId).name} ${p.ref || ''}`.toLowerCase().includes(q)));
+  const gross = sumBy(L.filter(p => num(p.amount) > 0), p => num(p.amount)), refunds = -sumBy(L.filter(p => num(p.amount) < 0), p => num(p.amount)), fees = sumBy(L, p => num(p.fee));
+  const methods = [...new Set(all.map(p => p.method).filter(Boolean))];
+  return payNav('transactions') + head('Transactions', 'Every payment and refund across invoices, orders and payment links', `<button class="btn" data-act="txCsv">⇩ CSV</button>`) +
+  `<div class="grid g4 mb">${kpi('Collected', money2(gross), L.filter(p => num(p.amount) > 0).length + ' payments')}${kpi('Refunds', money2(refunds))}${kpi('Processing fees', money2(fees))}${kpi('Net', money2(gross - refunds - fees))}</div>
+  <div class="card"><div class="toolbar"><select class="inp sm" style="width:auto" data-act-input="txF" data-k="range">${[['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['365', 'Last 12 months'], ['all', 'All time']].map(([k, l]) => `<option value="${k}" ${F.range === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select class="inp sm" style="width:auto" data-act-input="txF" data-k="method"><option value="">All methods</option>${methods.map(m => `<option ${F.method === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
+    <input class="inp sm" style="max-width:240px" type="search" placeholder="Search invoice, customer, reference" value="${esc(F.q)}" data-act-input="txF" data-k="q"></div>
+  <div class="table-wrap"><table><thead><tr><th>Date</th><th>Customer</th><th>Invoice</th><th>Method</th><th>Reference</th><th class="right">Amount</th><th class="right">Fee</th><th></th></tr></thead><tbody>
+  ${L.map(p => `<tr><td>${fDate(p.date)}</td><td>${custLink(p.inv.customerId)}</td><td><a href="#/invoice/${p.inv.id}">${esc(p.inv.number)}</a></td><td>${esc(p.method || '')}${p.online ? ' <span class="pill info">online</span>' : ''}</td><td class="small muted">${esc(p.ref || '')}</td>
+    <td class="right b ${num(p.amount) < 0 ? 'down' : ''}">${money2(num(p.amount))}</td><td class="right">${num(p.fee) ? money2(num(p.fee)) : '—'}</td><td class="right">${num(p.amount) > 0 && !p.refunded ? `<button class="btn sm" data-act="txRefund" data-inv="${p.inv.id}" data-id="${p.id}">Refund</button>` : p.refunded ? '<span class="small muted">Refunded</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No transactions in this period.</div></td></tr>'}
+  </tbody></table></div></div>`;
+};
+function txRefund(inv, p) {
+  form({ title: `Refund — ${inv.number}`, fields: [{ k: 'amount', label: 'Amount ($)', type: 'number', step: '0.01', value: num(p.amount).toFixed(2), required: true }, { k: 'note', label: 'Reason', value: '' }],
+    saveLabel: 'Record refund',
+    onSave(v) { const a = Math.min(num(v.amount), num(p.amount)); if (!(a > 0)) { toast('Invalid amount'); return false; }
+      inv.payments.push({ id: uid(), amount: -Math.round(a * 100) / 100, method: 'Refund', date: iso(new Date()), ref: [p.ref, v.note].filter(Boolean).join(' · '), refundOf: p.id }); p.refunded = true;
+      log(`Refund of ${money2(a)} recorded on ${inv.number}`); toast(p.online ? 'Refund recorded — also refund it in Stripe' : 'Refund recorded'); } });
+}
+
+/* ─── Products: products, collections, inventory, reviews ─── */
+const prodCol = id => (db.settings.collections || []).find(c => c.id === id);
+ROUTES.products = () => {
+  payInit(); if (!payCan()) return noRight('Products');
+  const [tab, tabs] = payTabs('prod', [['items', 'Products'], ['cols', 'Collections'], ['inv', 'Inventory'], ['rev', 'Reviews']]);
+  const P = db.pricebook, nav = payNav('products');
+  if (tab === 'cols') return nav + head('Products', 'Group products into collections', `<button class="btn primary" data-act="colEdit">＋ Collection</button>`) + tabs +
+    `<div class="grid g3">${db.settings.collections.map(c => `<div class="card"><div class="card-b"><div class="b">${esc(c.name)}</div><div class="small muted">${P.filter(p => p.collectionId === c.id).length} products</div><p class="small">${esc(c.desc || '')}</p><button class="btn sm" data-act="colEdit" data-id="${c.id}">Edit</button></div></div>`).join('') || '<div class="card"><div class="empty">No collections yet.</div></div>'}</div>`;
+  if (tab === 'inv') { const low = num(db.settings.pay.lowStock), T = P.filter(p => p.trackStock);
+    return nav + head('Products', 'Stock on hand — fulfilling an order takes items out', '') + tabs +
+    `<div class="grid g3 mb">${kpi('Tracked products', T.length)}${kpi('Low stock', T.filter(p => num(p.stock) > 0 && num(p.stock) <= low).length, `${low} or fewer`)}${kpi('Out of stock', T.filter(p => num(p.stock) <= 0).length)}</div>
+    <div class="card"><div class="table-wrap"><table><thead><tr><th>Product</th><th>SKU</th><th class="right">In stock</th><th>Last change</th><th></th></tr></thead><tbody>${T.map(p => `<tr><td class="b">${esc(p.name)}</td><td>${esc(p.sku || '')}</td><td class="right b ${num(p.stock) <= 0 ? 'down' : ''}">${num(p.stock)}${num(p.stock) > 0 && num(p.stock) <= low ? ' <span class="pill warn">Low</span>' : num(p.stock) <= 0 ? ' <span class="pill bad">Out</span>' : ''}</td><td class="small muted">${p.stockLog && p.stockLog[0] ? `${p.stockLog[0].qty > 0 ? '+' : ''}${p.stockLog[0].qty} · ${esc(p.stockLog[0].note || '')} · ${fDate(p.stockLog[0].ts)}` : '—'}</td><td class="right"><button class="btn sm" data-act="stockAdj" data-id="${p.id}">Adjust</button></td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">No products track stock. Turn on “Track inventory” on a product.</div></td></tr>'}</tbody></table></div></div>`; }
+  if (tab === 'rev') { const R = [...db.previews].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), pub = R.filter(r => r.status === 'published');
+    return nav + head('Products', 'Product reviews from your customers', `<button class="btn primary" data-act="revEdit">＋ Review</button>`) + tabs +
+    `<div class="grid g3 mb">${kpi('Reviews', R.length)}${kpi('Average rating', pub.length ? (sumBy(pub, r => num(r.rating)) / pub.length).toFixed(1) + ' ★' : '—')}${kpi('Waiting for approval', R.filter(r => r.status === 'pending').length)}</div>
+    <div class="card"><div class="card-b">${R.map(r => `<div class="list-item"><div style="flex:1"><div class="b">${'★'.repeat(num(r.rating))}${'☆'.repeat(5 - num(r.rating))} · ${esc((pbItem(r.productId) || {}).name || 'Product')}</div><div class="small">${esc(r.text || '')}</div><div class="small muted">${esc(r.name || (r.customerId ? cust(r.customerId).name : ''))} · ${fDate(r.createdAt)}</div></div>
+      <span class="pill ${r.status === 'published' ? 'ok' : r.status === 'hidden' ? '' : 'warn'}">${{ published: 'Published', hidden: 'Hidden', pending: 'Pending' }[r.status] || r.status}</span><button class="btn sm" data-act="revSt" data-id="${r.id}">${r.status === 'published' ? 'Hide' : 'Publish'}</button><button class="btn sm" data-act="revEdit" data-id="${r.id}">Edit</button></div>`).join('') || '<div class="empty">No reviews yet.</div>'}</div></div>`; }
+  const q = (state.payProdQ || '').toLowerCase(), L = P.filter(p => !q || `${p.name} ${p.sku || ''}`.toLowerCase().includes(q));
+  return nav + head('Products', 'What you sell — the same items as your price book', `<button class="btn primary" data-act="prodEdit">＋ Product</button>`) + tabs +
+  `<div class="card"><div class="toolbar"><input class="inp sm" style="max-width:260px" type="search" placeholder="Search products" value="${esc(state.payProdQ || '')}" data-act-input="prodQ"></div><div class="table-wrap"><table><thead><tr><th>Product</th><th>SKU</th><th>Collection</th><th class="right">Price</th><th>Stock</th><th>Online</th><th></th></tr></thead><tbody>
+  ${L.map(p => `<tr><td class="b">${p.image ? `<img src="${esc(p.image)}" alt="" class="prod-th">` : ''}${esc(p.name)}<div class="small muted">${esc(p.unit || '')}${p.division ? ' · ' + divPill(p.division) : ''}</div></td><td>${esc(p.sku || '')}</td><td>${esc((prodCol(p.collectionId) || {}).name || '—')}</td><td class="right">${money2(num(p.price))}</td><td>${p.trackStock ? num(p.stock) : '—'}</td><td>${p.online ? '<span class="pill ok">Yes</span>' : '—'}</td>
+    <td class="right"><button class="btn sm" data-act="prodEdit" data-id="${p.id}">Edit</button>${num(p.price) > 0 ? `<button class="btn sm" data-act="prodLink" data-id="${p.id}">${ico('link')} Link</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">No products yet.</div></td></tr>'}
+  </tbody></table></div></div>`;
+};
+function prodModal(p) {
+  payInit(); const isNew = !p; p = p || { name: '', price: 0, unit: 'each', division: state.div !== 'all' ? state.div : 'hvac', kind: 'material' };
+  form({ title: isNew ? 'New product' : 'Edit product', wide: true, fields: [{ k: 'name', label: 'Name', value: p.name, required: true }, { k: 'sku', label: 'SKU', value: p.sku || '' },
+    { k: 'description', label: 'Description', type: 'textarea', value: p.description || '', full: true }, { k: 'price', label: 'Price ($)', type: 'number', step: '0.01', value: p.price }, { k: 'unit', label: 'Unit', value: p.unit || '' },
+    { k: 'collectionId', label: 'Collection', type: 'select', options: [['', '—'], ...db.settings.collections.map(c => [c.id, c.name])], value: p.collectionId || '' }, { k: 'division', label: 'Division', type: 'select', options: divOptions(), value: p.division },
+    { k: 'image', label: 'Image URL (https)', value: p.image || '', ph: 'https://…' }, { k: 'online', label: 'Sell online (payment links)', type: 'select', options: yesNo, value: p.online ? '1' : '0' },
+    { k: 'trackStock', label: 'Track inventory', type: 'select', options: yesNo, value: p.trackStock ? '1' : '0' }, { k: 'stock', label: isNew ? 'Starting stock' : 'In stock', type: 'number', value: num(p.stock) }],
+    onSave(v) {
+      if (v.image && !/^https:\/\//.test(v.image)) { toast('The image link must start with https://'); return false; }
+      const o = { name: v.name, sku: v.sku, description: v.description, price: num(v.price), unit: v.unit, collectionId: v.collectionId, division: v.division, image: v.image, online: v.online === '1', trackStock: v.trackStock === '1' };
+      if (isNew) db.pricebook.unshift({ id: uid(), kind: 'material', cost: 0, ...o, stock: num(v.stock), stockLog: num(v.stock) ? [{ ts: iso(new Date()), qty: num(v.stock), note: 'Starting stock' }] : [] });
+      else { if (num(v.stock) !== num(p.stock)) (p.stockLog = p.stockLog || []).unshift({ ts: iso(new Date()), qty: num(v.stock) - num(p.stock), note: 'Edited' }); Object.assign(p, o, { stock: num(v.stock) }); }
+    } });
+}
+
+/* ─── Coupons ─── */
+const cpnText = c => c.type === 'fixed' ? money2(num(c.value)) + ' off' : num(c.value) + '% off';
+const cpnStatus = c => !c.active ? 'off' : c.expires && c.expires < ymd(new Date()) ? 'expired' : num(c.maxUses) && num(c.used) >= num(c.maxUses) ? 'used' : c.starts && c.starts > ymd(new Date()) ? 'scheduled' : 'active';
+const CPN_ST = { active: ['Active', 'ok'], scheduled: ['Scheduled', 'info'], expired: ['Expired', ''], used: ['Used up', ''], off: ['Off', ''] };
+const cpnCode = () => 'SAVE' + Math.random().toString(36).slice(2, 7).toUpperCase();
+ROUTES.coupons = () => {
+  payInit(); if (!payCan()) return noRight('Coupons');
+  return payNav('coupons') + head('Coupons', 'Discount codes for invoices and payment links', `<button class="btn primary" data-act="cpnEdit">＋ Coupon</button>`) +
+  `<div class="card"><div class="table-wrap"><table><thead><tr><th>Code</th><th>Discount</th><th>Minimum</th><th>Used</th><th>Valid</th><th>Status</th><th></th></tr></thead><tbody>
+  ${db.coupons.map(c => `<tr><td class="b"><code>${esc(c.code)}</code></td><td>${cpnText(c)}</td><td>${num(c.minAmount) ? money(num(c.minAmount)) : '—'}</td><td>${num(c.used)}${num(c.maxUses) ? ' / ' + num(c.maxUses) : ''}</td><td class="small">${c.starts ? fDate(parseLocal(c.starts)) : 'Now'} → ${c.expires ? fDate(parseLocal(c.expires)) : 'no end'}</td><td>${pill(CPN_ST, cpnStatus(c))}</td><td class="right"><button class="btn sm" data-act="cpnEdit" data-id="${c.id}">Edit</button></td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">No coupons yet.</div></td></tr>'}
+  </tbody></table></div></div>`;
+};
+function cpnModal(c) {
+  payInit(); const isNew = !c; c = c || { code: cpnCode(), type: 'percent', value: 10, minAmount: 0, maxUses: 0, starts: '', expires: '', active: true, used: 0 };
+  form({ title: isNew ? 'New coupon' : 'Edit coupon', fields: [{ k: 'code', label: 'Code', value: c.code, required: true }, { k: 'type', label: 'Type', type: 'select', options: [['percent', 'Percent off'], ['fixed', 'Dollar amount off']], value: c.type },
+    { k: 'value', label: 'Discount (% or $)', type: 'number', step: '0.01', value: c.value }, { k: 'minAmount', label: 'Minimum purchase ($)', type: 'number', value: c.minAmount },
+    { k: 'maxUses', label: 'Total uses (0 = unlimited)', type: 'number', value: c.maxUses }, { k: 'active', label: 'Status', type: 'select', options: [['1', 'On'], ['0', 'Off']], value: c.active === false ? '0' : '1' },
+    { k: 'starts', label: 'Starts', type: 'date', value: c.starts || '' }, { k: 'expires', label: 'Expires', type: 'date', value: c.expires || '' }],
+    extraFoot: isNew ? '' : '<button class="btn danger" id="cpDel" style="margin-right:auto">Delete</button>',
+    onSave(v) {
+      const code = v.code.toUpperCase().replace(/\s+/g, ''); if (!/^[A-Z0-9_-]{2,40}$/.test(code)) { toast('Use 2–40 letters, numbers, - or _'); return false; }
+      if (db.coupons.some(x => x.id !== c.id && x.code.toUpperCase() === code)) { toast('That code already exists'); return false; }
+      if (!(num(v.value) > 0) || (v.type === 'percent' && num(v.value) > 100)) { toast('Enter a valid discount'); return false; }
+      const o = { code, type: v.type, value: num(v.value), minAmount: num(v.minAmount), maxUses: Math.max(0, Math.round(num(v.maxUses))), starts: v.starts, expires: v.expires, active: v.active === '1' };
+      if (isNew) db.coupons.unshift({ id: uid(), used: 0, createdAt: iso(new Date()), ...o }); else Object.assign(c, o);
+    } });
+  if (!isNew) $('#cpDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this coupon?', () => { db.coupons = db.coupons.filter(x => x.id !== c.id); }); };
+}
+// Cupón en una factura: misma regla que el servidor; agrega una línea negativa.
+function invCoupon(i) {
+  form({ title: `Apply coupon — ${i.number}`, fields: [{ k: 'code', label: 'Coupon code', value: '', required: true }], saveLabel: 'Apply',
+    onSave(v) {
+      const c = db.coupons.find(x => x.code.toUpperCase() === v.code.toUpperCase().trim()), sub = subtotal(i.items.filter(x => !x.coupon));
+      if (!c || cpnStatus(c) !== 'active') { toast('That coupon isn’t valid'); return false; }
+      if (i.items.some(x => x.coupon)) { toast('This invoice already has a coupon'); return false; }
+      if (sub < num(c.minAmount)) { toast(`Needs a purchase of at least ${money(num(c.minAmount))}`); return false; }
+      const off = Math.min(sub, c.type === 'fixed' ? num(c.value) : sub * num(c.value) / 100);
+      i.items.push({ id: uid(), name: `Coupon ${c.code}`, qty: 1, price: -Math.round(off * 100) / 100, cost: 0, coupon: c.id }); c.used = num(c.used) + 1;
+      log(`Coupon ${c.code} applied to ${i.number} (−${money2(off)})`); toast(`${cpnText(c)} applied`);
+    } });
+}
+
+/* ─── Gift cards ─── */
+const gcCode = () => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 12; i++) s += a[Math.floor(Math.random() * a.length)]; return s.replace(/(.{4})(?=.)/g, '$1-'); };
+const gcStatus = g => g.status === 'void' ? 'void' : g.expires && g.expires < ymd(new Date()) ? 'expired' : num(g.balance) <= 0.009 ? 'spent' : 'active';
+const GC_ST = { active: ['Active', 'ok'], spent: ['Spent', ''], expired: ['Expired', ''], void: ['Void', ''] };
+ROUTES.giftcards = () => {
+  payInit(); if (!payCan()) return noRight('Gift cards');
+  const G = db.giftcards, act = G.filter(g => gcStatus(g) === 'active');
+  return payNav('giftcards') + head('Gift cards', 'Sell or give gift cards; customers use them to pay invoices', `<button class="btn primary" data-act="gcNew">＋ Gift card</button>`) +
+  `<div class="grid g3 mb">${kpi('Active cards', act.length)}${kpi('Outstanding balance', money2(sumBy(act, g => num(g.balance))), 'owed to customers')}${kpi('Redeemed', money2(sumBy(G, g => num(g.amount) - num(g.balance))))}</div>
+  <div class="card"><div class="table-wrap"><table><thead><tr><th>Code</th><th>Customer</th><th class="right">Value</th><th class="right">Balance</th><th>Issued</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody>
+  ${G.map(g => `<tr><td class="b"><code>${esc(g.code)}</code></td><td>${g.customerId ? custLink(g.customerId) : '—'}</td><td class="right">${money2(num(g.amount))}</td><td class="right b">${money2(num(g.balance))}</td><td>${fDate(g.createdAt)}</td><td>${g.expires ? fDate(parseLocal(g.expires)) : '—'}</td><td>${pill(GC_ST, gcStatus(g))}</td>
+    <td class="right">${g.invoiceId ? `<a class="btn sm" href="#/invoice/${g.invoiceId}">Invoice</a>` : ''}${gcStatus(g) === 'active' ? `<button class="btn sm danger" data-act="gcVoid" data-id="${g.id}">Void</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No gift cards yet.</div></td></tr>'}
+  </tbody></table></div></div>`;
+};
+function gcModal() {
+  payInit();
+  form({ title: 'New gift card', fields: [{ k: 'amount', label: 'Value ($)', type: 'number', step: '0.01', value: 100, required: true }, { k: 'customerId', label: 'Customer (optional)', type: 'select', options: [['', '—'], ...custOptions()], value: '' },
+    { k: 'expires', label: 'Expires (optional)', type: 'date', value: '' }, { k: 'sell', label: 'How', type: 'select', options: [['sell', 'Sell it — create an invoice for the customer'], ['give', 'Give it (promotion, apology, prize)']], value: 'sell' },
+    { k: 'note', label: 'Note', value: '', full: true }],
+    onSave(v) {
+      if (!(num(v.amount) >= 1)) { toast('Enter a value of at least $1'); return false; }
+      if (v.sell === 'sell' && !v.customerId) { toast('Pick the customer who buys it'); return false; }
+      const g = { id: uid(), code: gcCode(), amount: num(v.amount), balance: num(v.amount), customerId: v.customerId, expires: v.expires, note: v.note, status: 'active', history: [], createdAt: iso(new Date()) };
+      if (v.sell === 'sell') { const inv = createInvoice({ customerId: v.customerId, division: state.div !== 'all' ? state.div : 'hvac', items: [{ id: uid(), name: `Gift card ${g.code}`, qty: 1, price: num(v.amount) / (1 + num(db.settings.taxRate) / 100), cost: 0 }] }); g.invoiceId = inv.id; }
+      db.giftcards.unshift(g); log(`Gift card ${g.code} (${money2(g.amount)}) issued`); modal({ title: 'Gift card created', body: `<p>Give the customer this code:</p><p style="font-size:24px;font-weight:800;letter-spacing:1px;text-align:center"><code>${esc(g.code)}</code></p>`, foot: `<button class="btn" data-act="portalCopy" data-url="${esc(g.code)}">Copy code</button><button class="btn primary" data-dismiss>Done</button>` });
+    } });
+}
+function invGift(i) {
+  form({ title: `Redeem gift card — ${i.number}`, fields: [{ k: 'code', label: 'Gift card code', value: '', required: true }], saveLabel: 'Redeem',
+    onSave(v) {
+      const code = v.code.toUpperCase().replace(/[^A-Z0-9]/g, ''), g = db.giftcards.find(x => x.code.replace(/-/g, '') === code);
+      if (!g || gcStatus(g) !== 'active') { toast('That gift card isn’t valid or has no balance'); return false; }
+      const amt = Math.round(Math.min(num(g.balance), invBal(i)) * 100) / 100; if (!(amt > 0)) { toast('Nothing to pay'); return false; }
+      i.payments.push({ id: uid(), amount: amt, method: 'Gift card', date: iso(new Date()), ref: g.code });
+      g.balance = Math.round((num(g.balance) - amt) * 100) / 100; (g.history = g.history || []).unshift({ ts: iso(new Date()), amount: -amt, invoice: i.number });
+      log(`Gift card ${g.code} paid ${money2(amt)} of ${i.number}`); toast(`${money2(amt)} paid — card balance ${money2(g.balance)}`);
+      if (invStatus(i) === 'paid') emit('invoice.paid', 'invoice', i);
+    } });
+}
+
+/* ─── Payment settings ─── */
+ROUTES.paysettings = () => {
+  payInit(); if (!payCan()) return noRight('Payment settings');
+  const s = db.settings, P = s.pay, ed = canEditSettings(), dis = ed ? '' : 'disabled', f = (k, l, v, t = 'text', extra = '') => `<label class="f">${l}<input class="inp" type="${t}" ${dis} data-act-input="paySet" data-k="${k}" value="${esc(v ?? '')}" ${extra}></label>`;
+  return payNav('paysettings') + head('Payment settings', 'Taxes, currency, numbering, terms and the business on your invoices') + (ed ? '' : '<div class="warn-box mb">Only owners and admins can change these settings.</div>') +
+  `<div class="grid g2"><div class="card"><div class="card-h"><h3>Taxes & currency</h3></div><div class="card-b form">
+    ${f('taxRate', 'Sales tax rate (%)', s.taxRate, 'number', 'step="0.001"')}${f('pay.taxName', 'Tax name on invoices', P.taxName)}${f('pay.taxId', 'Tax ID / EIN (optional)', P.taxId)}
+    <label class="f">Currency<select class="inp" ${dis} data-act-input="paySet" data-k="pay.currency">${['USD', 'CAD', 'MXN', 'EUR'].map(c => `<option ${P.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+    <p class="small muted full">Amounts show in US dollars today; the currency is saved for invoices and integrations.</p></div></div>
+  <div class="card"><div class="card-h"><h3>Numbering</h3></div><div class="card-b form">
+    ${f('pay.invPrefix', 'Invoice prefix', P.invPrefix, 'text', 'maxlength="10"')}<label class="f">Next invoice number<input class="inp" type="number" ${dis} data-act-input="payCounter" data-k="inv" value="${Math.max(num(s.counters.inv), ...db.invoices.map(x => parseInt(String(x.number || '').replace(/\D/g, ''), 10) || 0)) + 1}"></label>
+    ${f('pay.ordPrefix', 'Order prefix', P.ordPrefix, 'text', 'maxlength="10"')}${f('pay.docPrefix', 'Document prefix', P.docPrefix, 'text', 'maxlength="10"')}
+    <p class="small muted full">Prefixes use letters, spaces and dashes only (e.g. <code>INV-</code>). Numbers never go backwards, so nothing gets a duplicate number.</p></div></div>
+  <div class="card"><div class="card-h"><h3>Terms</h3></div><div class="card-b form">
+    ${f('pay.dueDays', 'Invoices due after (days)', P.dueDays, 'number')}${f('pay.lowStock', 'Low-stock warning at', P.lowStock, 'number')}
+    <label class="f full">Terms printed on invoices and estimates<textarea class="inp" ${dis} data-act-input="paySet" data-k="terms">${esc(s.terms || '')}</textarea></label>
+    <label class="f full">How to pay (shown in the customer portal when card payments are off)<textarea class="inp" ${dis} data-act-input="paySet" data-k="payInstructions">${esc(s.payInstructions || '')}</textarea></label>
+    <label class="f full">Invoice footer<input class="inp" ${dis} data-act-input="paySet" data-k="pay.footer" value="${esc(P.footer)}"></label></div></div>
+  <div class="card"><div class="card-h"><h3>Issuer</h3></div><div class="card-b form"><p class="small muted full">Who the invoices are from. Leave blank to use your <a href="#/bizprofile">Business profile</a> (${esc(s.company || '—')}).</p>
+    ${f('pay.issuer.name', 'Legal business name', P.issuer.name, 'text', `placeholder="${esc(s.company || '')}"`)}${f('pay.issuer.phone', 'Phone', P.issuer.phone, 'tel', `placeholder="${esc(s.phone || '')}"`)}
+    ${f('pay.issuer.email', 'Billing email', P.issuer.email, 'email', `placeholder="${esc(s.email || '')}"`)}${f('pay.issuer.address', 'Address', P.issuer.address, 'text', `placeholder="${esc(s.address || '')}"`)}</div></div></div>`;
+};
+
+/* ─── Payment integrations ─── */
+const PAY_GATEWAYS = [['stripe', 'Stripe', 'Cards, Apple Pay, Google Pay and ACH bank transfer. Money goes straight to your Stripe account.', true],
+  ['paypal', 'PayPal', 'PayPal and Venmo checkout.'], ['square', 'Square', 'Card payments with your Square account.'], ['authorize', 'Authorize.net', 'Card processing through your merchant account.'], ['nmi', 'NMI', 'Gateway for merchant accounts.']];
+ROUTES.payinteg = () => {
+  payInit(); if (!payCan()) return noRight('Payment integrations');
+  const s = db.settings, ed = canEditSettings(), G = s.pay.gateways;
+  return payNav('payinteg') + head('Payment integrations', 'Where your customers’ payments go') +
+  `<div class="grid g3">${PAY_GATEWAYS.map(([k, n, d, live]) => `<div class="card"><div class="card-b"><div class="row" style="justify-content:space-between"><div class="b">${n}</div>${live ? (s.paymentsEnabled ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>') : G[k] && G[k].wanted ? '<span class="pill info">Requested</span>' : '<span class="pill">Coming soon</span>'}</div>
+    <p class="small muted">${d}</p>${live ? `<p class="small" id="stripeSt">${cloud.on ? 'Checking…' : 'Sign in to connect.'}</p>
+    <div class="row">${ed ? `<button class="btn sm ${s.paymentsEnabled ? '' : 'primary'}" data-act="payStripeToggle">${s.paymentsEnabled ? 'Turn off online payments' : 'Turn on online payments'}</button><a class="btn sm" href="#/settings">Stripe keys</a>` : ''}</div>`
+    : `<button class="btn sm" ${ed ? '' : 'disabled'} data-act="payGwWant" data-k="${k}">${G[k] && G[k].wanted ? 'Requested ✓' : 'I want this'}</button>`}</div></div>`).join('')}
+    <div class="card"><div class="card-b"><div class="row" style="justify-content:space-between"><div class="b">Manual payments</div><span class="pill ok">On</span></div><p class="small muted">Check, cash, Zelle, financing or bank transfer — record them on the invoice.</p><a class="btn sm" href="#/paysettings">Payment instructions</a></div></div>
+    <div class="card"><div class="card-b"><div class="row" style="justify-content:space-between"><div class="b">QuickBooks Online</div></div><p class="small muted">Send invoices and payments to your accounting.</p><a class="btn sm" href="#/accounting">Accounting sync</a></div></div></div>
+  <p class="small muted mt">Secret keys are never shown in Tasquill after you save them, and only owners and admins can change them.</p>`;
+};
+ROUTES['payinteg:after'] = () => {
+  if (!cloud.on || !$('#stripeSt')) return;
+  cloud.sb.rpc('opsboss_keys_status').then(({ data: k, error }) => { const el = $('#stripeSt'); if (!el) return; const st = k && k.stripe && k.stripe.secretKey;
+    el.innerHTML = error ? 'Couldn’t check the connection.' : st || (k && k.home) ? `✓ Stripe key saved${st ? ` (…${esc(String(st).slice(-4))})` : ''}` : 'No Stripe key yet — add it in Settings › Integrations & keys.'; });
+};
+
+Object.assign(ACT, {
+  payTab: el => { (state.tabs = state.tabs || {})[el.dataset.k] = el.dataset.v; render(); },
+  recEdit: el => recModal(el.dataset.id ? db.recurring.find(x => x.id === el.dataset.id) : null),
+  recToggle: el => { const r = db.recurring.find(x => x.id === el.dataset.id); r.status = r.status === 'active' ? 'paused' : 'active'; save(); render(); if (r.status === 'active') payRecurAuto(); },
+  recRun: async () => { const n = await payRecurRun(true); toast(n ? `${n} invoice${n === 1 ? '' : 's'} created` : 'Nothing due today'); render(); },
+  tplEdit: el => tplModal(el.dataset.id ? db.invtpls.find(x => x.id === el.dataset.id) : null),
+  tplFromInv: el => { const i = db.invoices.find(x => x.id === el.dataset.id); tplModal(null, JSON.parse(JSON.stringify(i.items.filter(x => !x.coupon)))); },
+  tplUse: el => { const t = db.invtpls.find(x => x.id === el.dataset.id);
+    form({ title: `New invoice from “${t.name}”`, fields: [{ k: 'customerId', label: 'Customer', type: 'select', options: custOptions(), value: (db.customers[0] || {}).id }], saveLabel: 'Create invoice',
+      onSave(v) { const inv = createInvoice({ customerId: v.customerId, division: state.div !== 'all' ? state.div : 'hvac', items: JSON.parse(JSON.stringify(t.items)).map(x => ({ ...x, id: uid() })), note: t.notes }); inv.due = ymd(addDays(new Date(), num(t.dueDays) || 15)); setTimeout(() => { location.hash = '#/invoice/' + inv.id; }, 0); } }); },
+  invCoupon: el => invCoupon(db.invoices.find(x => x.id === el.dataset.id)),
+  invGift: el => invGift(db.invoices.find(x => x.id === el.dataset.id)),
+  docNew: el => docModal(null, el.dataset.tpl || ''),
+  docEdit: el => docModal(db.contracts.find(x => x.id === el.dataset.id)),
+  docSend: el => docSend(db.contracts.find(x => x.id === el.dataset.id)),
+  docPrint: el => docPrint(db.contracts.find(x => x.id === el.dataset.id)),
+  docVoid: el => confirmDlg('Void this document? Its signing link stops working.', () => { const d = db.contracts.find(x => x.id === el.dataset.id); d.status = 'void'; d.voidAt = iso(new Date()); log(`Document ${d.number} voided`); }),
+  docSig: async el => { const { data } = await cloud.sb.from('opsboss_portal_events').select('id').eq('kind', 'doc').eq('record_id', el.dataset.id).eq('event', 'signed').order('created_at', { ascending: false }).limit(1);
+    if (data && data[0]) ACT.viewSig({ dataset: { ev: data[0].id } }); else toast('Signature not found'); },
+  docStarters: () => { payInit(); DOC_STARTERS.forEach(([name, body]) => db.doctpls.push({ id: uid(), name, body, createdAt: iso(new Date()) })); save(); render(); toast('Starter templates added — edit them to fit your business'); },
+  dtplEdit: el => dtplModal(el.dataset.id ? db.doctpls.find(x => x.id === el.dataset.id) : null),
+  ordNew: () => ordModal(),
+  ordFulfill: el => ordFulfill(db.orders.find(x => x.id === el.dataset.id)),
+  ordCancel: el => confirmDlg('Cancel this order? Its invoice is voided.', () => { const o = db.orders.find(x => x.id === el.dataset.id), i = db.invoices.find(x => x.id === o.invoiceId); o.status = 'cancelled'; o.cancelledAt = iso(new Date()); if (i && !i.payments.length) i.status = 'void'; log(`Order ${o.number} cancelled`); }),
+  plEdit: el => plModal(el.dataset.id ? db.paylinks.find(x => x.id === el.dataset.id) : null),
+  prodEdit: el => prodModal(el.dataset.id ? pbItem(el.dataset.id) : null),
+  prodLink: el => { payInit(); const p = pbItem(el.dataset.id); let l = db.paylinks.find(x => x.mode === 'product' && x.productId === p.id);
+    if (!l) { l = { id: uid(), pub: payKey(), title: '', desc: '', mode: 'product', productId: p.id, allowQty: true, maxQty: 10, allowCoupon: true, tax: true, division: '', active: true, createdAt: iso(new Date()) }; db.paylinks.unshift(l); p.online = true; save(); render(); }
+    ACT.portalCopy({ dataset: { url: payUrl('pay.html', 'k=' + l.pub) } }); },
+  colEdit: el => { payInit(); const c = el.dataset.id ? prodCol(el.dataset.id) : null;
+    form({ title: c ? 'Edit collection' : 'New collection', fields: [{ k: 'name', label: 'Name', value: c ? c.name : '', required: true, full: true }, { k: 'desc', label: 'Description', type: 'textarea', value: c ? c.desc : '', full: true }],
+      extraFoot: c ? '<button class="btn danger" id="colDel" style="margin-right:auto">Delete</button>' : '',
+      onSave(v) { if (c) Object.assign(c, v); else db.settings.collections.push({ id: uid(), ...v }); } });
+    if (c) $('#colDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this collection? Its products stay.', () => { db.settings.collections = db.settings.collections.filter(x => x.id !== c.id); db.pricebook.forEach(p => { if (p.collectionId === c.id) p.collectionId = ''; }); }); }; },
+  stockAdj: el => { const p = pbItem(el.dataset.id);
+    form({ title: `Adjust stock — ${p.name}`, fields: [{ k: 'qty', label: 'Change (+ received, − used or lost)', type: 'number', value: 0, required: true }, { k: 'note', label: 'Reason', value: '' }],
+      onSave(v) { if (!num(v.qty)) { toast('Enter a change'); return false; } p.stock = num(p.stock) + num(v.qty); (p.stockLog = p.stockLog || []).unshift({ ts: iso(new Date()), qty: num(v.qty), note: v.note || 'Adjustment' }); p.stockLog = p.stockLog.slice(0, 50); } }); },
+  revEdit: el => { payInit(); const r = el.dataset.id ? db.previews.find(x => x.id === el.dataset.id) : null;
+    form({ title: r ? 'Edit review' : 'Add a review', fields: [{ k: 'productId', label: 'Product', type: 'select', options: db.pricebook.map(p => [p.id, p.name]), value: r ? r.productId : (db.pricebook[0] || {}).id },
+      { k: 'customerId', label: 'Customer', type: 'select', options: [['', '—'], ...custOptions()], value: r ? r.customerId : '' }, { k: 'rating', label: 'Rating', type: 'select', options: [5, 4, 3, 2, 1].map(n => [String(n), '★'.repeat(n)]), value: r ? String(r.rating) : '5' },
+      { k: 'status', label: 'Status', type: 'select', options: [['pending', 'Pending'], ['published', 'Published'], ['hidden', 'Hidden']], value: r ? r.status : 'published' }, { k: 'text', label: 'Review', type: 'textarea', value: r ? r.text : '', full: true }],
+      extraFoot: r ? '<button class="btn danger" id="revDel" style="margin-right:auto">Delete</button>' : '',
+      onSave(v) { const o = { ...v, rating: num(v.rating) }; if (r) Object.assign(r, o); else db.previews.unshift({ id: uid(), createdAt: iso(new Date()), ...o }); } });
+    if (r) $('#revDel').onclick = () => { $('.modal-bg:last-child').remove(); confirmDlg('Delete this review?', () => { db.previews = db.previews.filter(x => x.id !== r.id); }); }; },
+  revSt: el => { const r = db.previews.find(x => x.id === el.dataset.id); r.status = r.status === 'published' ? 'hidden' : 'published'; save(); render(); },
+  cpnEdit: el => cpnModal(el.dataset.id ? db.coupons.find(x => x.id === el.dataset.id) : null),
+  gcNew: () => gcModal(),
+  gcVoid: el => confirmDlg('Void this gift card? Its balance can no longer be used.', () => { const g = db.giftcards.find(x => x.id === el.dataset.id); g.status = 'void'; log(`Gift card ${g.code} voided`); }),
+  txRefund: el => { const i = db.invoices.find(x => x.id === el.dataset.inv); txRefund(i, i.payments.find(p => p.id === el.dataset.id)); },
+  txCsv: () => { const rows = [['Date', 'Customer', 'Invoice', 'Method', 'Reference', 'Amount', 'Fee'], ...allPayments().filter(divOK).map(p => [ymd(new Date(p.date)), cust(p.inv.customerId).name, p.inv.number, p.method || '', p.ref || '', num(p.amount).toFixed(2), num(p.fee).toFixed(2)])];
+    const csv = rows.map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n'), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `transactions-${ymd(new Date())}.csv`; a.click(); },
+  payStripeToggle: () => { db.settings.paymentsEnabled = !db.settings.paymentsEnabled; save(); render(); toast(db.settings.paymentsEnabled ? 'Online payments on — customers see “Pay” in the portal' : 'Online payments off'); },
+  payGwWant: el => { payInit(); const G = db.settings.pay.gateways; G[el.dataset.k] = { wanted: !(G[el.dataset.k] || {}).wanted, at: iso(new Date()) }; save(); render(); },
+});
+Object.assign(INPUT, {
+  paySet: el => { if (!canEditSettings()) return; payInit(); const path = el.dataset.k.split('.'); let o = db.settings; path.slice(0, -1).forEach(k => { o = o[k] = o[k] || {}; });
+    let v = el.type === 'number' ? num(el.value) : el.value; const last = path[path.length - 1];
+    if (/Prefix$/.test(last) && v && !/^[A-Za-z][A-Za-z -]{0,9}$/.test(v)) { toast('Prefixes use letters, spaces and dashes only'); el.value = o[last] || ''; return; }
+    o[last] = v; save(); },
+  payCounter: el => { if (!canEditSettings()) return; payInit(); const cur = Math.max(num(db.settings.counters.inv), ...db.invoices.map(x => parseInt(String(x.number || '').replace(/\D/g, ''), 10) || 0)), want = Math.round(num(el.value)) - 1;
+    if (want < cur) { toast(`The next number can’t be lower than ${cur + 1}`); el.value = cur + 1; return; } db.settings.counters.inv = want; save(); },
+  txF: el => { state.payTx[el.dataset.k] = el.value; setTimeout(render, 0); },
+  prodQ: el => { state.payProdQ = el.value; setTimeout(render, 0); },
+});
+// Apps: grupo Payments (solo lo que el rol puede abrir; appOK lo filtra).
+APP_CATS.splice(APP_CATS.findIndex(c => c[0] === 'Business'), 0, ['Payments', [['invoices', 'Invoices', 'receipt'], ['recurring', 'Recurring invoices', 'repeat'], ['contracts', 'Documents & contracts', 'pen'], ['orders', 'Orders', 'box'], ['paylinks', 'Payment links', 'link'], ['transactions', 'Transactions', 'dollar'], ['plans', 'Subscriptions', 'repeat'], ['products', 'Products', 'tag'], ['coupons', 'Coupons', 'tag'], ['giftcards', 'Gift cards', 'gift']]]);
 boot();
 })();
