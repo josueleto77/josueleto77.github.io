@@ -251,11 +251,11 @@ export class Engine {
     const now = new Date(), c = this.info(kind, rec).c, link = { kind, id: rec.id }, due = (d: number) => ymdTz(addDaysTz(now, d, this.tz), this.tz);
     const touch = (k: string, r: Rec) => this.mark(({ lead: 'leads', job: 'jobs', estimate: 'estimates', invoice: 'invoices', customer: 'customers', plan: 'plans' } as Rec)[k], r);
     switch (a.type) {
-      case 'task': this.add('tasks', { id: uid(), title: this.fill(a.title, kind, rec), due: due(num(a.days)), assignee: a.tech || (kind === 'job' ? (rec.techIds || [])[0] || '' : ''), done: false, customerId: c.id, link, wf: wf.name, createdAt: iso(now) }); return;
+      case 'task': if (this.settings.noMarketingTasks && kind === 'lead' && this.leadPipe(rec) === 'marketing') return; this.add('tasks', { id: uid(), title: this.fill(a.title, kind, rec), due: due(num(a.days)), assignee: a.tech || (kind === 'job' ? (rec.techIds || [])[0] || '' : ''), done: false, customerId: c.id, link, wf: wf.name, createdAt: iso(now) }); return;
       case 'message': return this.message(a, wf, kind, rec, c, link, due);
       case 'move_lead': {
         if (!a.stage) return;
-        const lead = kind === 'lead' ? rec : this.db.leads.find(l => l.customerId === c.id && (!rec.division || l.division === rec.division) && !['won', 'lost', 'notint'].includes(l.stage));
+        const lead = kind === 'lead' ? rec : this.db.leads.find(l => l.customerId === c.id && (!rec.division || l.division === rec.division) && !['won', 'lost', 'notint', 'mwon'].includes(l.stage));
         if (lead && lead.stage !== a.stage) { lead.stage = a.stage; lead.stageAt = iso(now); this.mark('leads', lead); this.emit('lead.stage', 'lead', lead, { to: a.stage }); }
         return;
       }

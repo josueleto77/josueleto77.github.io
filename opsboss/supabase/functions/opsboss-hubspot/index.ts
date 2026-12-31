@@ -22,6 +22,8 @@ type W = { coll: string; id: string; data: unknown };
 // Pipelines que no se importan (Recruiting and Onboarding).
 const SKIP_PIPES = new Set(['25396038']);
 // Servicio de cada pipeline de HubSpot.
+// Pipelines de HubSpot que en Tasquill viven dentro de un pipeline propio: Contracted Installations → Solar, HVAC Pipeline → HVAC.
+const PIPE_KEY: Record<string, string> = { default: 'solar', '878178127': 'hvac' };
 const PIPE_DIV: Record<string, string> = { default: 'solar', '29151873': 'solar', '8165027': 'roofing', '70702005': 'solar', '808691794': 'solar', '878178127': 'hvac', '945694268': '', '13362984': '' };
 
 const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '').slice(-10);
@@ -166,7 +168,7 @@ Deno.serve(async (req) => {
       const p = d.properties, did = String(d.id);
       const cid = (dc.get(did) || []).find((x) => C.has(x)), coid = (dco.get(did) || []).find((x) => CO.has(x));
       const cust = cid ? customerFor('c', cid, C.get(cid)!) : coid ? customerFor('co', coid, CO.get(coid)!) : customerFor('co', 'deal' + did, { name: p.dealname || 'HubSpot deal' });
-      const pipeKey = 'hs_' + p.pipeline, stage = stageKey.get(String(p.dealstage)) || 'hs_' + p.dealstage;
+      const pipeKey = (me.home && PIPE_KEY[String(p.pipeline)]) || 'hs_' + p.pipeline, stage = stageKey.get(String(p.dealstage)) || 'hs_' + p.dealstage;
       const history = (dn.get(did) || []).map((nid) => N.get(nid)).filter(Boolean).map((n: Rec) => ({ ts: n.hs_timestamp, by: ownerName.get(String(n.hubspot_owner_id)) || 'HubSpot', text: strip(n.hs_note_body).slice(0, 4000) })).filter((h) => h.text)
         .sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
       const id = 'hs-d-' + did, prev = existingLeads.get(id) as Rec | undefined;

@@ -52,10 +52,10 @@ const SERVICE_PIPES = JSON.parse(JSON.stringify(SERVICE_PIPES_DEFAULT));
 const STAGES = [['new', 'New lead'], ['contacted', 'Contacting'], ['qualified', 'Qualified'], ['visit', 'Visit / inspection scheduled'], ['design', 'Design'], ['measured', 'Measured / scoped'], ['proposal', 'Proposal sent'], ['financing', 'Financing approval'], ['rebate', 'Rebate / HEAT Loan'], ['insurance', 'Insurance claim'], ['negotiation', 'Negotiation'], ['won', 'Contract signed'], ['nurture', 'Long-term follow-up'], ['lost', 'Lost']];
 const STAGES_DEFAULT = STAGES.map(x => [...x]);
 // Pipeline de marketing (leads que entran desde HighLevel). Las claves de etapa son únicas entre pipelines.
-const MKT_STAGES_DEFAULT = [['warm', 'Warm Leads'], ['mcontacted', 'Contacted'], ['mappt', 'Appointment Set'], ['qualified', 'Qualified'], ['notint', 'Not Interested']];
+const MKT_STAGES_DEFAULT = [['warm', 'Warm Leads'], ['mcontacted', 'Contacted'], ['mappt', 'Appointment Set'], ['qualified', 'Qualified'], ['mwon', 'Closed Won', 'won'], ['notint', 'Not Interested']];
 const MKT_STAGES = MKT_STAGES_DEFAULT.map(x => [...x]);
 const PIPELINES = { solar: { name: 'Solar Pipeline', stages: SERVICE_PIPES.solar, entry: 'new', division: 'solar' }, hvac: { name: 'HVAC Pipeline', stages: SERVICE_PIPES.hvac, entry: 'new', division: 'hvac' }, roofing: { name: 'Roofing Pipeline', stages: SERVICE_PIPES.roofing, entry: 'new', division: 'roofing' }, marketing: { name: 'Marketing Leads', stages: MKT_STAGES, entry: 'warm', marketing: true } }; // reconstruido por applyPipelines()
-const CLOSED = ['won', 'lost', 'notint'];
+const CLOSED = ['won', 'lost', 'notint', 'mwon'];
 // Marketing si está en una etapa de marketing; si no, el pipeline de su servicio.
 const pipeOf = (stage, division) => MKT_STAGES.some(x => x[0] === stage) ? 'marketing' : (SERVICE_PIPES[division] ? division : 'solar');
 const leadPipe = l => (l.pipeline && PIPELINES[l.pipeline] && !MKT_STAGES.some(x => x[0] === l.stage)) ? l.pipeline : pipeOf(l.stage, l.division);
@@ -1903,7 +1903,7 @@ let wfDepth = 0;
 function wfAction(a, wf, kind, rec) {
   const now = new Date(), c = wfInfo(kind, rec).c, link = { kind, id: rec.id };
   {
-    if (a.type === 'task') db.tasks.unshift({ id: uid(), title: wfFill(a.title, kind, rec), due: ymd(addDays(now, num(a.days))), assignee: a.tech || (kind === 'job' ? rec.techIds[0] || '' : ''), done: false, customerId: c.id, link, wf: wf.name, createdAt: iso(now) });
+    if (a.type === 'task' && !(db.settings.noMarketingTasks && kind === 'lead' && leadPipe(rec) === 'marketing')) db.tasks.unshift({ id: uid(), title: wfFill(a.title, kind, rec), due: ymd(addDays(now, num(a.days))), assignee: a.tech || (kind === 'job' ? rec.techIds[0] || '' : ''), done: false, customerId: c.id, link, wf: wf.name, createdAt: iso(now) });
     if (a.type === 'message') {
       const t = { id: uid(), type: 'message', channel: a.channel || 'sms', body: wfFill(a.body, kind, rec), title: `${a.channel === 'email' ? 'Send email' : 'Send SMS'} to ${c.name}`, due: ymd(addDays(now, num(a.days))), assignee: '', done: false, customerId: c.id, link, wf: wf.name, createdAt: iso(now) };
       db.tasks.unshift(t);
@@ -2063,7 +2063,15 @@ ROUTES.tasks = () => {
   taskGroups = {}; groups.forEach(([label, list]) => { taskGroups[label] = list.map(t => t.id); });
   const vis = new Set(Object.values(taskGroups).flat()); [...taskSel].forEach(id => { if (!vis.has(id)) taskSel.delete(id); });
   const n = taskSel.size, allOn = vis.size > 0 && n === vis.size;
-  const row = t => { const c = cust(t.customerId); const tk = tech(t.assignee); const on = taskSel.has(t.id); return `<div class="list-item tk-row${on ? ' tk-on' : ''}" style="align-items:flex-start"><input type="checkbox" class="tk-sel" title="Select" data-act-input="taskSel" data-id="${t.id}" ${on ? 'checked' : ''}><input type="checkbox" class="tk-done" title="${t.done ? 'Mark as not done' : 'Mark complete'}" data-act-input="taskDone" data-id="${t.id}" ${t.done ? 'checked' : ''}><div style="flex:1;min-width:0"><div class="b" style="${t.done ? 'text-decoration:line-through;color:var(--muted)' : ''}">${t.type === 'message' ? (t.channel === 'email' ? '@ ' : '✉ ') : ''}${esc(t.title)}</div>${t.type === 'message' ? `<div class="small" style="white-space:pre-wrap;background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin:6px 0">${esc(t.body)}</div>` : ''}${t.notes ? `<div class="small muted">${esc(t.notes)}</div>` : ''}<div class="small muted">${taskLink(t)} · ${t.due === today ? 'Today' : fDate(parseLocal(t.due))}${t.wf ? ` · <span class="pill brand" style="font-size:11px">⚡ ${esc(t.wf)}</span>` : ''}${t.archived && t.archivedAt ? ` · Archived ${fDate(new Date(t.archivedAt))}` : ''}</div></div>${tk ? avatar(tk) : ''}${t.archived ? `<button class="btn sm" data-act="taskRestore" data-id="${t.id}">Restore</button>` : ''}${!t.archived && t.type === 'message' && !t.done && ghlOn() && c.id ? `<button class="btn sm primary" data-act="taskGhl" data-id="${t.id}">⚡ Send via HighLevel</button>` : ''}${!t.archived && t.type === 'message' && !t.done && !ghlOn() ? (t.channel === 'email' ? `<a class="btn sm primary" data-act="taskSend" data-id="${t.id}" href="mailto:${esc(c.email)}?subject=${encodeURIComponent(db.settings.company)}&body=${encodeURIComponent(t.body)}">@ Send</a>` : `<a class="btn sm primary" data-act="taskSend" data-id="${t.id}" href="sms:${esc(c.phone)}?body=${encodeURIComponent(t.body)}">✉ Send</a>`) : ''}<button class="btn ghost sm danger" data-act="taskDel" data-id="${t.id}" title="Delete">✕</button></div>`; };
+  const row = t => { const c = cust(t.customerId), tk = tech(t.assignee), on = taskSel.has(t.id), late = !t.done && t.due < today, lk = taskLink(t);
+    const send = !t.archived && t.type === 'message' && !t.done ? (ghlOn() && c.id ? `<button class="btn sm primary" data-act="taskGhl" data-id="${t.id}">⚡ Send</button>` : t.channel === 'email' ? `<a class="btn sm primary" data-act="taskSend" data-id="${t.id}" href="mailto:${esc(c.email)}?subject=${encodeURIComponent(db.settings.company)}&body=${encodeURIComponent(t.body)}">@ Send</a>` : `<a class="btn sm primary" data-act="taskSend" data-id="${t.id}" href="sms:${esc(c.phone)}?body=${encodeURIComponent(t.body)}">✉ Send</a>`) : '';
+    return `<div class="tk-row2${on ? ' tk-on' : ''}${t.done ? ' is-done' : ''}">
+      <input type="checkbox" class="tk-sel" title="Select" aria-label="Select task" data-act-input="taskSel" data-id="${t.id}" ${on ? 'checked' : ''}>
+      <button class="tk-check${t.done ? ' on' : ''}" data-act="taskToggle" data-id="${t.id}" title="${t.done ? 'Mark as not done' : 'Mark complete'}" aria-label="${t.done ? 'Mark as not done' : 'Mark complete'}">${t.done ? ico('check') : ''}</button>
+      <div class="tk-main"><button class="tk-title" data-act="taskEdit" data-id="${t.id}">${t.type === 'message' ? (t.channel === 'email' ? '@ ' : '✉ ') : ''}${esc(t.title)}</button>
+        ${t.type === 'message' ? `<div class="tk-msg">${esc(t.body)}</div>` : t.notes ? `<div class="tk-notes">${esc(t.notes)}</div>` : ''}
+        <div class="tk-meta"><span class="tk-chip${late ? ' late' : t.due === today ? ' today' : ''}">${ico('calendar')}${t.due === today ? 'Today' : fDate(parseLocal(t.due))}</span>${lk ? `<span class="tk-chip">${lk}</span>` : ''}${t.wf ? `<span class="tk-chip auto" title="Created by an automation">⚡ ${esc(t.wf)}</span>` : ''}${t.archived && t.archivedAt ? `<span class="tk-chip">Archived ${fDate(new Date(t.archivedAt))}</span>` : ''}</div></div>
+      <div class="tk-side">${tk ? `<span class="tk-who" title="${esc(tk.name)}">${avatar(tk)}<span>${esc(tk.name.split(' ')[0])}</span></span>` : '<span class="tk-who muted small">Unassigned</span>'}${send}${t.archived ? `<button class="btn sm" data-act="taskRestore" data-id="${t.id}">Restore</button>` : ''}<button class="btn ghost sm tk-del" data-act="taskDel" data-id="${t.id}" title="Delete" aria-label="Delete task">${ico('trash')}</button></div></div>`; };
   const tabs = `<div class="tk-tabs"><button class="tk-tab${view === 'active' ? ' on' : ''}" data-act="filt" data-f="taskView" data-v="active">Active <span class="muted">${all.length}</span></button><button class="tk-tab${view === 'archived' ? ' on' : ''}" data-act="filt" data-f="taskView" data-v="archived">Archived <span class="muted">${arch.length}</span></button></div>`;
   const acts = view === 'archived'
     ? `<button class="btn sm" data-act="taskBulk" data-op="restore">Restore</button><button class="btn sm" data-act="taskBulk" data-op="assign">${ico('userPlus')} Assign</button><button class="btn sm danger" data-act="taskBulk" data-op="delete">${ico('trash')} Delete</button>`
@@ -3800,7 +3808,7 @@ Object.assign(INPUT, { aiToggle: el => { db.settings.aiEnabled = el.checked; run
 
 /* ═════════════ PIPELINE EDITOR ═════════════ */
 // Las etapas de sistema no se pueden borrar (las usan HighLevel, estimados y reportes); sí se pueden renombrar y mover.
-const SYSTEM_STAGES = ['new', 'visit', 'proposal', 'won', 'lost', 'warm', 'mappt', 'notint'];
+const SYSTEM_STAGES = ['new', 'visit', 'proposal', 'won', 'lost', 'warm', 'mappt', 'mwon', 'notint'];
 const DEFAULT_PIPES = () => [
   { key: 'solar', name: 'Solar Pipeline', division: 'solar', builtin: true, stages: JSON.parse(JSON.stringify(SERVICE_PIPES_DEFAULT.solar)) },
   { key: 'hvac', name: 'HVAC Pipeline', division: 'hvac', builtin: true, stages: JSON.parse(JSON.stringify(SERVICE_PIPES_DEFAULT.hvac)) },
@@ -4388,6 +4396,7 @@ function pvCard(l, P) {
     ${close ? `<div class="kc-row"><span>${l.f && l.f.installDate ? 'Install date' : 'Close date'}:</span> ${shortDay(close)}</div>` : ''}
     <div class="kc-row kc-assoc" title="Contact">${ico('team')} ${esc(c.name)}</div>
     ${n ? `<div class="kc-next ${n.late ? 'late' : ''}" title="${esc(n.text)}">${n.late ? '⚠' : '☐'} ${esc(n.text)}${n.due ? ' · ' + shortDay(n.due) : ''}</div>` : ''}
+    ${l.dealId ? `<div class="kc-row"><span>Deal:</span> <a href="#/deal/${l.dealId}" onclick="event.stopPropagation()">${esc((PIPELINES[(db.leads.find(x => x.id === l.dealId) || {}).pipeline] || {}).name || 'Open deal')}</a></div>` : ''}
     ${(() => { const j = closed ? leadJob(l) : null; return j ? `<div class="kc-row"><span>Job:</span> <a href="#/job/${j.id}" onclick="event.stopPropagation()">${esc(j.number)}</a></div>` : ''; })()}
     <div class="kc-foot">${on ? `<span class="kc-own"><span class="avatar xs" title="Assigned to ${esc(on)}">${initials(on)}</span>${esc(on.split(' ')[0])}</span>` : '<span class="kc-own muted"><span class="avatar xs none" aria-hidden="true">?</span>Unassigned</span>'}${P.division ? '' : divPill(l.division)}${closed ? '' : `<span class="age ${ac}" title="${d} days in this stage (limit ${stageLimit(l)})">${d}d in stage</span>`}</div>
     <div class="kc-stagebar"><select class="kc-stage-sel" data-act-input="pvStageSel" data-id="${l.id}" aria-label="Stage for ${esc(l.title || c.name)}">${P.stages.map(([k, v]) => `<option value="${k}" ${l.stage === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}${P.stages.some(x => x[0] === l.stage) ? '' : `<option selected>${esc(leadStageName(l))}</option>`}</select><span class="small muted">Status updated ${ago(l.stageAt || l.createdAt)} ago</span></div>
@@ -10022,7 +10031,7 @@ INPUT.oppTypes = el => {
 };
 /* ═════════════ Portal (Part 4): company header, switcher, top actions, mobile Home / Apps / Settings ═════════════ */
 { const _ral = roleAllowList; roleAllowList = function () { const a = _ral(); return a ? [...new Set([...a, 'me', 'apps'])] : a; }; }
-const APP_VERSION = '20261224a';
+const APP_VERSION = '20261231a';
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
 // Empresa activa: logo, nombre y ciudad/estado (Settings › Company).
 function coInfo() {
@@ -11882,5 +11891,138 @@ Object.assign(INPUT, {
 });
 // Apps: grupo Payments (solo lo que el rol puede abrir; appOK lo filtra).
 APP_CATS.splice(APP_CATS.findIndex(c => c[0] === 'Business'), 0, ['Payments', [['invoices', 'Invoices', 'receipt'], ['recurring', 'Recurring invoices', 'repeat'], ['contracts', 'Documents & contracts', 'pen'], ['orders', 'Orders', 'box'], ['paylinks', 'Payment links', 'link'], ['transactions', 'Transactions', 'dollar'], ['plans', 'Subscriptions', 'repeat'], ['products', 'Products', 'tag'], ['coupons', 'Coupons', 'tag'], ['giftcards', 'Gift cards', 'gift']]]);
+/* ═════════════ Leads → Marketing Leads; Closed Won → deal en el pipeline del servicio ═════════════ */
+// La etapa "Closed Won" de Marketing Leads (clave mwon). Si la empresa ya editó sus pipelines, se agrega antes de "Not Interested".
+function mktEnsureWon() {
+  const L = db && db.settings && db.settings.pipelines; if (!L) return false;
+  const mk = L.find(p => p.marketing); if (!mk || mk.stages.some(st => st[0] === 'mwon' || st[2] === 'won')) return false;
+  const i = mk.stages.findIndex(st => st[0] === 'notint'); mk.stages.splice(i < 0 ? mk.stages.length : i, 0, ['mwon', 'Closed Won', 'won']); return true;
+}
+const mktWonKey = () => { const mk = (db.settings.pipelines || []).find(p => p.marketing); const st = mk && mk.stages.find(x => x[2] === 'won' || x[0] === 'mwon'); return st ? st[0] : 'mwon'; };
+// Pipeline del servicio para un lead de marketing: el pipeline propio de su división (Solar, HVAC, Roofing).
+function svcPipeFor(l) {
+  const div = l.division && DIV[l.division] ? l.division : 'solar';
+  const P = (db.settings.pipelines || DEFAULT_PIPES()).find(p => !p.marketing && p.builtin && p.division === div) || (db.settings.pipelines || DEFAULT_PIPES()).find(p => !p.marketing && p.division === div);
+  return P ? [P.key, div, (P.stages.find(st => !st[2]) || P.stages[0])[0]] : [div, div, 'new'];
+}
+// Crea (una sola vez) el deal de servicio de un lead de marketing cerrado. El id fijo evita duplicados entre dispositivos.
+function mktWonDeal(l) {
+  if (!l || l.stage !== mktWonKey()) return null;
+  const id = 'mw-' + l.id; let d = db.leads.find(x => x.id === id || x.fromLeadId === l.id);
+  if (d) { if (!l.dealId) l.dealId = d.id; return d; }
+  const [pk, div, stage] = svcPipeFor(l), now = iso(new Date());
+  d = { id, customerId: l.customerId, division: div, pipeline: pk, stage, stageAt: now, createdAt: now, title: l.title || `${DIV[div].name} — ${cust(l.customerId).name}`, value: num(l.value), owner: l.owner || '', source: l.source || 'Marketing', sourceKey: l.sourceKey || '', fromLeadId: l.id, notes: l.notes || '',
+    history: [{ ts: now, by: me(), text: `Created from marketing lead (Closed Won)` }] };
+  db.leads.unshift(d); l.dealId = id;
+  l.history = [{ ts: now, by: me(), text: `Closed Won → deal created in ${PIPELINES[pk] ? PIPELINES[pk].name : DIV[div].name}` }, ...(l.history || [])].slice(0, 120);
+  log(`Marketing lead closed: deal created in ${PIPELINES[pk] ? PIPELINES[pk].name : DIV[div].name} for ${cust(l.customerId).name}`); emit('lead.created', 'lead', d);
+  return d;
+}
+{ const _mv = moveLeadStage; moveLeadStage = (l, to) => { const ok = _mv(l, to); if (ok && l && l.stage === mktWonKey()) { const d = mktWonDeal(l); if (d) { save(); setTimeout(() => toast(`Deal created in ${PIPELINES[d.pipeline] ? PIPELINES[d.pipeline].name : 'its pipeline'}`), 50); } } return ok; }; }
+// Al abrir Tasquill: agrega la etapa Closed Won y crea los deals de leads cerrados en otro dispositivo o por una automatización.
+let mktSweepAt = 0;
+function mktSweep() {
+  if (!db || !db.settings || Date.now() - mktSweepAt < 60e3) return; mktSweepAt = Date.now();
+  if (cloud.on && !canEditSettings() && !['office', 'ops', 'ops_manager', 'sales_manager', 'marketing'].includes(cloud.role)) return;
+  let ch = false; if (canEditSettings() && mktEnsureWon()) { ch = true; applyPipelines(); }
+  const k = mktWonKey(); db.leads.filter(l => l.stage === k && !l.dealId).forEach(l => { if (mktWonDeal(l)) ch = true; });
+  if (ch) save();
+}
+{ const _r = render; render = (...a) => { try { mktSweep(); } catch (e) { console.warn('mktSweep', e); } return _r(...a); }; }
+// Ajustes › Pipelines: cómo entran los leads.
+{ const _pe = ROUTES.pipelinesEdit; ROUTES.pipelinesEdit = (...a) => { const h = _pe(...a); if (!canEditSettings()) return h;
+  const card = `<div class="card mb" id="leadRouting"><div class="card-h"><h3>How leads come in</h3></div><div class="card-b small">
+    <p>Every new lead (HighLevel forms, website, Meta, calendars) lands in <b>Marketing Leads</b>. It moves to the Solar, HVAC or Roofing pipeline only when it reaches <b>Closed Won</b> — Tasquill then creates the deal in that service’s pipeline.</p>
+    <label class="f" style="max-width:420px">Tasks for marketing leads<select class="inp" data-act-input="mktTasks"><option value="1" ${db.settings.noMarketingTasks ? '' : 'selected'}>Create tasks (first call, visit prep, automations)</option><option value="0" ${db.settings.noMarketingTasks ? 'selected' : ''}>Don’t create tasks — only operations tasks</option></select></label></div></div>`;
+  const k = h.indexOf('<div class="card'); return k > 0 ? h.slice(0, k) + card + h.slice(k) : h + card; }; }
+INPUT.mktTasks = el => { if (!canEditSettings()) return; db.settings.noMarketingTasks = el.value === '0'; save(); toast(db.settings.noMarketingTasks ? 'Marketing leads won’t get tasks' : 'Marketing leads get tasks again'); };
+// Color de marca (Settings › Company › Brand color) en toda la interfaz: selección, íconos activos, pestañas, casillas.
+let brandApplied = null;
+function applyBrandColor() {
+  const c = /^#[0-9a-f]{6}$/i.test((db && db.settings && db.settings.brandColor) || '') ? db.settings.brandColor.toLowerCase() : '';
+  if (c === brandApplied) return; brandApplied = c; const h = document.documentElement;
+  if (c) { h.style.setProperty('--brand', c); h.classList.add('cbrand'); } else { h.style.removeProperty('--brand'); h.classList.remove('cbrand'); }
+}
+{ const _r = render; render = (...a) => { try { applyBrandColor(); } catch (e) { /* ignore */ } return _r(...a); }; }
+{ const _s = INPUT.setting; INPUT.setting = el => { _s(el); if (el.dataset.k === 'brandColor') applyBrandColor(); }; }
+// Menú: grupo Operations con Tasks (y el trabajo de campo), para encontrar las tareas sin buscarlas en Inbox.
+{ const ops = ['tasks', 'field', 'permits', 'service'];
+  NAV_GROUPS.forEach(g => { g.items = g.items.filter(r => !ops.includes(r)); });
+  NAV_GROUPS.splice(NAV_GROUPS.findIndex(g => g.k === 'inbox') + 1, 0, { k: 'operations', label: 'Operations', ic: 'briefcase', items: ops });
+  const so = APP_CATS.find(c => c[0] === 'Sales & Operations'); if (so && !so[1].some(x => x[0] === 'tasks')) so[1].splice(0, 0, ['tasks', 'Tasks', 'checkSquare']);
+  NAV_ICON.tasks = NAV_ICON.tasks || 'checkSquare'; }
+/* ═════════════ Acciones masivas: deals y proyectos (seleccionar todo de una) ═════════════ */
+const dealSel = new Set(), jobSel = new Set(); let pvLastIds = [], jobLastIds = [];
+const csvOut = (name, rows) => download(`${name}-${ymd(new Date())}.csv`, '\ufeff' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
+const bkBar = (kind, n, total, acts) => `<div class="tk-bulk bk-bar${n ? ' on' : ''}"><label class="tk-all"><input type="checkbox" class="tk-sel" data-act-input="bkAll" data-k="${kind}" ${n && n === total ? 'checked' : ''} ${total ? '' : 'disabled'}> Select all <span class="muted">(${total})</span></label>${n ? `<b class="tk-count">${n} selected</b><div class="tk-acts">${acts}<button class="btn sm ghost" data-act="bkClear" data-k="${kind}">Clear</button></div>` : `<span class="muted small">Tick rows, or select all, to act on many at once.</span>`}</div>`;
+const bkBox = (kind, id, on, label) => `<input type="checkbox" class="tk-sel" data-act-input="bkOne" data-k="${kind}" data-id="${id}" ${on ? 'checked' : ''} aria-label="Select ${esc(label)}" onclick="event.stopPropagation()">`;
+// Deals: vista de tabla con casillas.
+{ const _pt = pvTable; pvTable = (pk, P, leads) => {
+  pvLastIds = leads.map(l => l.id); const vis = new Set(pvLastIds); [...dealSel].forEach(id => { if (!vis.has(id)) dealSel.delete(id); });
+  const n = dealSel.size, all = n > 0 && n === pvLastIds.length;
+  let h = _pt(pk, P, leads).replace('<thead><tr>', `<thead><tr><th style="width:34px"><input type="checkbox" class="tk-sel" data-act-input="bkAll" data-k="deal" ${all ? 'checked' : ''} aria-label="Select all deals"></th>`)
+    .replace(/<tr class="pv-row([^"]*)" data-lead-row="([^"]+)">/g, (m, cls, id) => `<tr class="pv-row${cls}${dealSel.has(id) ? ' tk-on' : ''}" data-lead-row="${id}"><td>${bkBox('deal', id, dealSel.has(id), 'deal')}</td>`)
+    .replace('<td colspan="8"><div class="empty">No deals match', '<td colspan="9"><div class="empty">No deals match');
+  const acts = `<button class="btn sm primary" data-act="dealBulk" data-op="stage">Move to stage</button><button class="btn sm" data-act="dealBulk" data-op="owner">${ico('userPlus')} Assign owner</button><button class="btn sm" data-act="dealBulk" data-op="csv">${ico('download')} Export</button>${canAdmin() ? `<button class="btn sm danger" data-act="dealBulk" data-op="delete">${ico('trash')} Delete</button>` : ''}`;
+  return bkBar('deal', n, pvLastIds.length, acts) + h;
+}; }
+// En el tablero, un acceso directo a la selección masiva (cambia a la vista de tabla).
+{ const _p = ROUTES.pipeline; ROUTES.pipeline = (...a) => { const h = _p(...a); if (PV().view === 'table') return h;
+  const k = h.indexOf('<div class="kanban hs"'); return k > 0 ? h.slice(0, k) + `<div class="bk-hint"><button class="btn sm" data-act="pvView" data-v="table">${ico('check')} Select deals for bulk actions</button></div>` + h.slice(k) : h; }; }
+// Proyectos.
+{ const _j = ROUTES.jobs; ROUTES.jobs = (...a) => {
+  let h = _j(...a); const ids = [...h.matchAll(/<tr class="click" data-go="#\/job\/([^"]+)">/g)].map(m => m[1]); jobLastIds = ids;
+  const vis = new Set(ids); [...jobSel].forEach(id => { if (!vis.has(id)) jobSel.delete(id); });
+  const n = jobSel.size, all = n > 0 && n === ids.length;
+  h = h.replace('<table class="jb-table"><thead><tr>', `<table class="jb-table"><thead><tr><th style="width:34px"><input type="checkbox" class="tk-sel" data-act-input="bkAll" data-k="job" ${all ? 'checked' : ''} aria-label="Select all projects"></th>`)
+    .replace(/<tr class="click" data-go="#\/job\/([^"]+)">/g, (m, id) => `<tr class="click${jobSel.has(id) ? ' tk-on' : ''}" data-go="#/job/${id}"><td>${bkBox('job', id, jobSel.has(id), 'project')}</td>`);
+  const acts = `<button class="btn sm primary" data-act="jobBulk" data-op="status">Change status</button><button class="btn sm" data-act="jobBulk" data-op="crew">${ico('userPlus')} Add crew</button><button class="btn sm" data-act="jobBulk" data-op="csv">${ico('download')} Export</button>${canAdmin() ? `<button class="btn sm danger" data-act="jobBulk" data-op="delete">${ico('trash')} Delete</button>` : ''}`;
+  const k = h.indexOf('<div class="table-wrap"><table class="jb-table">'); return k > 0 ? h.slice(0, k) + bkBar('job', n, ids.length, acts) + h.slice(k) : h;
+}; }
+const bkSet = k => k === 'deal' ? dealSel : jobSel, bkIds = k => k === 'deal' ? pvLastIds : jobLastIds;
+const toTrash = (coll, rec, name) => { db.trash = db.trash || []; db.trash = db.trash.filter(t => t.id !== rec.id); db.trash.unshift({ id: rec.id, coll, name, data: JSON.parse(JSON.stringify(rec)), deletedAt: iso(new Date()), deletedBy: me() }); };
+Object.assign(INPUT, {
+  bkOne: el => { const s = bkSet(el.dataset.k); el.checked ? s.add(el.dataset.id) : s.delete(el.dataset.id); render(); },
+  bkAll: el => { const s = bkSet(el.dataset.k); if (el.checked) bkIds(el.dataset.k).forEach(id => s.add(id)); else s.clear(); render(); },
+});
+Object.assign(ACT, {
+  bkClear: el => { bkSet(el.dataset.k).clear(); render(); },
+  dealBulk: el => {
+    const op = el.dataset.op, L = db.leads.filter(l => dealSel.has(l.id)), n = L.length, w = n === 1 ? 'deal' : 'deals', now = iso(new Date());
+    const fin = msg => { dealSel.clear(); save(); render(); toast(msg); };
+    if (!n) return;
+    if (op === 'stage') { const pk = leadPipe(L[0]), P = PIPELINES[pk];
+      form({ title: `Move ${n} ${w}`, saveLabel: 'Move', fields: [{ k: 'stage', label: `Stage (${P.name})`, type: 'select', options: P.stages.map(([k, v]) => [k, v]) }, ...(L.some(l => leadPipe(l) !== pk) ? [{ type: 'html', html: '<p class="small warn-box full">Only deals in this pipeline are moved.</p>' }] : [])],
+        onSave(v) { let r = ''; if (v.stage === 'lost') { r = (prompt('Why were these deals lost? (required)') || '').trim(); if (!r) return false; }
+          let moved = 0; L.filter(l => leadPipe(l) === pk && l.stage !== v.stage).forEach(l => { const from = leadStageName(l); l.stage = v.stage; l.stageAt = now; if (r) l.lostReason = r; l.history = [{ ts: now, by: me(), text: `Stage ${from} → ${leadStageName(l)} (bulk)` }, ...(l.history || [])].slice(0, 120); emit('lead.stage', 'lead', l, { to: l.stage }); if (l.stage === mktWonKey()) mktWonDeal(l); moved++; });
+          log(`${moved} deals moved to ${(P.stages.find(s => s[0] === v.stage) || [, v.stage])[1]} (bulk)`); setTimeout(() => fin(`${moved} ${moved === 1 ? 'deal' : 'deals'} moved`), 0); } });
+    } else if (op === 'owner') form({ title: `Assign ${n} ${w}`, saveLabel: 'Assign', fields: [{ k: 'owner', label: 'Owner', type: 'select', options: [['', '— Unassigned'], ...db.techs.map(t => [t.id, t.name])] }],
+      onSave(v) { L.forEach(l => { l.owner = v.owner; l.history = [{ ts: now, by: me(), text: `Owner → ${v.owner ? (tech(v.owner) || {}).name : 'unassigned'} (bulk)` }, ...(l.history || [])].slice(0, 120); }); setTimeout(() => fin(`${n} ${w} assigned`), 0); } });
+    else if (op === 'csv') csvOut('deals', [['Customer', 'Deal', 'Pipeline', 'Stage', 'Value', 'Owner', 'Source', 'Created'], ...L.map(l => [cust(l.customerId).name, l.title, (PIPELINES[leadPipe(l)] || {}).name || '', leadStageName(l), num(l.value).toFixed(2), leadOwnerName(l), srcEN(l.source), l.createdAt ? ymd(new Date(l.createdAt)) : ''])]);
+    else if (op === 'delete' && canAdmin()) confirmDlg(`Delete ${n} ${w}? They go to the trash (admins can restore them).`, () => { const ids = new Set(L.map(l => l.id)); L.forEach(l => toTrash('leads', l, `${cust(l.customerId).name} — ${l.title || 'deal'}`)); db.leads = db.leads.filter(l => !ids.has(l.id)); dealSel.clear(); log(`${n} deals deleted (bulk)`); toast(`${n} ${w} deleted`); });
+  },
+  jobBulk: el => {
+    const op = el.dataset.op, J = db.jobs.filter(j => jobSel.has(j.id)), n = J.length, w = n === 1 ? 'project' : 'projects';
+    const fin = msg => { jobSel.clear(); save(); render(); toast(msg); };
+    if (!n) return;
+    if (op === 'status') form({ title: `Change status of ${n} ${w}`, saveLabel: 'Change', fields: [{ k: 'status', label: 'Status', type: 'select', options: Object.entries(JOB_ST).map(([k, v]) => [k, v[0]]) }],
+      onSave(v) { J.forEach(j => { if (j.status !== v.status) { j.status = v.status; emit('job.status', 'job', j, { to: v.status }); } }); log(`${n} projects → ${JOB_ST[v.status][0]} (bulk)`); setTimeout(() => fin(`${n} ${w} updated`), 0); } });
+    else if (op === 'crew') form({ title: `Add crew to ${n} ${w}`, saveLabel: 'Add', fields: [{ k: 'tech', label: 'Team member', type: 'select', options: db.techs.map(t => [t.id, t.name]) }],
+      onSave(v) { if (!v.tech) return false; J.forEach(j => { j.techIds = [...new Set([...(j.techIds || []), v.tech])]; }); setTimeout(() => fin(`${(tech(v.tech) || {}).name || 'Crew'} added to ${n} ${w}`), 0); } });
+    else if (op === 'csv') csvOut('projects', [['#', 'Project', 'Service', 'Customer', 'Scheduled', 'Crew', 'Status', 'Amount'], ...J.map(j => [j.number, j.title, (DIV[j.division] || {}).name || '', cust(j.customerId).name, j.start ? ymd(j.start) : '', (j.techIds || []).map(t => (tech(t) || {}).name).filter(Boolean).join(' / '), (JOB_ST[j.status] || [j.status])[0], totalOf(j.items || []).toFixed(2)])]);
+    else if (op === 'delete' && canAdmin()) confirmDlg(`Delete ${n} ${w}? They go to the trash (admins can restore them).`, () => { const ids = new Set(J.map(j => j.id)); J.forEach(j => toTrash('jobs', j, `${j.number} ${j.title || ''}`)); db.jobs = db.jobs.filter(j => !ids.has(j.id)); jobSel.clear(); log(`${n} projects deleted (bulk)`); toast(`${n} ${w} deleted`); });
+  },
+});
+// Contactos: la casilla del encabezado selecciona todos los de la lista (no solo la página).
+INPUT.cuSelAll = el => { const f = CU(); f.sel = el.checked ? cuList().map(c => c.id) : []; render(); };
+// Tareas: marcar hecha con un botón redondo y editar desde el título.
+Object.assign(ACT, {
+  taskToggle: el => { const t = byId('tasks', el.dataset.id); if (!t) return; t.done = !t.done; t.doneAt = t.done ? iso(new Date()) : null; save(); render(); if (t.done) toast('Task completed'); },
+  taskEdit: el => { const t = byId('tasks', el.dataset.id); if (!t) return;
+    form({ title: 'Task', fields: [{ k: 'title', label: 'Task', value: t.title, required: true, full: true }, { k: 'due', label: 'Due date', type: 'date', value: t.due }, { k: 'assignee', label: 'Assign to', type: 'select', options: techOptions(), value: t.assignee || '' },
+      ...(t.type === 'message' ? [{ k: 'body', label: t.channel === 'email' ? 'Email' : 'Text message', type: 'textarea', value: t.body || '', full: true }] : []), { k: 'notes', label: 'Notes', type: 'textarea', value: t.notes || '', full: true },
+      { type: 'html', html: `<p class="small muted full" style="margin:0">${[taskLink(t) && 'Linked to ' + taskLink(t), t.wf && `Created by the automation “${esc(t.wf)}”`, t.createdAt && 'Created ' + fDate(new Date(t.createdAt))].filter(Boolean).join(' · ')}</p>` }],
+      onSave(v) { Object.assign(t, { title: v.title, due: v.due || t.due, assignee: v.assignee, notes: v.notes }, t.type === 'message' ? { body: v.body } : {}); } }); },
+});
 boot();
 })();
