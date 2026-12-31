@@ -186,7 +186,8 @@ begin
       'color', c->'color', 'capacity', coalesce(nullif(c->>'capacity', '')::int, 1), 'eventAt', c->'eventAt'),
     'users', us, 'busy', busy, 'taken', taken, 'days', days, 'now', now(), 'tz', b.tz,
     'company', jsonb_build_object('name', coalesce(nullif(b.st->'bp'->>'name', ''), b.st->>'company', ''), 'phone', coalesce(nullif(b.st->'bp'->>'phone', ''), b.st->>'phone', ''),
-      'logo', case when length(coalesce(b.st->'bp'->>'logo', b.st->>'logo', '')) < 400000 then coalesce(b.st->'bp'->>'logo', b.st->>'logo') end));
+      'logo', case when length(coalesce(b.st->'bp'->>'logo', b.st->>'logo', '')) < 400000 then coalesce(b.st->'bp'->>'logo', b.st->>'logo') end,
+      'color', case when coalesce(b.st->>'brandColor', '') ~ '^#[0-9a-fA-F]{6}$' then b.st->>'brandColor' end));
 end $$;
 
 create or replace function public.opsboss_book_create(p_key text, p_start timestamptz, p_name text, p_email text, p_phone text, p_answers jsonb, p_notes text) returns jsonb

@@ -39,6 +39,7 @@ begin
   execute 'set local role anon';
   r := public.opsboss_book_info('pubkeypersonal000001');
   insert into t_results values ('info returns the calendar and staff first name', r->'cal'->>'name' = 'Solar consult' and r->'users'->0->>'name' = 'Ann' and r->>'tz' = 'America/New_York', left(r::text, 200));
+  insert into t_results values ('info gives the company brand color field', r->'company' ? 'color', left((r->'company')::text, 200));
   insert into t_results values ('info hides the location value', not (r::text like '%We call you%'), '');
   r := public.opsboss_book_info('pubkeyinactive000004');
   insert into t_results values ('inactive calendar is not public', r->>'error' = 'invalid', r::text);

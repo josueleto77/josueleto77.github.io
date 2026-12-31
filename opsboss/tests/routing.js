@@ -36,6 +36,7 @@ const setDb = async (p, f) => { await p.evaluate(f); await p.reload(); await p.w
   await setDb(p, () => { const d = JSON.parse(localStorage.getItem('opsboss.v1')); d.settings.brandColor = '#0e9f6e'; localStorage.setItem('opsboss.v1', JSON.stringify(d)); });
   ok(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() === '#0e9f6e' && document.documentElement.classList.contains('cbrand')), 'brand color drives the whole palette');
   ok(await p.evaluate(() => getComputedStyle(document.querySelector('.create-btn')).backgroundColor === 'rgb(14, 159, 110)'), 'Create button uses the brand color');
+  ok(await p.evaluate(() => { const b = [...document.querySelectorAll('#nav a .badge, .icon-btn .cnt, .bell-n')].filter(x => x.offsetParent); return b.length > 0 && b.every(x => getComputedStyle(x).backgroundColor === 'rgb(14, 159, 110)'); }), 'bubbles (menu counters, notifications) use the brand color');
   // ── Operations › Tasks ──
   ok(await p.evaluate(() => { const g = [...document.querySelectorAll('#nav details, #nav .nav-group, #nav [data-g]')].find(x => /Operations/.test(x.textContent)); return !!g && !!g.querySelector('a[href="#/tasks"]'); }), 'Operations group in the menu has Tasks');
   await go(p, '#/tasks');

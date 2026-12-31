@@ -1,6 +1,12 @@
 /* Tasquill — Página pública para revisar y firmar un documento o contrato (sign.html?t=<token>).
    No requiere cuenta. La firma se guarda con nombre, IP y navegador (opsboss_doc_sign). */
 (() => {
+// Color de marca de la empresa en toda la página (botones, enlaces, burbujas, selecciones).
+function tqBrand(color) {
+  if (!/^#[0-9a-f]{6}$/i.test(color || '')) return;
+  const h = document.documentElement; h.style.setProperty('--brand', color); h.style.setProperty('--acc', color); h.classList.add('cbrand');
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = color;
+}
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,7 +24,7 @@ function docRender(t) {
 const fail = (t, m) => { root.innerHTML = `<div class="pcard"><div class="done"><div class="ic" style="background:#fef2f2;color:#dc2626">!</div><h2>${esc(t)}</h2><p class="muted">${esc(m)}</p></div></div>`; };
 function render() {
   const d = D.doc, C = D.company, open = ['sent', 'viewed'].includes(d.status), expired = d.expires && new Date(d.expires + 'T23:59:59') < new Date();
-  if (C.color) document.documentElement.style.setProperty('--acc', C.color);
+  tqBrand(C.color);
   document.title = `${d.title || 'Document'} — ${C.name || ''}`;
   const st = d.status === 'signed' ? `<span class="st ok">✓ Signed by ${esc(d.signedBy)} · ${fDate(d.signedAt)}</span>` : d.status === 'declined' ? '<span class="st bad">Declined</span>' : expired ? '<span class="st bad">Expired</span>' : '<span class="st">Waiting for your signature</span>';
   root.innerHTML = `<div class="pcard"><div class="co">${C.logo ? `<img src="${esc(C.logo)}" alt="">` : ''}<div><b>${esc(C.name || '')}</b><div class="muted" style="font-size:12.5px">${esc([C.phone, C.email].filter(Boolean).join(' · '))}</div></div></div>

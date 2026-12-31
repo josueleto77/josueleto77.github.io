@@ -2,6 +2,12 @@
    No requiere cuenta. La página solo calcula qué horas mostrar; el servidor (opsboss_book_create) vuelve a revisar
    cada regla antes de reservar, así que nadie puede saltarse horarios, límites ni choques. */
 (() => {
+// Color de marca de la empresa en toda la página (botones, enlaces, burbujas, selecciones).
+function tqBrand(color) {
+  if (!/^#[0-9a-f]{6}$/i.test(color || '')) return;
+  const h = document.documentElement; h.style.setProperty('--brand', color); h.style.setProperty('--acc', color); h.classList.add('cbrand');
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = color;
+}
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -118,7 +124,7 @@ async function load(quiet) {
   if (!d || d.error) { fail('This booking page isn’t available', 'The link may have changed. Please contact the business for a new one.'); return; }
   D = d; D.users = d.users || []; D.busy = d.busy || []; D.taken = d.taken || {}; D.days = d.days || {};
   document.title = `${d.cal.name || 'Book'} — ${d.company.name || ''}`;
-  if (/^#[0-9a-f]{6}$/i.test(d.cal.color || '')) document.documentElement.style.setProperty('--acc', d.cal.color);
+  tqBrand(d.company.color || d.cal.color);
 }
 if (!/^[a-z0-9]{16,64}$/.test(key)) { fail('Invalid link', 'Open the full booking link the business shared with you.'); return; }
 if (!window.supabase || !CFG.url) { fail('Couldn’t load', 'Check your internet connection and reload the page.'); return; }

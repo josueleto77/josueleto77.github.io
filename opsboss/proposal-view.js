@@ -140,7 +140,8 @@
     css(); p = p || {}; o = o || {};
     const co = o.company || {}, cu = o.customer || {}, b = p.brand || {};
     const svcs = p.services || [];
-    const style = `${b.color ? `--nx:${esc(b.color)};` : ''}${b.accent ? `--nx2:${esc(b.accent)};` : ''}`;
+    const bc = (/^#[0-9a-f]{6}$/i.test(o.brandColor || '') && o.brandColor) || b.color;
+    const style = `${bc ? `--nx:${esc(bc)};` : ''}${b.accent ? `--nx2:${esc(b.accent)};` : ''}`;
     const logo = b.logo ? `<img src="${esc(b.logo)}" alt="${esc(co.name || 'Nexis Power')}">` : `<span class="nxp-mark">${ICON.solar}</span><span>${esc((co.name || 'Nexis Power').toUpperCase())}</span>`;
     const names = svcs.map(s => s.short || s.title);
     const net = n(p.net || p.total);
@@ -187,7 +188,8 @@
   function agreement(p, o) {
     css(); p = p || {}; o = o || {};
     const co = o.company || {}, cu = o.customer || {}, b = p.brand || {}, a = p.agreement || {}, sg = o.signed, csg = o.contractorSigned;
-    const style = `${b.color ? `--nx:${esc(b.color)};` : ''}`;
+    const bc = (/^#[0-9a-f]{6}$/i.test(o.brandColor || '') && o.brandColor) || b.color;
+    const style = `${bc ? `--nx:${esc(bc)};` : ''}`;
     const addr = [cu.address, [cu.city, cu.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
     const svc = p.services || [], bal = Math.max(0, n(p.total) - n(p.deposit));
     return `<div class="nxa" style="${style}">
@@ -391,7 +393,7 @@
     if (!document.getElementById('nxd-css')) { const s = document.createElement('style'); s.id = 'nxd-css'; s.textContent = CSS3; document.head.appendChild(s); }
     const co = o.company || {}, cu = o.customer || {}, th = p.theme || {}, b = p.brand || {}, C = p.co || {};
     const svcs = p.services || [], one = svcs.length === 1 ? svcs[0] : null;
-    const ac = th.accent || b.color, dk = th.dark;
+    const ac = (/^#[0-9a-f]{6}$/i.test(o.brandColor || '') && o.brandColor) || th.accent || b.color, dk = th.dark;
     const style = `${ac ? `--ac:${esc(ac)};` : ''}${dk ? `--dk:${esc(dk)};` : ''}${th.highlight ? `--hl:${esc(th.highlight)};` : ''}`;
     const coName = co.name || th.name || 'Tasquill';
     const tlogo = safeUrl(th.logo);

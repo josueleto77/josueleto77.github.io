@@ -3,6 +3,12 @@
    (opsboss_paylink_checkout); esta página solo muestra el resumen. Al terminar, el cliente va al portal de la factura
    para pagar con tarjeta (Stripe) o ver las instrucciones de pago de la empresa. */
 (() => {
+// Color de marca de la empresa en toda la página (botones, enlaces, burbujas, selecciones).
+function tqBrand(color) {
+  if (!/^#[0-9a-f]{6}$/i.test(color || '')) return;
+  const h = document.documentElement; h.style.setProperty('--brand', color); h.style.setProperty('--acc', color); h.classList.add('cbrand');
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = color;
+}
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,7 +21,7 @@ const fail = (t, m) => { root.innerHTML = `<div class="done"><div class="ic" sty
 function render() {
   const L = D.link, C = D.company, sub = L.price * qty, rate = Number(C.taxRate) || 0;
   const pre = Math.max(0, sub - off), total = L.tax ? pre * (1 + rate / 100) : pre;
-  if (C.color) document.documentElement.style.setProperty('--acc', C.color);
+  tqBrand(C.color);
   document.title = `${L.title} — ${C.name || 'Pay'}`;
   root.innerHTML = `<div class="co">${C.logo ? `<img src="${esc(C.logo)}" alt="">` : ''}<b>${esc(C.name || '')}</b></div>
     ${L.image ? `<img class="pl-img" src="${esc(L.image)}" alt="">` : ''}

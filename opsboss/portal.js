@@ -1,6 +1,12 @@
 /* Tasquill — Portal del cliente: ver, firmar y pagar estimados y facturas.
    No requiere cuenta: el acceso es el token secreto del link. Toda validación ocurre en el servidor. */
 (() => {
+// Color de marca de la empresa en toda la página (botones, enlaces, burbujas, selecciones).
+function tqBrand(color) {
+  if (!/^#[0-9a-f]{6}$/i.test(color || '')) return;
+  const h = document.documentElement; h.style.setProperty('--brand', color); h.style.setProperty('--acc', color); h.classList.add('cbrand');
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = color;
+}
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -111,7 +117,7 @@ function wireDecline() {
   };
 }
 // Contrato: se abre desde “Sign Agreement” al final de la propuesta.
-function agrCtx(signed) { const r = data.record; return { company: data.company, customer: data.customer, number: r.number, date: new Date().toISOString(), validUntil: r.validUntil, signed }; }
+function agrCtx(signed) { const r = data.record; return { company: data.company, brandColor: data.company.color, customer: data.customer, number: r.number, date: new Date().toISOString(), validUntil: r.validUntil, signed }; }
 function renderAgreement() {
   const r = data.record, c = data.company;
   const total = (r.proposal || {}).total, dep = (r.proposal || {}).deposit;
@@ -134,7 +140,7 @@ function renderAgreement() {
 // Propuesta con la marca de Nexis Power (si el estimado se hizo con el Proposal builder).
 function propHTML() {
   const r = data.record; if (!r.proposal || !window.NexisProposal) return '';
-  return `<div style="margin-bottom:16px">${window.NexisProposal.html(r.proposal, { company: data.company, customer: data.customer, number: r.number, date: r.createdAt, validUntil: r.validUntil })}</div>`;
+  return `<div style="margin-bottom:16px">${window.NexisProposal.html(r.proposal, { company: data.company, brandColor: data.company.color, customer: data.customer, number: r.number, date: r.createdAt, validUntil: r.validUntil })}</div>`;
 }
 function renderApproved() {
   const r = data.record, c = data.company, opt = (r.options || [])[r.selected ?? 0];
@@ -185,7 +191,7 @@ async function load() {
   const { data: d, error } = await sb.rpc('opsboss_portal_get', { p_token: token });
   if (error) { fail('We couldn’t load your document', 'Check your connection and try again.'); return; }
   if (d?.error) { fail('Invalid link', 'This link expired or was replaced. Ask the company that sent it for a new one.'); return; }
-  data = d;
+  data = d; tqBrand(d.company && d.company.color);
   document.title = `${d.kind === 'estimate' ? 'Estimate' : d.record.kind === 'deposit' ? 'Deposit' : 'Invoice'} ${d.record.number} — ${d.company.name || ''}`;
   if (d.kind === 'estimate') { if (d.record.selected != null) sel = d.record.selected; renderEstimate(); } else renderInvoice();
 }
@@ -235,7 +241,7 @@ async function loadProject() {
   const { data: d, error } = await sb.rpc('opsboss_portal_project', { p_token: ptoken });
   if (error) { fail('We couldn’t load your project', 'Check your connection and try again.'); return; }
   if (d?.error) { fail('Invalid link', 'This link expired or was replaced. Ask the company that sent it for a new one.'); return; }
-  data = d; document.title = `${d.project.title} — ${d.company.name || ''}`;
+  data = d; tqBrand(d.company && d.company.color); document.title = `${d.project.title} — ${d.company.name || ''}`;
   renderProject();
 }
 

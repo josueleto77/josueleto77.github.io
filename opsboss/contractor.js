@@ -1,6 +1,12 @@
 /* Tasquill — Página del contratista: ver el work order, aceptarlo con firma, marcar inicio y terminado.
    No requiere cuenta: el acceso es el token secreto del link. Toda validación ocurre en el servidor. */
 (() => {
+// Color de marca de la empresa en toda la página (botones, enlaces, burbujas, selecciones).
+function tqBrand(color) {
+  if (!/^#[0-9a-f]{6}$/i.test(color || '')) return;
+  const h = document.documentElement; h.style.setProperty('--brand', color); h.style.setProperty('--acc', color); h.classList.add('cbrand');
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = color;
+}
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -75,7 +81,7 @@ async function load() {
   const { data: d, error } = await sb.rpc('opsboss_cwo_get', { p_token: token });
   if (error) { fail('We couldn’t load the work order', 'Check your connection and try again.'); return; }
   if (d?.error) { fail('Invalid link', 'This link expired or the work order was cancelled. Ask the company that sent it for a new one.'); return; }
-  data = d; document.title = `Work order ${d.wo.number || ''} — ${d.company.name || ''}`;
+  data = d; tqBrand(d.company && d.company.color); document.title = `Work order ${d.wo.number || ''} — ${d.company.name || ''}`;
   render();
 }
 if (!/^[a-f0-9]{64}$/.test(token)) { fail('Invalid link', 'Open the full link we sent you by text or email.'); return; }

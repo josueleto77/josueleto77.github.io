@@ -59,7 +59,7 @@ const CSS = `.cwo-doc{background:#fff;color:#0f172a;border-radius:16px;padding:2
 .cwo-top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;border-bottom:3px solid #0f172a;padding-bottom:14px;flex-wrap:wrap}
 .cwo-brand img{max-height:46px;max-width:200px;display:block}.cwo-brand b{font-size:20px}.cwo-co{color:#64748b;font-size:12px;margin-top:4px}
 .cwo-num{text-align:right}.cwo-kicker{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#64748b;font-weight:700}.cwo-n{font-size:22px;font-weight:800}
-.cwo-st{display:inline-block;margin-top:4px;font-size:12px;font-weight:700;border-radius:99px;padding:2px 10px;background:#eef2ff;color:#4338ca}
+.cwo-st{display:inline-block;margin-top:4px;font-size:12px;font-weight:700;border-radius:99px;padding:2px 10px;background:var(--brand-soft,#eef2ff);color:var(--brand-ink,#4338ca)}
 .cwo-st.st-accepted,.cwo-st.st-completed,.cwo-st.st-paid{background:#ecfdf5;color:#047857}.cwo-st.st-declined,.cwo-st.st-cancelled{background:#fef2f2;color:#b91c1c}.cwo-st.st-in_progress{background:#fffbeb;color:#b45309}
 .cwo-title{font-size:24px;margin:18px 0 12px;letter-spacing:-.01em}
 .cwo-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cwo-box{background:#f8fafc;border:1px solid #e5e8ef;border-radius:12px;padding:12px 14px}
