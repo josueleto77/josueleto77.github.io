@@ -110,7 +110,11 @@ const save = async p => { await p.click('[data-save]'); await p.waitForTimeout(3
   await p.fill('#mform [name=amount]', '50'); await p.selectOption('#mform [name=sell]', 'give'); await save(p);
   d = await getDb(p); const gc = d.giftcards[0];
   ok(/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(gc.code) && gc.balance === 50 && !gc.invoiceId, 'gift card given with a code ' + gc.code); await closeAll(p);
-  const due = d.invoices.find(i => i.status !== 'draft' && i.status !== 'void' && (i.items || []).length && !(i.payments || []).length);
+  let due = d.invoices.find(i => i.status !== 'draft' && i.status !== 'void' && (i.items || []).length && !(i.payments || []).length);
+  if (!due) { // demo data ages: on some dates every invoice is paid, so open one up
+    const did = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('opsboss.v1')); const i = d.invoices.find(x => (x.items || []).length && x.status !== 'void'); i.payments = []; i.status = 'sent'; i.giftcards = []; localStorage.setItem('opsboss.v1', JSON.stringify(d)); return i.id; });
+    await p.reload(); await p.waitForTimeout(1300); d = await getDb(p); due = d.invoices.find(i => i.id === did);
+  }
   await go(p, '#/invoice/' + due.id);
   await p.click('[data-act=invGift]'); await p.waitForTimeout(200); await p.fill('#mform [name=code]', gc.code.toLowerCase()); await save(p);
   d = await getDb(p); const gp = d.invoices.find(i => i.id === due.id).payments.find(x => x.method === 'Gift card');
