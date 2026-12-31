@@ -12,7 +12,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   // Menu
   const nav = await p.$$eval('#nav > a', a => a.map(x => x.textContent.trim().replace(/\d+$/, '')));
   ok(nav.slice(0, 3).join(',') === 'Home,Calendars,Pipeline' && !nav.includes('Leads') && nav.includes('Price book'), 'menu groups: Home/Calendars/Pipeline then Customers…Price book (' + nav.join(', ') + ')');
-  ok((await p.$$eval('#nav .nav-g summary', s => s.map(x => x.textContent.trim()))).join(',') === 'Inbox,Money,Marketing,Reporting,Team', 'collapsible groups Inbox, Money, Marketing, Reporting, Team');
+  ok((await p.$$eval('#nav .nav-g summary', s => s.map(x => x.textContent.trim()))).join(',') === 'Inbox,Operations,Money,Marketing,Reporting,Team', 'collapsible groups Inbox, Operations, Money, Marketing, Reporting, Team');
   ok(!(await p.$('#nav .ic:not(:has(svg))')) && await p.$('#nav svg.ico'), 'menu uses SVG line icons');
   await p.click('#newBtn'); ok(await p.isVisible('#newMenu [data-new=invoice]'), '+ Create menu offers Customer, Lead, Estimate, Job, Invoice'); await p.click('#view');
   ok(await p.isVisible('#chats') && /Lead sources/.test(await text('#chats')) && /Website chat/.test(await text('#chats')), 'Chats panel open on wide screens with lead sources');

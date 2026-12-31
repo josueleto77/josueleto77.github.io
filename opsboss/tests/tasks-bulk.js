@@ -13,7 +13,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
     localStorage.setItem('opsboss.v1', JSON.stringify(d)); });
   await p.reload(); await p.waitForFunction(() => localStorage.getItem('opsboss.v1'), null, { timeout: 30000 }); await p.waitForTimeout(600);
   await p.evaluate(() => location.hash = '#/tasks'); await p.waitForSelector('.tk-bulk');
-  const count = () => p.$$eval('.list-item .tk-sel:checked', x => x.length);
+  const count = () => p.$$eval('.tk-row2 .tk-sel:checked', x => x.length);
   ok(/Select all \(5\)/.test(await p.textContent('.tk-all')), 'select-all shows how many tasks');
   ok(!(await p.$('.tk-acts')), 'no bulk actions until something is selected');
   // one row
@@ -69,7 +69,7 @@ const ok = (c, m) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) proce
   d = await DB();
   ok(d.tasks.filter(t => /^b\d$/.test(t.id)).map(t => t.id).join() === 'b1,b3,b4', 'confirm deletes only the selected tasks');
   // done checkbox still toggles a single task
-  await p.click('.tk-done[data-id="b1"]'); await p.waitForTimeout(200);
+  await p.click('.tk-check[data-id="b1"]'); await p.waitForTimeout(200);
   ok((await DB()).tasks.find(t => t.id === 'b1').done, 'the round check still completes one task');
   // phone width
   await p.setViewportSize({ width: 390, height: 844 }); await p.click('.tk-all input'); await p.waitForTimeout(200);

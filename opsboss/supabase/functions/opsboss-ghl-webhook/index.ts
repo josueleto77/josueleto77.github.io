@@ -145,7 +145,7 @@ Deno.serve(async (req) => {
       || customers.find((x: Rec) => addrKey(address, zip) && addrKey(x.address, x.zip) === addrKey(address, zip));
     const touch = () => { if (c) writes.push({ coll: 'customers', id: c.id, data: c }); };
     const leads = await rows('leads');
-    const openLead = (cid: string) => leads.filter((l: Rec) => l.customerId === cid && !['won', 'lost', 'notint'].includes(l.stage)).sort((a: Rec, b2: Rec) => String(b2.createdAt).localeCompare(String(a.createdAt)))[0];
+    const openLead = (cid: string) => leads.filter((l: Rec) => l.customerId === cid && !['won', 'lost', 'notint', 'mwon'].includes(l.stage)).sort((a: Rec, b2: Rec) => String(b2.createdAt).localeCompare(String(a.createdAt)))[0];
 
     const ensureCustomer = (srcLabel: string) => {
       if (!c) {
@@ -168,16 +168,17 @@ Deno.serve(async (req) => {
       const division = (s?.division && s.division !== 'auto') ? s.division
         : (['solar', 'roofing', 'hvac'].includes(url.searchParams.get('division') ?? '') ? url.searchParams.get('division')!
           : guessDivision([tags.join(' '), info.source, msgBody, info.formName, info.calendarName, String(pick(b, 'customData.service'))].join(' ')));
-      const pipeline = s?.pipeline || 'marketing';
+      // Todo lead que entra va a Marketing Leads; solo pasa a un pipeline de servicio cuando se cierra (Closed Won).
+      const pipeline = 'marketing';
       const id = uid();
       const owner = s?.owner || settings?.leadOwnerDefault || '';
       const title = String(pick(b, 'customData.title', 'customData.service', 'opportunity_name') || `${division === 'roofing' ? 'Roofing' : division === 'hvac' ? 'HVAC' : 'Solar'} inquiry`);
       const lead = { id, customerId: c!.id, division, title, value: Number(pick(b, 'customData.value', 'lead_value')) || 0, stage: stage || (pipeline === 'sales' ? 'new' : 'warm'), stageAt: now(), source: s?.label || 'HighLevel', sourceKey: s?.key || 'unmapped', sourceMatch: m?.by || '', sourceIds: { formId: info.formId, formName: info.formName, calendarId: info.calendarId, utm: info.source }, owner, createdAt: now(), next: ymd(), notes: [info.source && `Source: ${info.source}`, info.formName && `Form: ${info.formName}`, msgBody].filter(Boolean).join('\n'), via: 'highlevel', lang: lang || s?.lang || '', history: [{ ts: now(), by: 'HighLevel', text: `Lead created from ${s?.label || 'an unmapped HighLevel source'}${m ? ' (matched by ' + m.by + ')' : ''}` }] };
       writes.push({ coll: 'leads', id, data: lead });
       leads.push(lead);
-      // Primera tarea para el responsable.
+      // Primera tarea para el responsable (no si la empresa apagó las tareas de leads de marketing).
       const tid = uid();
-      writes.push({ coll: 'tasks', id: tid, data: { id: tid, title: `First contact: call ${c!.name}`, notes: [c!.phone, c!.email, lead.title].filter(Boolean).join(' · '), due: ymd(), assignee: owner, done: false, customerId: c!.id, link: { kind: 'lead', id }, wf: 'New lead', createdAt: now(), dedupe: 'first-contact:' + id } });
+      if (!settings?.noMarketingTasks) writes.push({ coll: 'tasks', id: tid, data: { id: tid, title: `First contact: call ${c!.name}`, notes: [c!.phone, c!.email, lead.title].filter(Boolean).join(' · '), due: ymd(), assignee: owner, done: false, customerId: c!.id, link: { kind: 'lead', id }, wf: 'New lead', createdAt: now(), dedupe: 'first-contact:' + id } });
       // Aviso al equipo.
       const aid = uid();
       writes.push({ coll: 'alerts', id: aid, data: { id: aid, kind: 'lead.new', sev: 'info', ts: now(), title: `New lead: ${c!.name}`, text: [c!.phone, c!.email, [c!.address, c!.city].filter(Boolean).join(', '), `${division.toUpperCase()} · ${s?.label || 'Unmapped source'}`].filter(Boolean).join(' · '), link: { kind: 'lead', id }, readBy: [] } });
@@ -218,7 +219,7 @@ Deno.serve(async (req) => {
       let a = appts.find((x: Rec) => apptGhl && x.ghlId === apptGhl)
         || appts.find((x: Rec) => !apptGhl && x.customerId === c!.id && x.calendarId === info.calendarId && x.status === 'booked');
       let lead = openLead(c!.id);
-      if (!lead) lead = createLead(m, (m?.s?.pipeline || 'sales') === 'sales' ? 'visit' : 'mappt');
+      if (!lead) lead = createLead(m, 'mappt');
       const isNew = !a, prevSt = a ? a.status : '';
       if (!a) a = { id: uid(), ghlId: apptGhl, customerId: c!.id, leadId: lead.id, calendarId: info.calendarId, calendarName: info.calendarName, title: String(pick(b, 'customData.title', 'calendar.title') || `${info.calendarName || 'Appointment'} — ${c!.name}`), start, end, status, sourceKey: m?.s?.key || '', assignedTo: String(pick(b, 'customData.assignedTo', 'calendar.assignedTo', 'assignedUser')), history: [], createdAt: now() };
       const hist = (text: string) => { a!.history = [{ ts: now(), by: 'HighLevel', text }, ...(a!.history || [])].slice(0, 50); };
@@ -226,7 +227,7 @@ Deno.serve(async (req) => {
       else if (start && a.start && new Date(start).getTime() !== new Date(a.start).getTime()) { hist(`Rescheduled from ${a.start} to ${start}`); a.reschedules = (a.reschedules || 0) + 1; a.start = start; a.end = end || a.end; }
       if (a.status !== status) { if (!isNew) hist(`Status ${a.status} → ${status}`); a.status = status; }
       // Lead → visita agendada.
-      if (status === 'booked' && !['visit', 'mappt', 'proposal', 'negotiation', 'won'].includes(lead.stage)) {
+      if (status === 'booked' && !['visit', 'mappt', 'proposal', 'negotiation', 'won', 'mwon'].includes(lead.stage)) {
         const to = ['warm', 'mcontacted', 'notint'].includes(lead.stage) ? 'mappt' : 'visit';
         lead.history = [{ ts: now(), by: 'HighLevel', text: `Stage ${lead.stage} → ${to} (appointment booked)` }, ...(lead.history || [])];
         lead.stage = to; lead.stageAt = now();
@@ -237,7 +238,7 @@ Deno.serve(async (req) => {
       const tasks = a.prepTaskId ? await rows('tasks', `&id=eq.${a.prepTaskId}`) : [];
       let t = tasks[0];
       const due = start ? ymd(new Date(new Date(start).getTime() - 864e5)) : ymd();
-      if (!t && status === 'booked') { t = { id: uid(), title: `Prepare for visit: ${c!.name}`, notes: `${a.title} · ${start}`, due, assignee: lead.owner || '', done: false, customerId: c!.id, link: { kind: 'lead', id: lead.id }, wf: 'Appointment', createdAt: now() }; a.prepTaskId = t.id; }
+      if (!t && status === 'booked' && !(settings?.noMarketingTasks && (lead.pipeline === 'marketing' || ['warm', 'mcontacted', 'mappt', 'qualified', 'notint', 'mwon'].includes(lead.stage)))) { t = { id: uid(), title: `Prepare for visit: ${c!.name}`, notes: `${a.title} · ${start}`, due, assignee: lead.owner || '', done: false, customerId: c!.id, link: { kind: 'lead', id: lead.id }, wf: 'Appointment', createdAt: now() }; a.prepTaskId = t.id; }
       else if (t) { if (status === 'cancelled') { t.done = true; t.doneAt = now(); t.notes = (t.notes || '') + ' · appointment cancelled'; } else { t.due = due; t.notes = `${a.title} · ${start}`; if (status === 'booked') t.done = false; } }
       if (t) writes.push({ coll: 'tasks', id: t.id, data: t });
       writes.push({ coll: 'appts', id: a.id, data: a });
