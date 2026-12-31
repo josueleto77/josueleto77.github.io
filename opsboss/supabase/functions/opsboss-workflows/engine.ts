@@ -378,7 +378,7 @@ export class Engine {
       const days = num(wf.trigger.days) * DAY, since = new Date(wf.activatedAt || wf.createdAt).getTime() - DAY, local = (d: string) => startOfDay(String(d).slice(0, 10), this.tz).getTime();
       let cands: [Rec, number, string][] = [];
       if (type === 'time.estimate_no_reply') cands = this.db.estimates.filter(e => e.status === 'sent').map(e => [e, new Date(e.sentAt || e.createdAt).getTime() + days, 'x']);
-      if (type === 'time.lead_stale') cands = this.db.leads.filter(l => !['won', 'lost', 'notint'].includes(l.stage)).map(l => [l, new Date(l.stageAt || l.createdAt).getTime() + days, l.stage]);
+      if (type === 'time.lead_stale') cands = this.db.leads.filter(l => !['won', 'lost', 'notint', 'mwon'].includes(l.stage)).map(l => [l, new Date(l.stageAt || l.createdAt).getTime() + days, l.stage]);
       if (type === 'time.invoice_overdue') cands = this.db.invoices.filter(i => this.invStatus(i) === 'overdue' && !i.disputed).map(i => [i, local(i.due) + days, i.due]);
       if (type === 'time.job_completed_ago') cands = this.db.jobs.filter(j => j.status === 'completed').map(j => [j, new Date(j.completedAt || j.start || j.createdAt).getTime() + days, 'x']);
       if (type === 'time.contact_date') cands = this.contactDates(wf, local);
